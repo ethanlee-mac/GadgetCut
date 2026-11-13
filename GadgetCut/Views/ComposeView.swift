@@ -1,0 +1,758 @@
+import AppKit
+import SwiftUI
+
+// MARK: - ComposeView
+
+struct ComposeView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var showPresets = true
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                sceneList
+                center
+                inspector
+            }
+            scriptFooter
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bg)
+    }
+
+    // MARK: Scene list
+
+    private var sceneList: some View {
+        Panel(width: Metrics.leftPanel) {
+            PanelHeader(
+                title: model.t("compose.scenes.title"),
+                subtitle: sceneListSubtitle
+            ) {
+                IconButton(systemName: "plus", help: model.t("compose.scene.add")) {
+                    model.addScene()
+                }
+                .disabled(model.product == nil)
+            }
+
+            if model.scenes.isEmpty {
+                VStack {
+                    EmptyState(
+                        icon: "sparkles",
+                        title: model.t("compose.scenes.empty.title"),
+                        message: model.t("compose.scenes.empty.message"),
+                        actionTitle: model.t("compose.generate"),
+                        action: { Task { await model.generateScript(useAI: !model.settingsStore.apiKey.isEmpty) } }
+                    )
+                }
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 2) {
+                            ForEach(Array(model.scenes.enumerated()), id: \.element.id) { index, scene in
+                                sceneRow(scene, index: index)
+                                    .id(scene.id)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .onChange(of: model.selectedSceneID) { _, id in
+                        guard let id else { return }
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            proxy.scrollTo(id, anchor: .center)
+                        }
+                    }
+                }
+                PanelDivider()
+                HStack {
+                    AppButton(title: model.t("compose.scene.add"), systemName: "plus", kind: .ghost, compact: true) {
+                        model.addScene()
+                    }
+                    Spacer()
+                    Text(String(format: "%.1fs", model.timeline.totalDuration))
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundStyle(Theme.text3)
+                }
+                .padding(9)
+            }
+        }
+    }
+
+    private var sceneListSubtitle: String {
+        guard !model.scenes.isEmpty else { return model.t("compose.scenes.subtitleEmpty") }
+        return model.t("compose.scenes.subtitle")
+            .replacingOccurrences(of: "{n}", with: "\(model.scenes.count)")
+            .replacingOccurrences(of: "{t}", with: String(format: "%.1fs", model.timeline.totalDuration))
+    }
+
+    private func sceneRow(_ scene: Scene, index: Int) -> some View {
+        let selected = model.selectedSceneID == scene.id
+        return Button {
+            model.selectScene(scene.id)
+        } label: {
+            HStack(spacing: 7) {
+                Rectangle()
+                    .fill(selected ? Theme.accent : .clear)
+                    .frame(width: 2, height: 34)
+                    .clipShape(Capsule())
+                Text(String(format: "%02d", index + 1))
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(selected ? Theme.text2 : Theme.text3)
+                    .frame(width: 16)
+                sceneThumb(scene)
+                    .frame(width: 42, height: 27)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Badge(text: model.t(scene.kind.localizationKey), color: Color(hexString: scene.kind.badgeColorHex) ?? Theme.text2)
+                        Text(String(format: "%.1fs", scene.duration))
+                            .font(.system(size: 8, design: .monospaced))
+                            .foregroundStyle(Theme.text3)
+                    }
+                    Text(scene.text)
+                        .font(.system(size: 10))
+                        .foregroundStyle(selected ? Theme.text : Theme.text2)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.trailing, 8)
+            .frame(height: 46)
+            .background(
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(selected ? Color.white.opacity(0.055) : .clear)
+            )
+            .padding(.horizontal, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button(model.t("compose.scene.duplicate")) { model.duplicateScene(scene.id) }
+            Button(model.t("compose.scene.moveUp")) { model.moveScene(scene.id, offset: -1) }
+            Button(model.t("compose.scene.moveDown")) { model.moveScene(scene.id, offset: 1) }
+            Divider()
+            Button(model.t("compose.scene.delete"), role: .destructive) { model.deleteScene(scene.id) }
+        }
+    }
+
+    @ViewBuilder
+    private func sceneThumb(_ scene: Scene) -> some View {
+        if let id = scene.mediaID,
+           let asset = model.product?.media.first(where: { $0.id == id }),
+           let image = asset.kind == .video ? model.mediaLibrary.videoThumbnail(for: asset) : model.mediaLibrary.image(for: asset) {
+            Image(nsImage: image).resizable().scaledToFill()
+        } else {
+            Theme.elevated
+            Image(systemName: "photo").font(.system(size: 9)).foregroundStyle(Theme.text3)
+        }
+    }
+
+    // MARK: Center
+
+    private var center: some View {
+        Group {
+            if model.scriptPhase == .generating {
+                generationCenter
+            } else if case .failed(let error) = model.scriptPhase {
+                scriptErrorCenter(error)
+            } else if let scene = model.selectedScene {
+                sceneCenter(scene)
+            } else if model.scenes.isEmpty {
+                emptyCenter
+            } else {
+                EmptyState(icon: "rectangle.on.rectangle", title: model.t("compose.select.title"), message: model.t("compose.select.message"))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            LinearGradient(colors: [Color(hex: 0x0E0E14), Theme.bg], startPoint: .top, endPoint: .bottom)
+        )
+    }
+
+    private var emptyCenter: some View {
+        VStack(spacing: 12) {
+            Spacer(minLength: 8)
+            Image(systemName: "sparkles")
+                .font(.system(size: 19))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 42, height: 42)
+                .background(RoundedRectangle(cornerRadius: 11).fill(Theme.elevated))
+                .overlay(RoundedRectangle(cornerRadius: 11).stroke(Theme.stroke, lineWidth: 1))
+            Text(model.t("compose.empty.title"))
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.text)
+            Text(model.t("compose.empty.message"))
+                .font(.system(size: 10.5))
+                .foregroundStyle(Theme.text3)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
+            HStack(spacing: 8) {
+                ForEach(StylePreset.all) { preset in
+                    presetCard(preset)
+                }
+            }
+            .padding(.top, 2)
+            AppButton(title: model.t("compose.generate"), systemName: "sparkles", kind: .primary, keyboard: "⌘R") {
+                Task { await model.generateScript(useAI: !model.settingsStore.apiKey.isEmpty) }
+            }
+            .padding(.top, 2)
+            Text(model.t("compose.empty.footnote"))
+                .font(.system(size: 9.5))
+                .foregroundStyle(Theme.text3)
+            Spacer()
+        }
+        .padding(20)
+    }
+
+    private func presetCard(_ preset: StylePreset) -> some View {
+        let selected = model.project?.stylePresetID == preset.id
+        return Button {
+            model.setStylePreset(preset.id)
+        } label: {
+            VStack(spacing: 5) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6).fill(Theme.bg)
+                    Text(model.t(preset.sampleKey))
+                        .font(.system(size: 10, weight: .black))
+                        .foregroundStyle(Theme.text)
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(1)
+                        .padding(4)
+                }
+                .frame(height: 34)
+                Text(model.t(preset.nameKey))
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Text(model.t(preset.detailKey))
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(Theme.text3)
+            }
+            .padding(8)
+            .frame(width: 128)
+            .background(RoundedRectangle(cornerRadius: 9).fill(selected ? Theme.accent.opacity(0.08) : Theme.elevated))
+            .overlay(RoundedRectangle(cornerRadius: 9).stroke(selected ? Theme.accent.opacity(0.55) : Theme.stroke, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var generationCenter: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Spinner(size: 16)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.t("compose.generating.title"))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text(model.t("compose.generating.sub"))
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text3)
+                }
+                Spacer()
+                Text(model.t("compose.generating.source"))
+                    .font(.system(size: 8.5, design: .monospaced))
+                    .foregroundStyle(Theme.text3)
+            }
+            ThinProgress(value: 0.42)
+            VStack(alignment: .leading, spacing: 7) {
+                genStep(model.t("compose.generating.step1"), state: .done)
+                genStep(model.t("compose.generating.step2"), state: .done)
+                genStep(model.t("compose.generating.step3"), state: .now)
+                genStep(model.t("compose.generating.step4"), state: .waiting)
+                genStep(model.t("compose.generating.step5"), state: .waiting)
+            }
+            Text(model.t("compose.generating.note"))
+                .font(.system(size: 9))
+                .foregroundStyle(Theme.text3)
+        }
+        .padding(16)
+        .frame(maxWidth: 480)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Theme.elevated))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.stroke, lineWidth: 1))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private enum GenStepState { case done, now, waiting }
+
+    private func genStep(_ text: String, state: GenStepState) -> some View {
+        HStack(spacing: 7) {
+            Group {
+                switch state {
+                case .done: Image(systemName: "checkmark").foregroundStyle(Theme.success)
+                case .now: Spinner(size: 10)
+                case .waiting: Image(systemName: "clock").foregroundStyle(Theme.text3)
+                }
+            }
+            .font(.system(size: 10))
+            .frame(width: 12)
+            Text(text)
+                .font(.system(size: 10))
+                .foregroundStyle(state == .waiting ? Theme.text3 : (state == .now ? Theme.text : Theme.text2))
+        }
+    }
+
+    private func scriptErrorCenter(_ error: AppError) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 17))
+                    .foregroundStyle(Theme.danger)
+                    .frame(width: 38, height: 38)
+                    .background(RoundedRectangle(cornerRadius: 11).fill(Theme.danger.opacity(0.12)))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.t("compose.error.title"))
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text(error.code)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(Color(hex: 0xFF8A80))
+                }
+                Spacer()
+                Badge(text: model.t("compose.error.badge"), color: Theme.danger)
+            }
+            Text(model.localizedError(error))
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.text2)
+            if !error.detail.isEmpty {
+                Text(error.detail)
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(Color(hex: 0xFF9D95))
+                    .textSelection(.enabled)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(Theme.bg))
+            }
+            HStack(spacing: 8) {
+                AppButton(title: model.t("compose.error.retry"), systemName: "arrow.clockwise", kind: .primary) {
+                    Task { await model.generateScript(useAI: true) }
+                }
+                AppButton(title: model.t("compose.error.local"), systemName: "sparkles") {
+                    Task { await model.useLocalDraft() }
+                }
+                AppButton(title: model.t("compose.error.manual"), kind: .ghost) {
+                    model.addScene()
+                }
+            }
+            Text(model.t("compose.error.keep"))
+                .font(.system(size: 9))
+                .foregroundStyle(Theme.text3)
+        }
+        .padding(16)
+        .frame(maxWidth: 540)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Theme.elevated))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.danger.opacity(0.24), lineWidth: 1))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func sceneCenter(_ scene: Scene) -> some View {
+        let index = model.selectedSceneIndex ?? 0
+        let timed = model.timeline.scenes.first { $0.scene.id == scene.id }
+        let localProgress: Double = {
+            guard let timed else { return 0 }
+            return min(max((model.playhead - timed.start) / max(timed.duration, 0.001), 0), 1)
+        }()
+        return VStack(spacing: 0) {
+            HStack(spacing: 7) {
+                SectionLabel(text: String(format: "SCENE %02d", index + 1), color: Theme.text2)
+                Badge(text: model.t(scene.kind.localizationKey), color: Color(hexString: scene.kind.badgeColorHex) ?? Theme.text2)
+                if let timed {
+                    Text("\(TimelineBuilder.timecode(timed.start)) – \(TimelineBuilder.timecode(timed.end))")
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundStyle(Theme.text3)
+                }
+                Spacer()
+                IconButton(systemName: "chevron.left", help: model.t("common.previous")) {
+                    if index > 0 { model.selectScene(model.scenes[index - 1].id) }
+                }
+                .disabled(index == 0)
+                Text(String(format: "%02d / %02d", index + 1, model.scenes.count))
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(Theme.text3)
+                IconButton(systemName: "chevron.right", help: model.t("common.next")) {
+                    if index < model.scenes.count - 1 { model.selectScene(model.scenes[index + 1].id) }
+                }
+                .disabled(index >= model.scenes.count - 1)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 34)
+
+            PreviewCanvas(
+                project: model.project!,
+                scene: scene,
+                aspect: model.aspect,
+                mediaLibrary: model.mediaLibrary,
+                localProgress: localProgress,
+                sceneIndex: index,
+                sceneCount: model.scenes.count,
+                showGuides: false,
+                isSubtitleSelected: false,
+                isEditable: false
+            )
+            .frame(maxWidth: 660, maxHeight: 322)
+            .padding(.horizontal, 18)
+
+            transport
+                .padding(.horizontal, 18)
+                .padding(.top, 4)
+
+            editorCard(scene)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
+        }
+    }
+
+    private var transport: some View {
+        HStack(spacing: 8) {
+            Button {
+                model.togglePlayback()
+            } label: {
+                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(Color.white.opacity(0.08)))
+            }
+            .buttonStyle(.plain)
+            Text(TimelineBuilder.timecode(model.playhead))
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundStyle(Theme.text2)
+                .frame(width: 44, alignment: .trailing)
+            Slider(
+                value: Binding(get: { model.playhead }, set: { model.seek(to: $0) }),
+                in: 0...max(model.timeline.totalDuration, 0.01)
+            )
+            .controlSize(.mini)
+            .tint(Theme.accent)
+            Text(TimelineBuilder.timecode(model.timeline.totalDuration))
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundStyle(Theme.text3)
+            Badge(text: "540p", color: Theme.text2)
+        }
+        .frame(height: 26)
+    }
+
+    private func editorCard(_ scene: Scene) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Badge(text: model.t(scene.kind.localizationKey), color: Color(hexString: scene.kind.badgeColorHex) ?? Theme.text2)
+                Text(model.t("compose.scene.label").replacingOccurrences(of: "{n}", with: String(format: "%02d", (model.selectedSceneIndex ?? 0) + 1)))
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Text("\(scene.text.count) / 80")
+                    .font(.system(size: 8.5, design: .monospaced))
+                    .foregroundStyle(Theme.text3)
+                Spacer()
+                AppButton(title: model.t("compose.ttsPreview"), systemName: "mic", compact: true, disabled: true) {}
+                    .help(model.t("compose.ttsPreview.help"))
+                AppButton(title: model.t("compose.regenerate"), systemName: "sparkles", compact: true, disabled: true) {}
+                    .help(model.t("compose.regenerate.help"))
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+            .padding(.bottom, 6)
+
+            TextEditor(text: Binding(
+                get: { scene.text },
+                set: { model.updateSceneText(scene.id, text: $0) }
+            ))
+            .font(.system(size: 12))
+            .foregroundStyle(Theme.text)
+            .scrollContentBackground(.hidden)
+            .padding(.horizontal, 7)
+            .frame(height: 52)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.bg.opacity(0.55)))
+
+            HStack(spacing: 6) {
+                if let keyword = scene.keyword, !keyword.isEmpty {
+                    Text(keyword)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Theme.warning)
+                        .padding(.horizontal, 5)
+                        .frame(height: 17)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Theme.warning.opacity(0.10)))
+                }
+                Text(model.t("compose.keyword.hint"))
+                    .font(.system(size: 9))
+                    .foregroundStyle(Theme.text3)
+                Spacer()
+                Text(model.t(scene.motion.localizationKey))
+                    .font(.system(size: 9))
+                    .foregroundStyle(Theme.text3)
+                Text("·").foregroundStyle(Theme.text3)
+                Text(String(format: "%.2fs", scene.duration))
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(Theme.text2)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+        }
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.stroke, lineWidth: 1))
+    }
+
+    // MARK: Inspector
+
+    private var inspector: some View {
+        Panel(width: Metrics.rightPanel) {
+            PanelHeader(
+                title: model.t("compose.inspector.title"),
+                subtitle: inspectorSubtitle
+            ) {
+                IconButton(systemName: "gearshape", help: model.t("toolbar.settings")) {}
+                    .disabled(true)
+            }
+
+            if let scene = model.selectedScene {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            SectionLabel(text: model.t("compose.inspector.kind"))
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 4) {
+                                ForEach([SceneKind.hook, .feature, .price, .cta]) { kind in
+                                    Button {
+                                        model.updateSceneKind(scene.id, kind: kind)
+                                    } label: {
+                                        Text(model.t(kind.localizationKey))
+                                            .font(.system(size: 10, weight: .medium))
+                                            .foregroundStyle(scene.kind == kind ? Theme.text : Theme.text3)
+                                            .frame(maxWidth: .infinity)
+                                            .frame(height: 25)
+                                            .background(RoundedRectangle(cornerRadius: 6).fill(scene.kind == kind ? Color.white.opacity(0.10) : Color.black.opacity(0.2)))
+                                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.stroke, lineWidth: 1))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+
+                        mediaPicker(scene)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            SectionLabel(text: model.t("compose.inspector.motion"))
+                            SegmentedControl(
+                                items: MotionKind.allCases,
+                                title: { model.t($0.localizationKey) },
+                                selection: Binding(get: { scene.motion }, set: { model.updateSceneMotion(scene.id, motion: $0) }),
+                                compact: true
+                            )
+                            Hint(text: motionHint(scene.motion), size: 9)
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                SectionLabel(text: model.t("compose.inspector.duration"))
+                                Spacer()
+                                Badge(text: model.t("compose.inspector.ttsMatched"), color: Theme.success)
+                            }
+                            HStack(spacing: 6) {
+                                HStack(spacing: 0) {
+                                    Button { model.updateSceneDuration(scene.id, duration: scene.duration - 0.1) } label: {
+                                        Image(systemName: "minus").font(.system(size: 9)).frame(width: 24, height: 26)
+                                    }
+                                    .buttonStyle(.plain)
+                                    Text(String(format: "%.2fs", scene.duration))
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(Theme.text)
+                                        .frame(maxWidth: .infinity)
+                                    Button { model.updateSceneDuration(scene.id, duration: scene.duration + 0.1) } label: {
+                                        Image(systemName: "plus").font(.system(size: 9)).frame(width: 24, height: 26)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                .background(RoundedRectangle(cornerRadius: 6).fill(Theme.bg))
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.stroke, lineWidth: 1))
+                                AppButton(title: model.t("compose.inspector.fit"), compact: true) {
+                                    model.updateSceneDuration(scene.id, duration: scene.estimatedDuration)
+                                }
+                            }
+                            Hint(text: model.t("compose.inspector.durationHint").replacingOccurrences(of: "{t}", with: String(format: "%.2fs", scene.estimatedDuration)), size: 9)
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            SectionLabel(text: model.t("compose.inspector.transition"))
+                            Picker("", selection: Binding(get: { scene.transition }, set: { model.updateSceneTransition(scene.id, transition: $0) })) {
+                                ForEach(TransitionKind.allCases) { transition in
+                                    Text(model.t(transition.localizationKey)).tag(transition)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .labelsHidden()
+                            .controlSize(.small)
+                        }
+
+                        PanelDivider()
+                        HStack(spacing: 6) {
+                            AppButton(title: model.t("compose.inspector.duplicate"), systemName: "doc.on.doc", compact: true) {
+                                model.duplicateScene(scene.id)
+                            }
+                            AppButton(title: model.t("compose.inspector.delete"), systemName: "trash", kind: .danger, compact: true) {
+                                model.deleteScene(scene.id)
+                            }
+                            Spacer()
+                            IconButton(systemName: "arrow.up", help: model.t("compose.scene.moveUp")) { model.moveScene(scene.id, offset: -1) }
+                            IconButton(systemName: "arrow.down", help: model.t("compose.scene.moveDown")) { model.moveScene(scene.id, offset: 1) }
+                        }
+                    }
+                    .padding(14)
+                }
+            } else {
+                EmptyState(icon: "slider.horizontal.3", title: model.t("compose.inspector.empty.title"), message: model.t("compose.inspector.empty.message"))
+            }
+
+            PanelDivider()
+            VStack(spacing: 6) {
+                AppButton(title: model.t("compose.toFinish"), systemName: "arrow.right", kind: .primary, wide: true, disabled: model.scenes.isEmpty) {
+                    model.goToFinish()
+                }
+                HStack {
+                    Hint(text: sceneListSubtitle, size: 9)
+                    Spacer()
+                    Text(model.t("common.autosaved"))
+                        .font(.system(size: 9))
+                        .foregroundStyle(Theme.text3)
+                }
+            }
+            .padding(10)
+        }
+    }
+
+    private var inspectorSubtitle: String {
+        guard let scene = model.selectedScene, let index = model.selectedSceneIndex else {
+            return model.t("compose.inspector.subtitleEmpty")
+        }
+        return "SCENE \(String(format: "%02d", index + 1)) · \(String(format: "%.1fs", scene.duration))"
+    }
+
+    private func mediaPicker(_ scene: Scene) -> some View {
+        let media = Array(model.product?.media.filter { $0.status == .ready }.prefix(4) ?? [])
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                SectionLabel(text: model.t("compose.inspector.media"))
+                Spacer()
+                Text(model.t("compose.inspector.mediaHint"))
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(Theme.text3)
+            }
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 5) {
+                ForEach(media) { asset in
+                    Button {
+                        model.updateSceneMedia(scene.id, mediaID: asset.id)
+                    } label: {
+                        ZStack(alignment: .bottomLeading) {
+                            Group {
+                                if asset.kind == .video, let image = model.mediaLibrary.videoThumbnail(for: asset) {
+                                    Image(nsImage: image).resizable().scaledToFill()
+                                } else if let image = model.mediaLibrary.image(for: asset) {
+                                    Image(nsImage: image).resizable().scaledToFill()
+                                } else {
+                                    Theme.bg
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .aspectRatio(16 / 10, contentMode: .fit)
+                            .clipped()
+                            Text(asset.kind == .video ? "MP4" : "\(asset.pixelWidth)²")
+                                .font(.system(size: 7.5, design: .monospaced))
+                                .foregroundStyle(Theme.text2)
+                                .padding(.horizontal, 3)
+                                .padding(.vertical, 1)
+                                .background(RoundedRectangle(cornerRadius: 2).fill(Color.black.opacity(0.55)))
+                                .padding(3)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5)
+                                .stroke(scene.mediaID == asset.id ? Theme.accent.opacity(0.8) : Theme.stroke, lineWidth: scene.mediaID == asset.id ? 1.5 : 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func motionHint(_ motion: MotionKind) -> String {
+        switch motion {
+        case .none: return model.t("motion.none.hint")
+        case .kenBurns: return "1.00 → 1.08 · 0.5s ease-in-out"
+        case .punchIn: return "1.00 → 1.04 · 0.25s"
+        }
+    }
+
+    // MARK: Script footer
+
+    private var scriptFooter: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                SectionLabel(text: model.t("compose.script.title"))
+                Badge(text: "\(model.scenes.count)", color: Theme.text2)
+                Hint(text: model.t("compose.script.hint"), size: 9)
+                Spacer()
+                Text(String(format: "%.1fs", model.timeline.totalDuration))
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(Theme.text3)
+                AppButton(title: model.t("compose.script.copy"), systemName: "doc.on.doc", kind: .ghost, compact: true) {
+                    let text = model.scenes.map(\.text).joined(separator: "\n")
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                }
+                .disabled(model.scenes.isEmpty)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 32)
+
+            if model.scenes.isEmpty {
+                Text(model.t("compose.script.empty"))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Theme.text3)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(model.scenes.enumerated()), id: \.element.id) { index, scene in
+                            Button {
+                                model.selectScene(scene.id)
+                            } label: {
+                                HStack(spacing: 0) {
+                                    Text(String(format: "%02d", index + 1))
+                                        .font(.system(size: 9, design: .monospaced))
+                                        .foregroundStyle(Theme.text3)
+                                        .frame(width: 30, alignment: .leading)
+                                    Text(model.t(scene.kind.localizationKey))
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(Color(hexString: scene.kind.badgeColorHex) ?? Theme.text2)
+                                        .frame(width: 56, alignment: .leading)
+                                    Text(scene.text)
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(model.selectedSceneID == scene.id ? Theme.text : Theme.text2)
+                                        .lineLimit(1)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    if let keyword = scene.keyword, !keyword.isEmpty {
+                                        Text(keyword)
+                                            .font(.system(size: 9))
+                                            .foregroundStyle(Theme.warning)
+                                            .frame(width: 90, alignment: .leading)
+                                    } else {
+                                        Color.clear.frame(width: 90)
+                                    }
+                                    Text(String(format: "%.1fs", scene.duration))
+                                        .font(.system(size: 9, design: .monospaced))
+                                        .foregroundStyle(Theme.text3)
+                                        .frame(width: 44, alignment: .trailing)
+                                }
+                                .padding(.horizontal, 14)
+                                .frame(height: 22)
+                                .background(model.selectedSceneID == scene.id ? Theme.accent.opacity(0.07) : .clear)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+        .frame(height: Metrics.footerCompose)
+        .background(Theme.surface)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.stroke).frame(height: 1) }
+    }
+}

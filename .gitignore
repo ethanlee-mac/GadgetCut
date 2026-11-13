@@ -19,6 +19,9 @@ tts/venv/
 # agent scratch — 커밋 금지 (_workspace/)
 _workspace/
 
+# XcodeGen output — project.yml is the source of truth
+GadgetCut.xcodeproj/
+
 # mockup previews — HTML이 정본, PNG는 로컬 미리보기
 docs/mockups/**/screens/
 docs/mockups/**/shots/

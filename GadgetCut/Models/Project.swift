@@ -1,0 +1,561 @@
+import Foundation
+import CoreGraphics
+
+// MARK: - Aspect
+
+enum Aspect: String, Codable, CaseIterable, Identifiable {
+    case landscape = "169"
+    case portrait = "916"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .landscape: return "16:9"
+        case .portrait: return "9:16"
+        }
+    }
+
+    var pixelSize: CGSize {
+        switch self {
+        case .landscape: return CGSize(width: 1920, height: 1080)
+        case .portrait: return CGSize(width: 1080, height: 1920)
+        }
+    }
+
+    var previewSize: CGSize {
+        switch self {
+        case .landscape: return CGSize(width: 960, height: 540)
+        case .portrait: return CGSize(width: 540, height: 960)
+        }
+    }
+
+    var defaultSubtitlePosition: SubtitlePosition {
+        switch self {
+        case .landscape: return SubtitlePosition(x: 0.5, y: 0.84)
+        case .portrait: return SubtitlePosition(x: 0.5, y: 0.76)
+        }
+    }
+
+    var defaultFontSize: Double {
+        switch self {
+        case .landscape: return 58
+        case .portrait: return 64
+        }
+    }
+
+    var safeZone: CGRect {
+        switch self {
+        case .landscape:
+            return CGRect(x: 0.06, y: 0.06, width: 0.88, height: 0.88)
+        case .portrait:
+            return CGRect(x: 0.07, y: 0.10, width: 0.86, height: 0.80)
+        }
+    }
+}
+
+// MARK: - Subtitle
+
+struct SubtitlePosition: Codable, Equatable {
+    var x: Double
+    var y: Double
+
+    func clamped() -> SubtitlePosition {
+        SubtitlePosition(x: min(max(x, 0.08), 0.92), y: min(max(y, 0.12), 0.94))
+    }
+}
+
+struct SubtitleStyle: Codable, Equatable {
+    var presetID: String = StylePreset.pricePunch.id
+    var fontName: String = "SF Pro Display"
+    var fontSize: Double = 58
+    var fontWeight: Int = 9
+    var outlineWidth: Double = 6
+    var outlineGap: Double = 4
+    var shadowRadius: Double = 8
+    var shadowOpacity: Double = 0.55
+    var maxWidthRatio: Double = 0.80
+    var lineHeight: Double = 1.12
+    var fillHex: String = "#FFFFFF"
+    var keywordHex: String = "#FFD60A"
+    var backgroundOpacity: Double = 0
+    var alignment: String = "center"
+
+    static func preset(_ id: String, aspect: Aspect) -> SubtitleStyle {
+        var style = SubtitleStyle()
+        style.presetID = id
+        style.fontSize = aspect.defaultFontSize
+        switch id {
+        case StylePreset.informative.id:
+            style.outlineWidth = 4
+            style.outlineGap = 4
+            style.shadowRadius = 6
+            style.maxWidthRatio = 0.78
+        case StylePreset.shortPunch.id:
+            style.outlineWidth = 8
+            style.outlineGap = 5
+            style.maxWidthRatio = 0.84
+            style.fontSize = aspect == .portrait ? 72 : 62
+        default:
+            style.outlineWidth = 6
+            style.outlineGap = 4
+            style.shadowRadius = 8
+        }
+        return style
+    }
+}
+
+struct SubtitleSettings: Codable, Equatable {
+    var styles: [Aspect: SubtitleStyle] = [
+        .landscape: .preset(StylePreset.pricePunch.id, aspect: .landscape),
+        .portrait: .preset(StylePreset.pricePunch.id, aspect: .portrait)
+    ]
+    var positions: [Aspect: SubtitlePosition] = [
+        .landscape: Aspect.landscape.defaultSubtitlePosition,
+        .portrait: Aspect.portrait.defaultSubtitlePosition
+    ]
+
+    func style(for aspect: Aspect) -> SubtitleStyle {
+        styles[aspect] ?? .preset(StylePreset.pricePunch.id, aspect: aspect)
+    }
+
+    func position(for aspect: Aspect) -> SubtitlePosition {
+        positions[aspect] ?? aspect.defaultSubtitlePosition
+    }
+
+    mutating func setStyle(_ style: SubtitleStyle, for aspect: Aspect) {
+        styles[aspect] = style
+    }
+
+    mutating func setPosition(_ position: SubtitlePosition, for aspect: Aspect) {
+        positions[aspect] = position.clamped()
+    }
+}
+
+struct StylePreset: Identifiable, Equatable {
+    let id: String
+    let nameKey: String
+    let detailKey: String
+    let sampleKey: String
+
+    static let pricePunch = StylePreset(
+        id: "price-punch",
+        nameKey: "preset.pricePunch.name",
+        detailKey: "preset.pricePunch.detail",
+        sampleKey: "preset.pricePunch.sample"
+    )
+    static let informative = StylePreset(
+        id: "informative",
+        nameKey: "preset.informative.name",
+        detailKey: "preset.informative.detail",
+        sampleKey: "preset.informative.sample"
+    )
+    static let shortPunch = StylePreset(
+        id: "short-punch",
+        nameKey: "preset.shortPunch.name",
+        detailKey: "preset.shortPunch.detail",
+        sampleKey: "preset.shortPunch.sample"
+    )
+
+    static let all: [StylePreset] = [.pricePunch, .informative, .shortPunch]
+
+    static func named(_ id: String) -> StylePreset {
+        all.first { $0.id == id } ?? .pricePunch
+    }
+}
+
+// MARK: - Pick JSON v2
+
+struct PickPayload: Codable, Equatable {
+    var v: Int?
+    var url: String?
+    var originalUrl: String?
+    var affiliateUrl: String?
+    var marketplace: String?
+    var title: String?
+    var brand: String?
+    var priceText: String?
+    var currency: String?
+    var images: [String]
+    var features: [String]
+    var videos: [String]
+    var description: String?
+    var hasVideoTag: Bool?
+    var rating: String?
+    var error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case v, url, originalUrl, affiliateUrl, marketplace, title, brand
+        case priceText, price, currency, images, features, videos, description
+        case hasVideoTag, rating, error
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        v = try? container.decodeIfPresent(Int.self, forKey: .v)
+        if v == nil, let stringValue = try? container.decodeIfPresent(String.self, forKey: .v) {
+            v = Int(stringValue)
+        }
+        url = try? container.decodeIfPresent(String.self, forKey: .url)
+        originalUrl = try? container.decodeIfPresent(String.self, forKey: .originalUrl)
+        affiliateUrl = try? container.decodeIfPresent(String.self, forKey: .affiliateUrl)
+        marketplace = try? container.decodeIfPresent(String.self, forKey: .marketplace)
+        title = try? container.decodeIfPresent(String.self, forKey: .title)
+        brand = try? container.decodeIfPresent(String.self, forKey: .brand)
+        priceText = (try? container.decodeIfPresent(String.self, forKey: .priceText))
+            ?? (try? container.decodeIfPresent(String.self, forKey: .price))
+        currency = try? container.decodeIfPresent(String.self, forKey: .currency)
+        images = (try? container.decodeIfPresent([String].self, forKey: .images)) ?? []
+        features = (try? container.decodeIfPresent([String].self, forKey: .features)) ?? []
+        videos = (try? container.decodeIfPresent([String].self, forKey: .videos)) ?? []
+        description = try? container.decodeIfPresent(String.self, forKey: .description)
+        hasVideoTag = try? container.decodeIfPresent(Bool.self, forKey: .hasVideoTag)
+        rating = try? container.decodeIfPresent(String.self, forKey: .rating)
+        error = try? container.decodeIfPresent(String.self, forKey: .error)
+    }
+
+    init(v: Int? = 2, url: String? = nil, marketplace: String? = nil, title: String?, brand: String? = nil,
+         priceText: String? = nil, currency: String? = nil, images: [String] = [], features: [String] = [],
+         videos: [String] = [], description: String? = nil, hasVideoTag: Bool? = nil, rating: String? = nil) {
+        self.v = v
+        self.url = url
+        self.marketplace = marketplace
+        self.title = title
+        self.brand = brand
+        self.priceText = priceText
+        self.currency = currency
+        self.images = images
+        self.features = features
+        self.videos = videos
+        self.description = description
+        self.hasVideoTag = hasVideoTag
+        self.rating = rating
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(v, forKey: .v)
+        try container.encodeIfPresent(url, forKey: .url)
+        try container.encodeIfPresent(originalUrl, forKey: .originalUrl)
+        try container.encodeIfPresent(affiliateUrl, forKey: .affiliateUrl)
+        try container.encodeIfPresent(marketplace, forKey: .marketplace)
+        try container.encodeIfPresent(title, forKey: .title)
+        try container.encodeIfPresent(brand, forKey: .brand)
+        try container.encodeIfPresent(priceText, forKey: .priceText)
+        try container.encodeIfPresent(currency, forKey: .currency)
+        try container.encode(images, forKey: .images)
+        try container.encode(features, forKey: .features)
+        try container.encode(videos, forKey: .videos)
+        try container.encodeIfPresent(description, forKey: .description)
+        try container.encodeIfPresent(hasVideoTag, forKey: .hasVideoTag)
+        try container.encodeIfPresent(rating, forKey: .rating)
+        try container.encodeIfPresent(error, forKey: .error)
+    }
+
+    var resolvedTitle: String { title?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty ?? "Untitled product" }
+    var resolvedMarketplace: String { marketplace?.uppercased().nonEmpty ?? "PICK" }
+    var resolvedPrice: String { priceText?.nonEmpty ?? "—" }
+}
+
+private extension String {
+    var nonEmpty: String? { isEmpty ? nil : self }
+}
+
+// MARK: - Media
+
+enum MediaKind: String, Codable {
+    case image
+    case video
+}
+
+enum MediaStatus: String, Codable {
+    case pending
+    case downloading
+    case ready
+    case failed
+}
+
+struct MediaAsset: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var remoteURL: String?
+    var localPath: String?
+    var kind: MediaKind
+    var pixelWidth: Int = 0
+    var pixelHeight: Int = 0
+    var duration: Double = 0
+    var status: MediaStatus = .pending
+    var isSelected: Bool = true
+    var isLowResolution: Bool = false
+    var suspectedWrongProduct: Bool = false
+    var fileName: String = ""
+
+    var fileURL: URL? {
+        guard let localPath else { return nil }
+        return URL(fileURLWithPath: localPath)
+    }
+
+    var displayName: String {
+        if !fileName.isEmpty { return fileName }
+        guard let remoteURL, let url = URL(string: remoteURL) else { return kind == .video ? "video.mp4" : "image.jpg" }
+        return url.lastPathComponent
+    }
+
+    var dimensionsText: String {
+        guard pixelWidth > 0, pixelHeight > 0 else { return "—" }
+        return "\(pixelWidth)×\(pixelHeight)"
+    }
+
+    var durationText: String {
+        guard duration > 0 else { return "" }
+        let total = Int(duration.rounded())
+        return String(format: "%02d:%02d", total / 60, total % 60)
+    }
+}
+
+// MARK: - Product
+
+struct Product: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var source: PickPayload
+    var media: [MediaAsset]
+
+    /// Selection lives on each `MediaAsset` (`isSelected`), so this stays derived
+    /// and can never drift from what the import and media browsers show.
+    var selectedImageIDs: [UUID] {
+        media.filter { $0.kind == .image && $0.isSelected }.map(\.id)
+    }
+
+    var selectedImages: [MediaAsset] {
+        media.filter { $0.kind == .image && $0.isSelected }
+    }
+
+    var selectedVideos: [MediaAsset] {
+        media.filter { $0.kind == .video && $0.isSelected }
+    }
+
+    var primaryImage: MediaAsset? {
+        selectedImages.first { $0.status == .ready }
+            ?? selectedImages.first
+            ?? media.first { $0.kind == .image }
+    }
+
+    var lowResolutionCount: Int {
+        media.filter { $0.kind == .image && $0.isLowResolution }.count
+    }
+}
+
+// MARK: - Scene
+
+enum SceneKind: String, Codable, CaseIterable, Identifiable {
+    case hook
+    case feature
+    case price
+    case cta
+    case intro
+    case outro
+
+    var id: String { rawValue }
+
+    var localizationKey: String { "scene.kind.\(rawValue)" }
+
+    var badgeColorHex: String {
+        switch self {
+        case .hook: return "#6D5EF8"
+        case .feature: return "#22D3EE"
+        case .price: return "#FFD60A"
+        case .cta: return "#30D158"
+        case .intro, .outro: return "#A1A1AA"
+        }
+    }
+}
+
+enum MotionKind: String, Codable, CaseIterable, Identifiable {
+    case none
+    case kenBurns
+    case punchIn
+
+    var id: String { rawValue }
+    var localizationKey: String { "motion.\(rawValue)" }
+}
+
+enum TransitionKind: String, Codable, CaseIterable, Identifiable {
+    case cut
+    case crossDissolve
+    case fade
+
+    var id: String { rawValue }
+    var localizationKey: String { "transition.\(rawValue)" }
+    var duration: Double {
+        switch self {
+        case .cut: return 0
+        case .crossDissolve: return 0.25
+        case .fade: return 0.30
+        }
+    }
+}
+
+struct Scene: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var productID: UUID?
+    var kind: SceneKind
+    var text: String
+    var keyword: String?
+    var mediaID: UUID?
+    var duration: Double
+    var motion: MotionKind = .kenBurns
+    var transition: TransitionKind = .crossDissolve
+    var isMuted: Bool = false
+
+    var estimatedDuration: Double {
+        let characters = Double(text.count)
+        let base = characters * 0.205
+        let padding = 0.65
+        return min(max(base + padding, 2.0), 9.0).rounded(toPlaces: 2)
+    }
+}
+
+extension Double {
+    func rounded(toPlaces places: Int) -> Double {
+        let divisor = pow(10.0, Double(places))
+        return (self * divisor).rounded() / divisor
+    }
+}
+
+// MARK: - Project
+
+struct VoiceProfile: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var name: String
+    var refAudioPath: String
+    var refTextPath: String
+    var speed: Double = 1.0
+    var isFallback: Bool = false
+}
+
+struct BGMRef: Codable, Equatable {
+    var path: String
+    var volumeDB: Double = -22
+    var fadeIn: Double = 0.5
+    var fadeOut: Double = 0.5
+}
+
+struct Project: Identifiable, Codable, Equatable {
+    var schemaVersion: Int = 1
+    var id = UUID()
+    var title: String
+    var aspect: Aspect = .landscape
+    var stylePresetID: String = StylePreset.pricePunch.id
+    var voiceProfile: VoiceProfile?
+    var subtitle: SubtitleSettings = SubtitleSettings()
+    var products: [Product]
+    var scenes: [Scene]
+    var intro: MediaAsset?
+    var outro: MediaAsset?
+    var bgm: BGMRef?
+    var outputFolder: String = NSString(string: "~/Movies/GadgetCut").expandingTildeInPath
+    var createdAt: Date = Date()
+    var updatedAt: Date = Date()
+
+    var totalDuration: Double {
+        scenes.reduce(0) { $0 + $1.duration }
+    }
+
+    var product: Product? { products.first }
+
+    mutating func touch() {
+        updatedAt = Date()
+    }
+}
+
+// MARK: - Script draft
+
+struct ScriptSceneDraft: Codable, Equatable {
+    var kind: SceneKind
+    var text: String
+    var visual: String?
+    var keyword: String?
+}
+
+struct ScriptDraft: Codable, Equatable {
+    var title: String
+    var hook: String?
+    var scenes: [ScriptSceneDraft]
+    var description: String?
+    var titleVariants: [String]?
+}
+
+// MARK: - Import report
+
+enum ImportSeverity: String, Codable {
+    case ok
+    case warning
+    case error
+
+    var localizationKey: String { "import.severity.\(rawValue)" }
+}
+
+struct ImportCheck: Identifiable, Equatable {
+    var id = UUID()
+    var severity: ImportSeverity
+    var titleKey: String
+    var detail: String
+    var isDetailLiteral: Bool = true
+}
+
+struct ImportReport {
+    var checks: [ImportCheck]
+    var blockingError: AppError?
+    var warnings: [String] {
+        checks.filter { $0.severity == .warning }.map(\.detail)
+    }
+
+    var blockingCount: Int { checks.filter { $0.severity == .error }.count }
+    var warningCount: Int { warnings.count }
+    var okCount: Int { checks.filter { $0.severity == .ok }.count }
+
+    var score: Int {
+        guard blockingCount == 0 else { return 0 }
+        return max(30, 100 - warningCount * 11)
+    }
+}
+
+// MARK: - Timeline
+
+struct TimedScene: Identifiable, Equatable {
+    var scene: Scene
+    var start: Double
+    var end: Double
+    var id: UUID { scene.id }
+    var duration: Double { end - start }
+}
+
+struct Timeline: Equatable {
+    var scenes: [TimedScene]
+    var totalDuration: Double
+    var fps: Int = 30
+
+    static let empty = Timeline(scenes: [], totalDuration: 0)
+
+    func scene(at time: Double) -> TimedScene? {
+        guard !scenes.isEmpty else { return nil }
+        let clamped = min(max(time, 0), max(totalDuration - 0.001, 0))
+        return scenes.first { clamped >= $0.start && clamped < $0.end } ?? scenes.last
+    }
+}
+
+// MARK: - Export
+
+struct ExportRequest: Equatable {
+    var aspects: Set<Aspect> = [.landscape, .portrait]
+    var fps: Int = 30
+    var includeBGM: Bool = true
+    var includeIntroOutro: Bool = true
+}
+
+enum ExportPhase: Equatable {
+    case idle
+    case preparing
+    case rendering(progress: Double, message: String)
+    case finished(urls: [URL])
+    case failed(AppError)
+}

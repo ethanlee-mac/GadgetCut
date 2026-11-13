@@ -1,0 +1,795 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+// MARK: - ImportView
+
+struct ImportView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                sourcePanel
+                center
+                checkPanel
+            }
+            if case .ready = model.importPhase, let product = model.product {
+                sourceJSONFooter(product: product)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bg)
+    }
+
+    // MARK: Source panel
+
+    private var sourcePanel: some View {
+        Panel(width: Metrics.leftPanel) {
+            PanelHeader(title: model.t("import.source.title"), subtitle: model.t("import.source.subtitle")) {
+                IconButton(systemName: "plus", help: model.t("import.button.open")) {
+                    model.openJSONPanel()
+                }
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let name = model.sourceName {
+                        sourceCard(name: name)
+                        if let url = model.product?.source.url, !url.isEmpty {
+                            HStack(spacing: 4) {
+                                Image(systemName: "link").font(.system(size: 9)).foregroundStyle(Theme.text3)
+                                Text(url.replacingOccurrences(of: "https://", with: ""))
+                                    .font(.system(size: 9, design: .monospaced))
+                                    .foregroundStyle(Theme.text3)
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                                IconButton(systemName: "doc.on.doc", help: model.t("common.copy"), size: 9) {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(url, forType: .string)
+                                }
+                            }
+                        }
+                        PanelDivider().padding(.vertical, 2)
+                        SectionLabel(text: model.t("import.options.title"))
+                        optionRow(model.t("import.option.download.title"), hint: model.t("import.option.download.hint"),
+                                  isOn: binding(\.autoDownloadMedia))
+                        optionRow(model.t("import.option.video.title"), hint: model.t("import.option.video.hint"),
+                                  isOn: binding(\.includeProductVideo))
+                        optionRow(model.t("import.option.skip.title"), hint: model.t("import.option.skip.hint"),
+                                  isOn: binding(\.skipLowResolution))
+                    } else {
+                        SectionLabel(text: model.t("import.recent.title"))
+                        Button {
+                            model.loadSample()
+                        } label: {
+                            recentRow(name: SampleLibrary.fileName, when: model.t("import.recent.justNow"))
+                        }
+                        .buttonStyle(.plain)
+                        Hint(text: model.t("import.empty.pasteHint"))
+                            .padding(.top, 2)
+                    }
+                }
+                .padding(14)
+            }
+            PanelDivider()
+            VStack(spacing: 6) {
+                AppButton(title: model.t("import.button.open"), systemName: "square.and.arrow.down",
+                          kind: .standard, wide: true) {
+                    model.openJSONPanel()
+                }
+                AppButton(title: model.t("import.button.sample"), systemName: "sparkles",
+                          kind: .ghost, compact: true, wide: true) {
+                    model.loadSample()
+                }
+            }
+            .padding(10)
+        }
+    }
+
+    private func sourceCard(name: String) -> some View {
+        HStack(spacing: 9) {
+            Text("JSON")
+                .font(.system(size: 7, weight: .bold, design: .monospaced))
+                .foregroundStyle(Theme.cyan)
+                .frame(width: 30, height: 34)
+                .background(
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(LinearGradient(colors: [Color(hex: 0x2A2A3A), Color(hex: 0x1E1E29)],
+                                             startPoint: .top, endPoint: .bottom))
+                )
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Theme.strokeStrong, lineWidth: 1))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                Text(model.t("import.source.readonly"))
+                    .font(.system(size: 9))
+                    .foregroundStyle(Theme.text3)
+            }
+            Spacer(minLength: 0)
+            if let report = model.report, report.blockingCount > 0 {
+                Badge(text: "ERR", color: Theme.danger)
+            } else {
+                Badge(text: "v2", color: Theme.success)
+            }
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Theme.elevated))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(model.report?.blockingCount ?? 0 > 0 ? Theme.danger.opacity(0.3) : Theme.stroke, lineWidth: 1))
+    }
+
+    private func recentRow(name: String, when: String) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(Theme.text3)
+            Text(name).font(.system(size: 10)).foregroundStyle(Theme.text2).lineLimit(1)
+            Spacer()
+            Text(when).font(.system(size: 8.5, design: .monospaced)).foregroundStyle(Theme.text3)
+        }
+        .padding(.horizontal, 6)
+        .frame(height: 30)
+        .contentShape(Rectangle())
+    }
+
+    private func optionRow(_ title: String, hint: String, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 10.5)).foregroundStyle(Theme.text2)
+                Text(hint).font(.system(size: 9)).foregroundStyle(Theme.text3)
+            }
+            Spacer()
+            Toggle("", isOn: isOn).toggleStyle(AppToggleStyle()).labelsHidden()
+        }
+        .frame(height: 28)
+    }
+
+    private func binding(_ keyPath: WritableKeyPath<AppSettings, Bool>) -> Binding<Bool> {
+        Binding(
+            get: { model.settingsStore.settings[keyPath: keyPath] },
+            set: { model.settingsStore.settings[keyPath: keyPath] = $0 }
+        )
+    }
+
+    // MARK: Center
+
+    private var center: some View {
+        VStack(spacing: 0) {
+            switch model.importPhase {
+            case .empty:
+                emptyCenter
+            case .loading(let progress, let message):
+                loadingCenter(progress: progress, message: message)
+            case .failed(let error):
+                errorCenter(error)
+            case .ready:
+                if let product = model.product {
+                    productCenter(product)
+                } else {
+                    emptyCenter
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var emptyCenter: some View {
+        VStack(spacing: 0) {
+            Spacer()
+            VStack(spacing: 9) {
+                Image(systemName: "doc.badge.arrow.up")
+                    .font(.system(size: 21))
+                    .foregroundStyle(Theme.text2)
+                    .frame(width: 46, height: 46)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Theme.elevated))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.stroke, lineWidth: 1))
+                Text(model.t("import.empty.title"))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Text(model.t("import.empty.message"))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Theme.text3)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 400)
+                HStack(spacing: 8) {
+                    AppButton(title: model.t("import.button.open"), systemName: "square.and.arrow.down", kind: .primary) {
+                        model.openJSONPanel()
+                    }
+                    AppButton(title: model.t("import.button.paste"), systemName: "doc.on.clipboard") {
+                        model.importClipboard()
+                    }
+                }
+                .padding(.top, 2)
+                HStack(spacing: 5) {
+                    Text(model.t("import.empty.firstTime")).font(.system(size: 10)).foregroundStyle(Theme.text3)
+                    Button(model.t("import.button.exploreSample")) { model.loadSample() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Color(hex: 0xB3A9FF))
+                }
+                .padding(.top, 3)
+            }
+            .padding(28)
+            .background(
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(
+                        RadialGradient(colors: [Theme.accent.opacity(0.08), .clear],
+                                       center: .top, startRadius: 0, endRadius: 240)
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .strokeBorder(Theme.strokeStrong, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            )
+            .frame(maxWidth: 460)
+            Spacer()
+            Hint(text: model.t("import.empty.supported"), size: 10)
+                .multilineTextAlignment(.center)
+                .padding(.bottom, 24)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onDrop(of: [.fileURL, .json], isTargeted: nil) { providers in
+            handleDrop(providers)
+        }
+    }
+
+    private func loadingCenter(progress: Double, message: String) -> some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 10) {
+                Spinner(size: 16)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(message)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text(model.t("import.loading.sub"))
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text3)
+                }
+                Spacer()
+                Text("\(Int(progress * 100))%")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Theme.text2)
+            }
+            ThinProgress(value: progress)
+            VStack(alignment: .leading, spacing: 7) {
+                loadingStep(model.t("import.loading.schema"), state: progress > 0.05 ? .done : .now)
+                loadingStep(model.t("import.loading.product"), state: progress > 0.1 ? .done : .now)
+                loadingStep(model.t("import.loading.media"), state: progress > 0.2 ? .done : .now)
+                loadingStep(model.t("import.loading.probe"), state: progress > 0.9 ? .done : .now)
+            }
+            .padding(.top, 2)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                ForEach(0..<8, id: \.self) { _ in
+                    RoundedRectangle(cornerRadius: 7)
+                        .fill(Color.white.opacity(0.04))
+                        .aspectRatio(16 / 10, contentMode: .fit)
+                }
+            }
+            .padding(.top, 8)
+        }
+        .padding(18)
+        .frame(maxWidth: 560)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Theme.elevated))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.stroke, lineWidth: 1))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private enum StepState { case done, now, waiting }
+
+    private func loadingStep(_ text: String, state: StepState) -> some View {
+        HStack(spacing: 7) {
+            Group {
+                switch state {
+                case .done: Image(systemName: "checkmark").foregroundStyle(Theme.success)
+                case .now: Spinner(size: 10)
+                case .waiting: Image(systemName: "clock").foregroundStyle(Theme.text3)
+                }
+            }
+            .font(.system(size: 10))
+            .frame(width: 12)
+            Text(text)
+                .font(.system(size: 10))
+                .foregroundStyle(state == .waiting ? Theme.text3 : (state == .now ? Theme.text : Theme.text2))
+        }
+    }
+
+    private func errorCenter(_ error: AppError) -> some View {
+        let detail = error.detail.isEmpty ? model.localizedError(error) : error.detail
+        return VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Theme.danger)
+                        .frame(width: 38, height: 38)
+                        .background(RoundedRectangle(cornerRadius: 11).fill(Theme.danger.opacity(0.12)))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.t("import.error.title"))
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                        Text(error.code)
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(Color(hex: 0xFF8A80))
+                    }
+                    Spacer()
+                    Badge(text: "JSON", color: Theme.danger)
+                }
+                Text(model.localizedError(error))
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.text2)
+                    .lineSpacing(2)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("DETAIL")
+                        .font(.system(size: 8, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Theme.text3)
+                    Text(detail)
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundStyle(Color(hex: 0xFF9D95))
+                        .textSelection(.enabled)
+                }
+                .padding(9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Theme.bg))
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.stroke, lineWidth: 1))
+                HStack(spacing: 8) {
+                    AppButton(title: model.t("import.error.retry"), systemName: "arrow.clockwise", kind: .primary) {
+                        model.openJSONPanel()
+                    }
+                    AppButton(title: model.t("import.button.sample"), systemName: "sparkles") {
+                        model.loadSample()
+                    }
+                    AppButton(title: model.t("toolbar.debug"), systemName: "ladybug", kind: .ghost) {
+                        model.showDebugPanel = true
+                    }
+                }
+            }
+            .padding(18)
+            .frame(maxWidth: 540)
+            .background(RoundedRectangle(cornerRadius: 14).fill(Theme.elevated))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.danger.opacity(0.25), lineWidth: 1))
+            .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func productCenter(_ product: Product) -> some View {
+        VStack(spacing: 0) {
+            productHeader(product)
+            if product.lowResolutionCount > 0 || product.media.contains(where: \.suspectedWrongProduct) {
+                warningStrip(product)
+            }
+            mediaSection(product)
+        }
+    }
+
+    private func productHeader(_ product: Product) -> some View {
+        HStack(spacing: 12) {
+            ZStack {
+                if let primary = product.primaryImage, let image = model.mediaLibrary.image(for: primary) {
+                    Image(nsImage: image).resizable().scaledToFill()
+                } else {
+                    Theme.elevated
+                    Image(systemName: "photo").foregroundStyle(Theme.text3)
+                }
+            }
+            .frame(width: 54, height: 54)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.strokeStrong, lineWidth: 1))
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Badge(text: product.source.resolvedMarketplace, color: Theme.text2)
+                    Badge(text: "v2", color: Theme.success)
+                    if let rating = product.source.rating, !rating.isEmpty {
+                        Text("★ \(rating)").font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.warning)
+                    }
+                }
+                Text(product.source.resolvedTitle)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(product.source.resolvedPrice)
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Theme.warning)
+                    Text("·").foregroundStyle(Theme.text3)
+                    Text("\(product.media.count) \(model.t("import.media.items"))")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text3)
+                    if let description = product.source.description, !description.isEmpty {
+                        Text("·").foregroundStyle(Theme.text3)
+                        Text(description)
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.text3)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            Spacer(minLength: 8)
+            if let url = product.source.url, let link = URL(string: url) {
+                AppButton(title: model.t("import.openSource"), systemName: "arrow.up.right", compact: true) {
+                    NSWorkspace.shared.open(link)
+                }
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+    }
+
+    private func warningStrip(_ product: Product) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.warning)
+            if product.lowResolutionCount > 0 {
+                Text(model.t("import.warn.lowRes.title").replacingOccurrences(of: "{n}", with: "\(product.lowResolutionCount)"))
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Color(hex: 0xD9C76B))
+            }
+            if product.media.contains(where: \.suspectedWrongProduct) {
+                Text(model.t("import.warn.wrongProduct.short"))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color(hex: 0xD9C76B))
+            }
+            Text(model.t("import.warn.lowRes.detail"))
+                .font(.system(size: 10.5))
+                .foregroundStyle(Theme.text2)
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.warning.opacity(0.07)))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.warning.opacity(0.16), lineWidth: 1))
+        .padding(.horizontal, 18)
+    }
+
+    @State private var mediaFilter: MediaFilter = .all
+
+    private enum MediaFilter: String, CaseIterable {
+        case all, images, videos
+        var key: String { "import.media.\(rawValue)" }
+    }
+
+    private func mediaSection(_ product: Product) -> some View {
+        let filtered = product.media.filter { asset in
+            switch mediaFilter {
+            case .all: return true
+            case .images: return asset.kind == .image
+            case .videos: return asset.kind == .video
+            }
+        }
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                SectionLabel(text: model.t("import.media.title"))
+                Badge(text: "\(filtered.count)", color: Theme.text2)
+                SegmentedControl(
+                    items: MediaFilter.allCases,
+                    title: { model.t($0.key) },
+                    selection: $mediaFilter,
+                    compact: true
+                )
+                .frame(width: 150)
+                Spacer()
+                if product.media.contains(where: { $0.status == .pending }) {
+                    HStack(spacing: 4) {
+                        Spinner(size: 9)
+                        Text(model.t("import.media.downloading"))
+                            .font(.system(size: 9))
+                            .foregroundStyle(Theme.text3)
+                    }
+                }
+                AppButton(title: model.t("import.media.selectAll"), kind: .ghost, compact: true) {
+                    model.selectAllMedia()
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 8)
+            .padding(.top, 2)
+
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+                    ForEach(filtered) { asset in
+                        mediaCard(asset)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 12)
+            }
+        }
+    }
+
+    private func mediaCard(_ asset: MediaAsset) -> some View {
+        let selected = asset.isSelected
+        let isWrong = asset.suspectedWrongProduct
+        return Button {
+            model.toggleMedia(asset.id)
+            model.selectedMediaID = asset.id
+        } label: {
+            VStack(spacing: 0) {
+                ZStack(alignment: .topLeading) {
+                    Group {
+                        if asset.kind == .video, let image = model.mediaLibrary.videoThumbnail(for: asset) {
+                            Image(nsImage: image).resizable().scaledToFill()
+                        } else if let image = model.mediaLibrary.image(for: asset) {
+                            Image(nsImage: image).resizable().scaledToFill()
+                        } else {
+                            Theme.bg
+                            Image(systemName: asset.kind == .video ? "film" : "photo")
+                                .font(.system(size: 16))
+                                .foregroundStyle(Theme.text3)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .aspectRatio(16 / 10, contentMode: .fill)
+                    .clipped()
+                    .opacity(isWrong ? 0.55 : 1)
+
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 13))
+                        .foregroundStyle(selected ? Theme.accent : Color.white.opacity(0.45))
+                        .background(Circle().fill(Color.black.opacity(0.4)))
+                        .padding(5)
+
+                    HStack {
+                        Spacer()
+                        if asset.kind == .video {
+                            Badge(text: "MP4", color: Theme.cyan, filled: false)
+                        } else if isWrong {
+                            Badge(text: model.t("import.media.wrongShort"), color: Theme.danger)
+                        } else if asset.status == .failed {
+                            Badge(text: model.t("import.media.failedShort"), color: Theme.danger)
+                        } else if asset.isLowResolution {
+                            Badge(text: "LOW", color: Theme.warning)
+                        }
+                    }
+                    .padding(5)
+
+                    VStack {
+                        Spacer()
+                        HStack {
+                            if asset.kind == .video {
+                                Image(systemName: "play.circle.fill")
+                                    .font(.system(size: 20))
+                                    .foregroundStyle(.white.opacity(0.85))
+                                    .frame(maxWidth: .infinity)
+                            }
+                            Spacer()
+                            if asset.pixelWidth > 0 {
+                                Text(asset.kind == .video ? asset.durationText : "\(asset.pixelWidth)²")
+                                    .font(.system(size: 8, design: .monospaced))
+                                    .foregroundStyle(Theme.text2)
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 1)
+                                    .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.55)))
+                            }
+                        }
+                    }
+                    .padding(4)
+                }
+                .frame(maxWidth: .infinity)
+                .aspectRatio(16 / 10, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+
+                HStack(spacing: 4) {
+                    Text(asset.displayName)
+                        .font(.system(size: 8.5))
+                        .foregroundStyle(Theme.text2)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(asset.dimensionsText)
+                        .font(.system(size: 8, design: .monospaced))
+                        .foregroundStyle(asset.isLowResolution ? Theme.warning : (isWrong ? Color(hex: 0xFF8A80) : Theme.text3))
+                }
+                .padding(.horizontal, 3)
+                .padding(.vertical, 3)
+            }
+            .padding(3)
+            .background(
+                RoundedRectangle(cornerRadius: 9)
+                    .fill(selected ? Theme.accent.opacity(0.07) : Theme.elevated)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9)
+                    .stroke(isWrong ? Theme.danger.opacity(0.35) : (selected ? Theme.accent.opacity(0.5) : Theme.stroke), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .help(asset.displayName)
+    }
+
+    // MARK: Right checks panel
+
+    private var checkPanel: some View {
+        Panel(width: Metrics.rightPanel) {
+            PanelHeader(
+                title: model.t("import.check.panelTitle"),
+                subtitle: reportSubtitle
+            ) {
+                IconButton(systemName: "arrow.clockwise", help: model.t("import.error.retry")) {
+                    if let url = model.sourceURL {
+                        model.openJSON(url)
+                    } else {
+                        model.loadSample()
+                    }
+                }
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let report = model.report {
+                        scoreCard(report)
+                        VStack(spacing: 0) {
+                            ForEach(report.checks) { check in
+                                checkRow(check)
+                            }
+                        }
+                        priceCard
+                    } else {
+                        supportedFormats
+                    }
+                }
+                .padding(14)
+            }
+            PanelDivider()
+            VStack(spacing: 6) {
+                Text(model.t("import.footer.note"))
+                    .font(.system(size: 9))
+                    .foregroundStyle(Theme.text3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                AppButton(title: model.t("import.button.generate"), systemName: "sparkles",
+                          kind: .primary, wide: true, keyboard: "⌘R",
+                          disabled: !model.canContinue || model.step == .importStep && model.product == nil) {
+                    Task { await model.startFromImport() }
+                }
+                .disabled(!model.canContinue)
+                AppButton(title: model.t("import.button.again"), kind: .ghost, compact: true, wide: true) {
+                    model.openJSONPanel()
+                }
+            }
+            .padding(10)
+        }
+    }
+
+    private var reportSubtitle: String {
+        guard let report = model.report else { return model.t("import.check.emptySub") }
+        return model.t("import.check.sub")
+            .replacingOccurrences(of: "{b}", with: "\(report.blockingCount)")
+            .replacingOccurrences(of: "{w}", with: "\(report.warningCount)")
+    }
+
+    private func scoreCard(_ report: ImportReport) -> some View {
+        HStack(spacing: 10) {
+            ScoreRing(score: report.score)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(report.blockingCount == 0 ? model.t("import.ready") : model.t("import.failed"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Text(report.blockingCount == 0 ? model.t("import.ready.hint") : model.t("import.failed.hint"))
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.text3)
+            }
+            Spacer()
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.elevated))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.stroke, lineWidth: 1))
+    }
+
+    private func checkRow(_ check: ImportCheck) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: check.severity == .ok ? "checkmark.circle" : (check.severity == .warning ? "exclamationmark.triangle" : "xmark.circle"))
+                .font(.system(size: 12))
+                .foregroundStyle(check.severity == .ok ? Theme.success : (check.severity == .warning ? Theme.warning : Theme.danger))
+                .frame(width: 14)
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(model.t(check.titleKey))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(Theme.text2)
+                Text(check.detail)
+                    .font(.system(size: 9))
+                    .foregroundStyle(Theme.text3)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 6)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Color.white.opacity(0.045)).frame(height: 1)
+        }
+    }
+
+    private var priceCard: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.product?.source.resolvedPrice ?? "—")
+                    .font(.system(size: 14, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Theme.warning)
+                Text(model.t("import.price.krw"))
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(Theme.text3)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 2) {
+                SectionLabel(text: model.t("import.price.label"), color: Theme.text3)
+                Text(model.t("import.price.scriptHint"))
+                    .font(.system(size: 9))
+                    .foregroundStyle(Theme.text3)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Theme.bg))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.stroke, lineWidth: 1))
+    }
+
+    private var supportedFormats: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel(text: model.t("import.support.title"))
+            VStack(spacing: 0) {
+                checkRow(ImportCheck(severity: .ok, titleKey: "import.check.schema", detail: "v, title, images[], videos[]"))
+                checkRow(ImportCheck(severity: .ok, titleKey: "import.support.images", detail: "JPG · PNG · WEBP · AVIF"))
+                checkRow(ImportCheck(severity: .ok, titleKey: "import.support.video", detail: "MP4 · H.264 / HEVC"))
+                checkRow(ImportCheck(severity: .warning, titleKey: "import.support.hls", detail: model.t("import.support.hls.detail")))
+            }
+            PanelDivider()
+            SectionLabel(text: model.t("import.sample.title"))
+            Hint(text: model.t("import.sample.detail"))
+            AppButton(title: model.t("import.button.sample"), systemName: "sparkles", compact: true) {
+                model.loadSample()
+            }
+        }
+    }
+
+    // MARK: JSON footer
+
+    private func sourceJSONFooter(product: Product) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 7) {
+                SectionLabel(text: model.t("import.json.title"))
+                Badge(text: model.t("import.json.readonly"), color: Theme.text2)
+                Badge(text: "v2", color: Theme.success)
+                Spacer()
+                Text(model.sourceName ?? SampleLibrary.fileName)
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(Theme.text3)
+                AppButton(title: model.t("common.copy"), systemName: "doc.on.doc", kind: .ghost, compact: true) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(Self.prettyJSON(product.source), forType: .string)
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 30)
+            ScrollView(.vertical) {
+                Text(Self.prettyJSON(product.source))
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(Theme.text2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .textSelection(.enabled)
+            }
+        }
+        .frame(height: 96)
+        .background(Theme.surface)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.stroke).frame(height: 1) }
+    }
+
+    // MARK: Helpers
+
+    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first else { return false }
+        _ = provider.loadObject(ofClass: URL.self) { url, _ in
+            guard let url else { return }
+            DispatchQueue.main.async {
+                model.openJSON(url)
+            }
+        }
+        return true
+    }
+
+    private static func prettyJSON(_ payload: PickPayload) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(payload), let text = String(data: data, encoding: .utf8) else { return "{}" }
+        return text
+    }
+}

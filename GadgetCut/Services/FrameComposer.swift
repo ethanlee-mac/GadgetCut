@@ -1,0 +1,686 @@
+import AppKit
+import AVFoundation
+import CoreImage
+import Foundation
+
+// MARK: - FrameComposer
+
+/// Draws one deterministic frame in the export canvas (1920×1080 / 1080×1920).
+///
+/// The same class renders static preview canvases at 540p by passing a smaller
+/// `size`; every dimension is expressed relative to the 1080p canvas, so layout,
+/// caption position, and safe-zone math cannot drift between preview and export.
+final class FrameComposer {
+    let project: Project
+    let aspect: Aspect
+    let timeline: Timeline
+    let language: AppLanguage
+    let useVideoFrames: Bool
+    let drawsSubtitles: Bool
+    let counterIndex: Int?
+    let counterCount: Int?
+
+    private let canvasSize: CGSize
+    private let scale: CGFloat
+    private let width: CGFloat
+    private let height: CGFloat
+    private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+    private var videoSources: [UUID: VideoSource] = [:]
+
+    private let bg = NSColor(hexString: "#0B0B10") ?? .black
+    private let elevated = NSColor(hexString: "#1C1C26") ?? .darkGray
+    private let accent = NSColor(hexString: "#6D5EF8") ?? .systemIndigo
+    private let yellow = NSColor(hexString: "#FFD60A") ?? .systemYellow
+
+    init(
+        project: Project,
+        aspect: Aspect,
+        timeline: Timeline,
+        size: CGSize? = nil,
+        useVideoFrames: Bool = false,
+        language: AppLanguage = .system,
+        drawsSubtitles: Bool = true,
+        counterIndex: Int? = nil,
+        counterCount: Int? = nil
+    ) {
+        self.project = project
+        self.aspect = aspect
+        self.timeline = timeline
+        self.language = language
+        self.useVideoFrames = useVideoFrames
+        self.drawsSubtitles = drawsSubtitles
+        self.counterIndex = counterIndex
+        self.counterCount = counterCount
+        let canvas = size ?? aspect.pixelSize
+        self.canvasSize = canvas
+        self.scale = canvas.width / aspect.pixelSize.width
+        self.width = canvas.width
+        self.height = canvas.height
+    }
+
+    // MARK: Public
+
+    func render(at time: Double) -> CGImage? {
+        guard let timed = timeline.scene(at: time) else { return nil }
+        let local = max(0, min(timed.duration, time - timed.start))
+        return render(timed: timed, localTime: local, overall: time)
+    }
+
+    func render(timed: TimedScene, localTime: Double, overall: Double) -> CGImage? {
+        guard width > 1, height > 1 else { return nil }
+        guard let context = CGContext(
+            data: nil,
+            width: Int(width.rounded()),
+            height: Int(height.rounded()),
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else { return nil }
+
+        context.setShouldAntialias(true)
+        context.setFillColor(bg.cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.translateBy(x: 0, y: height)
+        context.scaleBy(x: 1, y: -1)
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+
+        draw(timed: timed, localTime: localTime, overall: overall, context: context)
+
+        NSGraphicsContext.restoreGraphicsState()
+        return context.makeImage()
+    }
+
+    // MARK: Scene dispatch
+
+    private func draw(timed: TimedScene, localTime: Double, overall: Double, context: CGContext) {
+        let scene = timed.scene
+        let index = timeline.scenes.firstIndex(where: { $0.id == timed.id }) ?? 0
+        let transition = scene.transition.duration
+        let progress = max(0, min(1, localTime / max(timed.duration, 0.001)))
+
+        if index > 0, transition > 0, localTime < transition {
+            let previous = timeline.scenes[index - 1]
+            drawContent(previous, localTime: max(0, previous.duration - 0.001), overall: overall)
+            let alpha = CGFloat(max(0, min(1, localTime / transition)))
+            context.setAlpha(alpha)
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+            drawContent(timed, localTime: localTime, overall: overall)
+            context.endTransparencyLayer()
+            context.setAlpha(1)
+        } else {
+            drawContent(timed, localTime: localTime, overall: overall)
+        }
+
+        if scene.kind != .intro, scene.kind != .outro {
+            if drawsSubtitles {
+                drawSubtitle(scene)
+            }
+            drawCounter(index: counterIndex ?? index, count: counterCount ?? timeline.scenes.count)
+        }
+        drawProgress(overall: overall)
+        pruneVideoSources(keep: index, previous: index > 0 && localTime < transition)
+        _ = progress
+    }
+
+    private func drawContent(_ timed: TimedScene, localTime: Double, overall: Double) {
+        switch timed.scene.kind {
+        case .intro:
+            drawIntro(timed: timed, localTime: localTime)
+        case .outro:
+            drawOutro(timed: timed, localTime: localTime)
+        default:
+            drawProductScene(timed: timed, localTime: localTime, overall: overall)
+        }
+    }
+
+    // MARK: Product scene
+
+    private func drawProductScene(timed: TimedScene, localTime: Double, overall: Double) {
+        let scene = timed.scene
+        let asset = mediaAsset(for: scene)
+        let progress = max(0, min(1, localTime / max(timed.duration, 0.001)))
+        let hero = heroImage(for: asset, scene: scene, localTime: localTime, progress: progress)
+
+        if scene.motion != .none || asset?.kind == .image {
+            if let asset, asset.kind == .image, let image = ImageStore.image(path: asset.localPath) {
+                drawBackground(image, key: asset.localPath ?? "")
+            } else {
+                drawGradientBackground()
+            }
+            fill(NSColor.black.withAlphaComponent(0.55))
+        } else {
+            drawGradientBackground()
+        }
+
+        drawBrandRow()
+        drawTitle()
+        drawPricePill()
+        if let hero {
+            drawHero(hero, progress: scene.motion == .none ? 0 : progress)
+        }
+    }
+
+    private var isPortrait: Bool { height > width }
+    private var margin: CGFloat { (isPortrait ? 60 : 96) * scale }
+
+    private func heroImage(for asset: MediaAsset?, scene: Scene, localTime: Double, progress: Double) -> NSImage? {
+        guard let asset else { return nil }
+        if asset.kind == .video {
+            guard useVideoFrames else { return ImageStore.videoThumbnail(path: asset.localPath) }
+            return videoSource(for: asset)?.image(at: localTime)
+        }
+        return ImageStore.image(path: asset.localPath)
+    }
+
+    private func drawBackground(_ image: NSImage, key: String) {
+        if let blurred = ImageStore.blurred(image, key: key, scale: scale) {
+            drawFilled(blurred, in: CGRect(x: 0, y: 0, width: width, height: height), scale: 1.0, fraction: 0.55)
+        }
+    }
+
+    private func drawGradientBackground() {
+        let colors = [elevated.cgColor, bg.cgColor] as CFArray
+        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+            NSGraphicsContext.current?.cgContext.drawLinearGradient(
+                gradient,
+                start: CGPoint(x: 0, y: 0),
+                end: CGPoint(x: width, y: height),
+                options: []
+            )
+        } else {
+            fill(bg)
+        }
+    }
+
+    private func drawBrandRow() {
+        let brand = NSAttributedString(string: "GADGETCUT", attributes: [
+            .font: NSFont.systemFont(ofSize: 20 * scale, weight: .heavy),
+            .foregroundColor: accent.withAlphaComponent(0.95),
+            .kern: 3 * scale
+        ])
+        brand.draw(at: NSPoint(x: margin, y: (isPortrait ? 62 : 46) * scale))
+        let market = project.product?.source.resolvedMarketplace ?? "PICK"
+        var line = market
+        if let rating = project.product?.source.rating, !rating.isEmpty {
+            line += " · ★ \(rating)"
+        }
+        let badge = NSAttributedString(string: line, attributes: [
+            .font: NSFont.systemFont(ofSize: 16 * scale, weight: .medium),
+            .foregroundColor: NSColor.white.withAlphaComponent(0.55)
+        ])
+        badge.draw(at: NSPoint(x: width - margin - badge.size().width, y: (isPortrait ? 64 : 48) * scale))
+    }
+
+    private func drawTitle() {
+        let titleWidth = isPortrait ? width - margin * 2 : width - margin * 2 - 360 * scale
+        let rect = CGRect(
+            x: margin,
+            y: (isPortrait ? 132 : 86) * scale,
+            width: titleWidth,
+            height: (isPortrait ? 132 : 96) * scale
+        )
+        drawFittedText(
+            project.title,
+            in: rect,
+            maxFont: (isPortrait ? 44 : 34) * scale,
+            minFont: 18 * scale,
+            weight: .semibold,
+            color: NSColor.white.withAlphaComponent(0.92),
+            alignment: .left,
+            maxLines: 2,
+            shadow: true
+        )
+    }
+
+    private func drawPricePill() {
+        let text = project.product?.source.resolvedPrice ?? "—"
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedSystemFont(ofSize: (isPortrait ? 24 : 22) * scale, weight: .bold),
+            .foregroundColor: yellow
+        ]
+        let size = (text as NSString).size(withAttributes: attributes)
+        let pillWidth = min(size.width + 32 * scale, width - margin * 2)
+        let pillHeight = (isPortrait ? 46 : 40) * scale
+        let originX = isPortrait ? margin : width - margin - max(pillWidth, 320 * scale)
+        let rect = CGRect(x: originX, y: (isPortrait ? 306 : 80) * scale, width: max(pillWidth, 1), height: pillHeight)
+        let path = NSBezierPath(roundedRect: rect, xRadius: pillHeight / 2, yRadius: pillHeight / 2)
+        NSColor.black.withAlphaComponent(0.5).setFill()
+        path.fill()
+        yellow.withAlphaComponent(0.55).setStroke()
+        path.lineWidth = max(1, scale)
+        path.stroke()
+        let textSize = (text as NSString).size(withAttributes: attributes)
+        (text as NSString).draw(
+            at: NSPoint(x: rect.midX - textSize.width / 2, y: rect.midY - textSize.height / 2),
+            withAttributes: attributes
+        )
+    }
+
+    private func drawHero(_ image: NSImage, progress: Double) {
+        let maxWidth = isPortrait ? width - margin * 2 : width - margin * 2 - 200 * scale
+        let maxHeight: CGFloat = (isPortrait ? 760 : 560) * scale
+        let source = image.size
+        guard source.width > 0, source.height > 0 else { return }
+        let factor = min(maxWidth / source.width, maxHeight / source.height)
+        let cardWidth = source.width * factor
+        let cardHeight = source.height * factor
+        let rect = CGRect(
+            x: (width - cardWidth) / 2,
+            y: (isPortrait ? 900 : 500) * scale - cardHeight / 2,
+            width: cardWidth,
+            height: cardHeight
+        )
+        let radius = 26 * scale
+
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.65)
+        shadow.shadowBlurRadius = 38 * scale
+        shadow.shadowOffset = NSSize(width: 0, height: 16 * scale)
+        NSGraphicsContext.saveGraphicsState()
+        shadow.set()
+        elevated.setFill()
+        NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+        NSGraphicsContext.restoreGraphicsState()
+
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
+        drawFilled(image, in: rect, scale: 1.0 + 0.07 * max(0, min(1, progress)), fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+
+        NSColor.white.withAlphaComponent(0.12).setStroke()
+        let border = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+        border.lineWidth = max(1, scale)
+        border.stroke()
+    }
+
+    // MARK: Subtitle / HUD
+
+    private func drawSubtitle(_ scene: Scene) {
+        let style = project.subtitle.style(for: aspect)
+        guard let output = SubtitleRenderer.shared.render(
+            text: scene.text,
+            keyword: scene.keyword,
+            style: style,
+            aspect: aspect
+        ) else { return }
+        let position = project.subtitle.position(for: aspect)
+        let displayWidth = output.size.width * scale
+        let displayHeight = output.size.height * scale
+        let rect = CGRect(
+            x: width * position.x - displayWidth / 2,
+            y: height * position.y - displayHeight / 2,
+            width: displayWidth,
+            height: displayHeight
+        )
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(style.shadowOpacity)
+        shadow.shadowBlurRadius = style.shadowRadius * scale
+        shadow.shadowOffset = NSSize(width: 0, height: 3 * scale)
+        NSGraphicsContext.saveGraphicsState()
+        shadow.set()
+        output.image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    private func drawCounter(index: Int, count: Int) {
+        let text = String(format: "%02d / %02d", index + 1, max(count, 1))
+        let attributed = NSAttributedString(string: text, attributes: [
+            .font: NSFont.monospacedSystemFont(ofSize: 15 * scale, weight: .medium),
+            .foregroundColor: NSColor.white.withAlphaComponent(0.42),
+            .kern: 1 * scale
+        ])
+        let size = attributed.size()
+        let center = CGPoint(x: width - margin - 40 * scale, y: height - (isPortrait ? 300 : 52) * scale)
+        attributed.draw(at: NSPoint(x: center.x - size.width / 2, y: center.y - size.height / 2))
+    }
+
+    private func drawProgress(overall: Double) {
+        let progress = max(0, min(1, overall / max(timeline.totalDuration, 0.001)))
+        let barHeight = max(2, 3 * scale)
+        let y = height - barHeight
+        NSColor.white.withAlphaComponent(0.10).setFill()
+        NSBezierPath(rect: CGRect(x: 0, y: y, width: width, height: barHeight)).fill()
+        accent.setFill()
+        NSBezierPath(rect: CGRect(x: 0, y: y, width: width * progress, height: barHeight)).fill()
+    }
+
+    // MARK: Intro / outro
+
+    private func drawIntro(timed: TimedScene, localTime: Double) {
+        drawCardBackground(asset: project.intro, localTime: localTime)
+        let kicker = L10n.string("export.intro.kicker", language: language)
+        drawCard(
+            kicker: kicker.uppercased(),
+            headline: project.title,
+            subline: project.product?.source.resolvedPrice ?? "",
+            detail: nil
+        )
+    }
+
+    private func drawOutro(timed: TimedScene, localTime: Double) {
+        drawCardBackground(asset: project.outro, localTime: localTime)
+        drawCard(
+            kicker: "GADGETCUT",
+            headline: L10n.string("export.outro.thanks", language: language),
+            subline: project.product?.source.resolvedPrice ?? "",
+            detail: L10n.string("export.outro.cta", language: language)
+        )
+    }
+
+    private func drawCardBackground(asset: MediaAsset?, localTime: Double) {
+        if let asset, let image = ImageStore.image(path: asset.localPath) {
+            drawFilled(image, in: CGRect(x: 0, y: 0, width: width, height: height), scale: 1.02, fraction: 1)
+            fill(NSColor.black.withAlphaComponent(0.62))
+        } else {
+            drawGradientBackground()
+            fill(NSColor.black.withAlphaComponent(0.35))
+            let glow = NSBezierPath(ovalIn: CGRect(
+                x: width * 0.5 - width * 0.55,
+                y: height * 0.5 - height * 0.32,
+                width: width * 1.1,
+                height: height * 0.64
+            ))
+            accent.withAlphaComponent(0.18).setFill()
+            glow.fill()
+        }
+        let lineWidth = 3 * scale
+        accent.setFill()
+        NSBezierPath(rect: CGRect(x: margin, y: margin, width: 64 * scale, height: lineWidth)).fill()
+    }
+
+    private func drawCard(kicker: String, headline: String, subline: String, detail: String?) {
+        let kickerAttributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 18 * scale, weight: .heavy),
+            .foregroundColor: accent,
+            .kern: 3 * scale
+        ]
+        let kickerString = NSAttributedString(string: kicker, attributes: kickerAttributes)
+        kickerString.draw(at: NSPoint(x: margin, y: margin + 22 * scale))
+
+        let headlineRect = CGRect(
+            x: margin,
+            y: height * (isPortrait ? 0.30 : 0.32),
+            width: width - margin * 2,
+            height: height * 0.26
+        )
+        drawFittedText(
+            headline,
+            in: headlineRect,
+            maxFont: (isPortrait ? 78 : 62) * scale,
+            minFont: 26 * scale,
+            weight: .bold,
+            color: .white,
+            alignment: .left,
+            maxLines: 3,
+            shadow: true
+        )
+
+        if !subline.isEmpty {
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedSystemFont(ofSize: 26 * scale, weight: .semibold),
+                .foregroundColor: yellow
+            ]
+            (subline as NSString).draw(
+                at: NSPoint(x: margin, y: height * (isPortrait ? 0.58 : 0.60)),
+                withAttributes: attributes
+            )
+        }
+
+        if let detail, !detail.isEmpty {
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 24 * scale, weight: .medium),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.72)
+            ]
+            (detail as NSString).draw(
+                at: NSPoint(x: margin, y: height * (isPortrait ? 0.64 : 0.66)),
+                withAttributes: attributes
+            )
+        }
+
+        let footer = NSAttributedString(string: "GADGETCUT", attributes: [
+            .font: NSFont.systemFont(ofSize: 15 * scale, weight: .semibold),
+            .foregroundColor: NSColor.white.withAlphaComponent(0.40),
+            .kern: 2 * scale
+        ])
+        footer.draw(at: NSPoint(x: margin, y: height - margin - 20 * scale))
+    }
+
+    // MARK: Media lookup
+
+    private func mediaAsset(for scene: Scene) -> MediaAsset? {
+        switch scene.kind {
+        case .intro:
+            return project.intro
+        case .outro:
+            return project.outro
+        default:
+            if let id = scene.mediaID,
+               let asset = project.product?.media.first(where: { $0.id == id }) {
+                return asset
+            }
+            return project.product?.primaryImage
+        }
+    }
+
+    private func videoSource(for asset: MediaAsset) -> VideoSource? {
+        if let existing = videoSources[asset.id] { return existing }
+        guard let path = asset.localPath,
+              let source = VideoSource(path: path, start: 0, ciContext: ciContext) else { return nil }
+        videoSources[asset.id] = source
+        return source
+    }
+
+    private func pruneVideoSources(keep sceneIndex: Int, previous: Bool) {
+        guard useVideoFrames else { return }
+        var keepIDs = Set<UUID>()
+        if timeline.scenes.indices.contains(sceneIndex) {
+            if let id = timeline.scenes[sceneIndex].scene.mediaID { keepIDs.insert(id) }
+        }
+        if previous, sceneIndex > 0, let id = timeline.scenes[sceneIndex - 1].scene.mediaID {
+            keepIDs.insert(id)
+        }
+        for key in videoSources.keys where !keepIDs.contains(key) {
+            videoSources.removeValue(forKey: key)
+        }
+    }
+
+    // MARK: Primitives
+
+    private func fill(_ color: NSColor) {
+        color.setFill()
+        NSBezierPath(rect: CGRect(x: 0, y: 0, width: width, height: height)).fill()
+    }
+
+    private func drawFilled(_ image: NSImage, in rect: CGRect, scale fillScale: CGFloat, fraction: CGFloat) {
+        let size = image.size
+        guard size.width > 0, size.height > 0 else { return }
+        let factor = max(rect.width / size.width, rect.height / size.height) * fillScale
+        let drawWidth = size.width * factor
+        let drawHeight = size.height * factor
+        let target = CGRect(
+            x: rect.midX - drawWidth / 2,
+            y: rect.midY - drawHeight / 2,
+            width: drawWidth,
+            height: drawHeight
+        )
+        image.draw(
+            in: target,
+            from: .zero,
+            operation: .sourceOver,
+            fraction: fraction,
+            respectFlipped: true,
+            hints: [.interpolation: NSImageInterpolation.high.rawValue]
+        )
+    }
+
+    private func drawFittedText(
+        _ text: String,
+        in rect: CGRect,
+        maxFont: CGFloat,
+        minFont: CGFloat,
+        weight: NSFont.Weight,
+        color: NSColor,
+        alignment: NSTextAlignment,
+        maxLines: Int,
+        shadow: Bool
+    ) {
+        var size = maxFont
+        while size >= minFont {
+            let attributed = textAttributes(text, size: size, weight: weight, color: color, alignment: alignment, shadow: shadow)
+            let height = attributed.boundingRect(
+                with: CGSize(width: rect.width, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading]
+            ).height
+            if height <= rect.height {
+                attributed.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading])
+                return
+            }
+            size -= 2 * scale
+        }
+        let attributed = textAttributes(text, size: minFont, weight: weight, color: color, alignment: alignment, shadow: shadow)
+        attributed.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine])
+        _ = maxLines
+    }
+
+    private func textAttributes(
+        _ text: String,
+        size: CGFloat,
+        weight: NSFont.Weight,
+        color: NSColor,
+        alignment: NSTextAlignment,
+        shadow: Bool
+    ) -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = alignment
+        paragraph.lineBreakMode = .byWordWrapping
+        paragraph.lineSpacing = 4 * scale
+        var attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: size, weight: weight),
+            .foregroundColor: color,
+            .paragraphStyle: paragraph
+        ]
+        if shadow {
+            let nsShadow = NSShadow()
+            nsShadow.shadowColor = NSColor.black.withAlphaComponent(0.6)
+            nsShadow.shadowBlurRadius = 6 * scale
+            nsShadow.shadowOffset = NSSize(width: 0, height: 2 * scale)
+            attributes[.shadow] = nsShadow
+        }
+        return NSAttributedString(string: text, attributes: attributes)
+    }
+}
+
+// MARK: - ImageStore
+
+enum ImageStore {
+    private static let images = NSCache<NSString, NSImage>()
+    private static let blurredImages = NSCache<NSString, NSImage>()
+    private static let thumbnails = NSCache<NSString, NSImage>()
+
+    static func image(path: String?) -> NSImage? {
+        guard let path, !path.isEmpty else { return nil }
+        let key = path as NSString
+        if let cached = images.object(forKey: key) { return cached }
+        guard let image = NSImage(contentsOfFile: path) else { return nil }
+        images.setObject(image, forKey: key, cost: Int(image.size.width * image.size.height * 4))
+        return image
+    }
+
+    static func blurred(_ image: NSImage, key: String, scale: CGFloat) -> NSImage? {
+        let cacheKey = "\(key)-\(Int(scale * 1000))" as NSString
+        if let cached = blurredImages.object(forKey: cacheKey) { return cached }
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let ci = CIImage(cgImage: cg)
+        let extent = ci.extent
+        guard extent.width > 0, extent.height > 0 else { return nil }
+        let factor = (480 * scale) / max(extent.width, extent.height)
+        let small = ci.transformed(by: CGAffineTransform(scaleX: factor, y: factor))
+        let blurred = small
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 22 * scale])
+            .cropped(to: small.extent)
+        let context = CIContext(options: [.useSoftwareRenderer: false])
+        guard let output = context.createCGImage(blurred, from: small.extent) else { return nil }
+        let result = NSImage(cgImage: output, size: NSSize(width: output.width, height: output.height))
+        blurredImages.setObject(result, forKey: cacheKey)
+        return result
+    }
+
+    static func videoThumbnail(path: String?) -> NSImage? {
+        guard let path, !path.isEmpty else { return nil }
+        let key = path as NSString
+        if let cached = thumbnails.object(forKey: key) { return cached }
+        let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 960, height: 960)
+        guard let cg = try? generator.copyCGImage(at: CMTime(seconds: 1, preferredTimescale: 600), actualTime: nil) else {
+            return nil
+        }
+        let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        thumbnails.setObject(image, forKey: key)
+        return image
+    }
+}
+
+// MARK: - VideoSource
+
+/// Sequential frame supplier for export. Video scenes advance monotonically;
+/// the last frame is cached so a transition can redraw the previous scene.
+final class VideoSource {
+    private let output: AVAssetReaderTrackOutput
+    private let reader: AVAssetReader
+    private let ciContext: CIContext
+    private let start: Double
+    private var lastImage: CGImage?
+    private var lastTime: Double = -.greatestFiniteMagnitude
+    private var finished = false
+
+    init?(path: String, start: Double, ciContext: CIContext) {
+        let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+        guard let track = asset.tracks(withMediaType: .video).first,
+              let reader = try? AVAssetReader(asset: asset) else { return nil }
+        let duration = asset.duration
+        guard duration.seconds.isFinite, duration.seconds > start else { return nil }
+        reader.timeRange = CMTimeRange(
+            start: CMTime(seconds: start, preferredTimescale: 600),
+            end: duration
+        )
+        let settings: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+        ]
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else { return nil }
+        reader.add(output)
+        guard reader.startReading() else { return nil }
+        self.reader = reader
+        self.output = output
+        self.ciContext = ciContext
+        self.start = start
+    }
+
+    deinit {
+        if reader.status == .reading { reader.cancelReading() }
+    }
+
+    func image(at localTime: Double) -> NSImage? {
+        while lastTime < localTime && !finished {
+            guard let sample = output.copyNextSampleBuffer() else {
+                finished = true
+                break
+            }
+            let pts = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample))
+            guard pts.isFinite, let pixelBuffer = CMSampleBufferGetImageBuffer(sample) else { continue }
+            let ci = CIImage(cvPixelBuffer: pixelBuffer)
+            if let cg = ciContext.createCGImage(ci, from: ci.extent) {
+                lastImage = cg
+                lastTime = pts - start
+            }
+        }
+        guard let cg = lastImage else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+}

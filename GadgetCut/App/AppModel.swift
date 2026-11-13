@@ -1,0 +1,816 @@
+import Foundation
+import AppKit
+import Combine
+import UniformTypeIdentifiers
+
+// MARK: - AppModel
+
+@MainActor
+final class AppModel: ObservableObject {
+    enum Step: Int, CaseIterable, Identifiable {
+        case importStep = 0
+        case compose = 1
+        case finish = 2
+
+        var id: Int { rawValue }
+
+        var titleKey: String {
+            switch self {
+            case .importStep: return "step.import"
+            case .compose: return "step.compose"
+            case .finish: return "step.finish"
+            }
+        }
+    }
+
+    enum ImportPhase: Equatable {
+        case empty
+        case loading(progress: Double, message: String)
+        case ready
+        case failed(AppError)
+    }
+
+    enum ScriptPhase: Equatable {
+        case idle
+        case generating
+        case failed(AppError)
+    }
+
+    enum ScriptSource: String {
+        case llm
+        case local
+    }
+
+    // MARK: Published state
+
+    @Published var step: Step = .importStep
+    @Published var project: Project?
+    @Published var report: ImportReport?
+    @Published var sourceName: String?
+    @Published var sourceURL: URL?
+    @Published var importPhase: ImportPhase = .empty
+    @Published var scriptPhase: ScriptPhase = .idle
+    @Published var scriptSource: ScriptSource?
+    @Published var selectedSceneID: UUID?
+    @Published var selectedMediaID: UUID?
+    @Published var aspect: Aspect = .landscape
+    @Published var playhead: Double = 0
+    @Published var isPlaying = false
+    @Published var exportPhase: ExportPhase = .idle
+    @Published var showExportSheet = false
+    @Published var exportUsedFallbackVoice = false
+    @Published var banner: AppError?
+    @Published var showDebugPanel = false
+    @Published var lastTokenUsage: ScriptService.TokenUsage?
+    @Published var isGeneratingPreview = false
+
+    // MARK: Dependencies
+
+    let settingsStore: SettingsStore
+    let mediaLibrary: MediaLibrary
+    let scriptService: ScriptService
+    let projectStore: ProjectStore
+    let logger = DebugLogger.shared
+
+    private var playbackTimer: Timer?
+    private var playbackStartedAt = Date()
+    private var playbackBase: Double = 0
+    private var cancellables = Set<AnyCancellable>()
+    private var exportTask: Task<Void, Never>?
+
+    convenience init() {
+        self.init(
+            settingsStore: SettingsStore(),
+            mediaLibrary: MediaLibrary(),
+            scriptService: ScriptService(),
+            projectStore: ProjectStore()
+        )
+    }
+
+    init(settingsStore: SettingsStore,
+         mediaLibrary: MediaLibrary,
+         scriptService: ScriptService,
+         projectStore: ProjectStore) {
+        self.settingsStore = settingsStore
+        self.mediaLibrary = mediaLibrary
+        self.scriptService = scriptService
+        self.projectStore = projectStore
+        // Settings is a nested observable object. Forward its changes so screens
+        // observing AppModel refresh when the language, paths, or toggles change.
+        settingsStore.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        logger.info("App", "GadgetCut \(Bundle.main.shortVersion) launched · lang=\(settingsStore.language.resolvedCode)")
+        let seeded = VoiceBootstrap.copyReferenceIfNeeded(
+            refAudioPath: settingsStore.settings.voiceRefPath,
+            refTextPath: settingsStore.settings.voiceRefTextPath
+        )
+        if !seeded.isEmpty {
+            logger.info("Voice", "seeded reference profile: \(seeded.joined(separator: ", "))")
+        }
+    }
+
+    // MARK: Localization
+
+    func t(_ key: String) -> String {
+        L10n.string(key, language: settingsStore.language)
+    }
+
+    func localizedError(_ error: AppError) -> String {
+        t(error.messageKey)
+    }
+
+    // MARK: Derived
+
+    var timeline: Timeline {
+        guard let project else { return .empty }
+        return TimelineBuilder.build(scenes: project.scenes)
+    }
+
+    var scenes: [Scene] { project?.scenes ?? [] }
+
+    var selectedScene: Scene? {
+        guard let project else { return nil }
+        return project.scenes.first { $0.id == selectedSceneID }
+    }
+
+    var selectedSceneIndex: Int? {
+        guard let project, let selectedSceneID else { return nil }
+        return project.scenes.firstIndex { $0.id == selectedSceneID }
+    }
+
+    var product: Product? { project?.product }
+
+    var importProgress: Double {
+        switch importPhase {
+        case .loading(let progress, _): return progress
+        default: return 0
+        }
+    }
+
+    var importMessage: String {
+        switch importPhase {
+        case .loading(_, let message): return message
+        case .failed(let error): return localizedError(error)
+        default: return ""
+        }
+    }
+
+    var canContinue: Bool {
+        guard project != nil, report?.blockingError == nil else { return false }
+        if case .loading = importPhase { return false }
+        return true
+    }
+
+    var canExport: Bool {
+        guard let project, !project.scenes.isEmpty, step == .finish else { return false }
+        if case .rendering = exportPhase { return false }
+        if case .preparing = exportPhase { return false }
+        return true
+    }
+
+    var isExporting: Bool {
+        switch exportPhase {
+        case .preparing, .rendering: return true
+        default: return false
+        }
+    }
+
+    var exportProgress: Double {
+        switch exportPhase {
+        case .preparing: return 0
+        case .rendering(let progress, _): return progress
+        default: return 0
+        }
+    }
+
+    var exportMessageKey: String {
+        switch exportPhase {
+        case .preparing: return "export.preparing"
+        case .rendering(_, let message): return message
+        case .finished: return "export.stage.done"
+        case .failed: return "error.render.export"
+        case .idle: return ""
+        }
+    }
+
+    var exportURLs: [URL] {
+        if case .finished(let urls) = exportPhase { return urls }
+        return []
+    }
+
+    // MARK: Import
+
+    func loadSample() {
+        logger.info("Import", "[FEATURE] load sample")
+        sourceName = SampleLibrary.fileName
+        sourceURL = nil
+        load(payload: SampleLibrary.payload, isSample: true)
+    }
+
+    func openJSONPanel() {
+        let panel = NSOpenPanel()
+        panel.title = t("import.openPanel.title")
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        if panel.runModal() == .OK, let url = panel.url {
+            openJSON(url)
+        }
+    }
+
+    func openJSON(_ url: URL) {
+        logger.info("Import", "[FEATURE] open JSON · \(url.lastPathComponent)")
+        sourceName = url.lastPathComponent
+        sourceURL = url
+        do {
+            let data = try Data(contentsOf: url)
+            let payload = try PickImportService.decode(data)
+            let validation = PickImportService.validate(payload)
+            guard validation.blockingError == nil else {
+                report = validation
+                importPhase = .failed(validation.blockingError!)
+                project = nil
+                return
+            }
+            load(payload: payload, isSample: false)
+        } catch let error as AppError {
+            failImport(error)
+        } catch {
+            failImport(AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription))
+        }
+    }
+
+    func importClipboard() {
+        guard let text = NSPasteboard.general.string(forType: .string) else {
+            failImport(AppError(.input, 2, messageKey: "error.input.clipboard", detail: "Clipboard is empty"))
+            return
+        }
+        do {
+            let payload = try PickImportService.decode(text: text)
+            let validation = PickImportService.validate(payload)
+            guard validation.blockingError == nil else {
+                report = validation
+                importPhase = .failed(validation.blockingError!)
+                project = nil
+                return
+            }
+            sourceName = t("import.source.clipboard")
+            sourceURL = nil
+            load(payload: payload, isSample: false)
+        } catch let error as AppError {
+            failImport(error)
+        } catch {
+            failImport(AppError(.input, 2, messageKey: "error.input.clipboard", detail: error.localizedDescription))
+        }
+    }
+
+    private func load(payload: PickPayload, isSample: Bool) {
+        let validation = PickImportService.validate(payload)
+        report = validation
+        guard validation.blockingError == nil else {
+            importPhase = .failed(validation.blockingError!)
+            project = nil
+            return
+        }
+        var product = PickImportService.makeProduct(from: payload)
+        if isSample {
+            for index in product.media.indices where product.media[index].fileName.contains("ugreen") {
+                product.media[index].suspectedWrongProduct = true
+                product.media[index].isSelected = false
+            }
+        }
+        var newProject = PickImportService.makeProject(from: product)
+        newProject.stylePresetID = settingsStore.settings.stylePresetID
+        newProject.subtitle.styles = [
+            .landscape: .preset(settingsStore.settings.stylePresetID, aspect: .landscape),
+            .portrait: .preset(settingsStore.settings.stylePresetID, aspect: .portrait)
+        ]
+        newProject.outputFolder = settingsStore.settings.outputFolder
+        project = newProject
+        sourceName = sourceName ?? payload.resolvedTitle
+        importPhase = .loading(progress: 0.05, message: t("import.loading.parse"))
+        scriptPhase = .idle
+        scriptSource = nil
+        step = .importStep
+
+        Task { await resolveMedia(isSample: isSample) }
+    }
+
+    private func resolveMedia(isSample: Bool) async {
+        guard var working = project else { return }
+        importPhase = .loading(progress: 0.15, message: t("import.loading.media"))
+        let allowDownload = settingsStore.settings.autoDownloadMedia && !isSample
+        let resolved = await mediaLibrary.resolveAll(working.products[0], allowDownload: allowDownload)
+        working.products[0] = resolved
+        project = working
+        importPhase = .loading(progress: 0.85, message: t("import.loading.checks"))
+        refreshReportForMedia()
+        importPhase = .ready
+        selectedMediaID = resolved.primaryImage?.id
+        logger.info("Import", "media ready · \(resolved.media.filter { $0.status == .ready }.count)/\(resolved.media.count) · lowRes \(resolved.lowResolutionCount)")
+    }
+
+    private func refreshReportForMedia() {
+        guard var report, let product else { return }
+        report.checks.removeAll { $0.titleKey == "import.check.resolution" || $0.titleKey == "import.check.wrongProduct" }
+        if product.lowResolutionCount > 0 {
+            report.checks.append(ImportCheck(
+                severity: .warning,
+                titleKey: "import.check.resolution",
+                detail: t("import.check.resolution.detail").replacingOccurrences(of: "{n}", with: "\(product.lowResolutionCount)")
+            ))
+        }
+        let wrong = product.media.filter(\.suspectedWrongProduct).count
+        if wrong > 0 {
+            report.checks.append(ImportCheck(
+                severity: .warning,
+                titleKey: "import.check.wrongProduct",
+                detail: t("import.check.wrongProduct.detail").replacingOccurrences(of: "{n}", with: "\(wrong)")
+            ))
+        }
+        self.report = report
+    }
+
+    private func failImport(_ error: AppError) {
+        logger.error("Import", "\(error.code) \(error.detail)")
+        importPhase = .failed(error)
+        project = nil
+        report = nil
+        banner = error
+    }
+
+    func toggleMedia(_ id: UUID) {
+        guard var project, !project.products.isEmpty,
+              let index = project.products[0].media.firstIndex(where: { $0.id == id }) else { return }
+        project.products[0].media[index].isSelected.toggle()
+        project.touch()
+        self.project = project
+        selectedMediaID = id
+    }
+
+    func selectAllMedia() {
+        guard var project, !project.products.isEmpty else { return }
+        for index in project.products[0].media.indices {
+            project.products[0].media[index].isSelected = true
+        }
+        project.touch()
+        self.project = project
+    }
+
+    // MARK: Navigation
+
+    func goToCompose() {
+        guard canContinue else { return }
+        step = .compose
+        if selectedSceneID == nil { selectedSceneID = project?.scenes.first?.id }
+        logger.info("Navigation", "step=compose")
+    }
+
+    /// CTA on the import screen: move to compose and immediately build a script.
+    /// Uses the configured LLM when a key exists, otherwise the deterministic local draft.
+    func startFromImport() async {
+        guard canContinue else { return }
+        goToCompose()
+        await generateScript(useAI: !settingsStore.apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
+    }
+
+    func goToFinish() {
+        guard project != nil else { return }
+        step = .finish
+        logger.info("Navigation", "step=finish")
+    }
+
+    func goBack() {
+        switch step {
+        case .importStep: break
+        case .compose: step = .importStep
+        case .finish: step = .compose
+        }
+    }
+
+    // MARK: Script
+
+    func generateScript(useAI: Bool) async {
+        guard let product else { return }
+        scriptPhase = .generating
+        logger.info("Script", "[FEATURE] generate · source=\(useAI ? "llm" : "local")")
+        do {
+            let result: ScriptService.Result
+            if useAI {
+                result = try await scriptService.generate(
+                    product: product,
+                    settings: settingsStore.settings,
+                    apiKey: settingsStore.apiKey,
+                    language: settingsStore.language
+                )
+            } else {
+                result = ScriptService.Result(
+                    draft: scriptService.localDraft(product: product, language: settingsStore.language),
+                    source: .local,
+                    usage: nil
+                )
+            }
+            apply(draft: result.draft, source: result.source, usage: result.usage)
+        } catch let error as AppError {
+            scriptPhase = .failed(error)
+            banner = error
+            logger.error("Script", "\(error.code) \(error.detail)")
+        } catch {
+            let appError = AppError(.net, 1, messageKey: "error.net.llm", detail: error.localizedDescription)
+            scriptPhase = .failed(appError)
+            banner = appError
+        }
+    }
+
+    func useLocalDraft() async {
+        await generateScript(useAI: false)
+    }
+
+    private func apply(draft: ScriptDraft, source: ScriptService.Source, usage: ScriptService.TokenUsage?) {
+        guard var project, let product = project.product else { return }
+        let newScenes = SceneFactory.scenes(from: draft, product: product)
+        project.scenes = newScenes
+        if project.title.isEmpty || project.title == "Untitled product" {
+            project.title = draft.title
+        }
+        project.touch()
+        self.project = project
+        selectedSceneID = newScenes.first?.id
+        scriptPhase = .idle
+        scriptSource = source == .llm ? .llm : .local
+        lastTokenUsage = usage
+        playhead = 0
+        step = .compose
+        logger.info("Script", "applied \(newScenes.count) scenes · source=\(source.rawValue)")
+    }
+
+    // MARK: Scene editing
+
+    func selectScene(_ id: UUID) {
+        selectedSceneID = id
+        if let timed = timeline.scenes.first(where: { $0.scene.id == id }) {
+            playhead = timed.start + 0.01
+        }
+    }
+
+    func updateSceneText(_ id: UUID, text: String) {
+        guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
+        project.scenes[index].text = String(text.prefix(80))
+        if project.scenes[index].duration <= 0 {
+            project.scenes[index].duration = project.scenes[index].estimatedDuration
+        }
+        project.touch()
+        self.project = project
+    }
+
+    func updateSceneKind(_ id: UUID, kind: SceneKind) {
+        guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
+        project.scenes[index].kind = kind
+        project.touch()
+        self.project = project
+    }
+
+    func updateSceneDuration(_ id: UUID, duration: Double) {
+        guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
+        project.scenes[index].duration = min(max(duration, 1.0), 15.0).rounded(toPlaces: 2)
+        project.touch()
+        self.project = project
+    }
+
+    func updateSceneMedia(_ id: UUID, mediaID: UUID) {
+        guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
+        project.scenes[index].mediaID = mediaID
+        project.touch()
+        self.project = project
+    }
+
+    func updateSceneMotion(_ id: UUID, motion: MotionKind) {
+        guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
+        project.scenes[index].motion = motion
+        project.touch()
+        self.project = project
+    }
+
+    func updateSceneTransition(_ id: UUID, transition: TransitionKind) {
+        guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
+        project.scenes[index].transition = transition
+        project.touch()
+        self.project = project
+    }
+
+    func addScene() {
+        guard var project, let product = project.product else { return }
+        var scene = SceneFactory.emptyScene(product: product)
+        scene.text = t("scene.new.defaultText")
+        scene.duration = scene.estimatedDuration
+        project.scenes.append(scene)
+        project.touch()
+        self.project = project
+        selectedSceneID = scene.id
+    }
+
+    func deleteScene(_ id: UUID) {
+        guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
+        project.scenes.remove(at: index)
+        project.touch()
+        self.project = project
+        if selectedSceneID == id {
+            selectedSceneID = project.scenes.isEmpty ? nil : project.scenes[min(index, project.scenes.count - 1)].id
+        }
+    }
+
+    func moveScene(_ id: UUID, offset: Int) {
+        guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
+        let target = index + offset
+        guard project.scenes.indices.contains(target) else { return }
+        project.scenes.swapAt(index, target)
+        project.touch()
+        self.project = project
+    }
+
+    func duplicateScene(_ id: UUID) {
+        guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
+        var copy = project.scenes[index]
+        copy.id = UUID()
+        project.scenes.insert(copy, at: index + 1)
+        project.touch()
+        self.project = project
+        selectedSceneID = copy.id
+    }
+
+    // MARK: Subtitle
+
+    func updateSubtitleStyle(_ mutate: (inout SubtitleStyle) -> Void) {
+        guard var project else { return }
+        var style = project.subtitle.style(for: aspect)
+        mutate(&style)
+        project.subtitle.setStyle(style, for: aspect)
+        project.touch()
+        self.project = project
+    }
+
+    func setSubtitlePosition(_ position: SubtitlePosition) {
+        guard var project else { return }
+        project.subtitle.setPosition(position, for: aspect)
+        project.touch()
+        self.project = project
+    }
+
+    func resetSubtitlePosition() {
+        setSubtitlePosition(aspect.defaultSubtitlePosition)
+    }
+
+    func copyPositionToOtherAspect() {
+        guard var project else { return }
+        let other: Aspect = aspect == .landscape ? .portrait : .landscape
+        project.subtitle.setPosition(project.subtitle.position(for: aspect), for: other)
+        project.touch()
+        self.project = project
+    }
+
+    func setStylePreset(_ id: String) {
+        guard var project else { return }
+        project.stylePresetID = id
+        for ratio in Aspect.allCases {
+            project.subtitle.setStyle(.preset(id, aspect: ratio), for: ratio)
+        }
+        project.touch()
+        self.project = project
+        settingsStore.settings.stylePresetID = id
+    }
+
+    // MARK: Audio / intro / outro
+
+    func setBGM(_ ref: BGMRef?) {
+        guard var project else { return }
+        var updated = ref
+        updated?.volumeDB = settingsStore.settings.bgmVolumeDB
+        project.bgm = updated
+        project.touch()
+        self.project = project
+        settingsStore.settings.bgmPath = updated?.path ?? ""
+        logger.info("Audio", updated == nil ? "BGM cleared" : "BGM set · \(URL(fileURLWithPath: updated!.path).lastPathComponent)")
+    }
+
+    func setIntroOutro(_ asset: MediaAsset?, isIntro: Bool) {
+        guard var project else { return }
+        if isIntro {
+            project.intro = asset
+        } else {
+            project.outro = asset
+        }
+        project.touch()
+        self.project = project
+        logger.info("Media", "\(isIntro ? "intro" : "outro") \(asset == nil ? "cleared" : "set")")
+    }
+
+    // MARK: Playback
+
+    func togglePlayback() {
+        isPlaying ? pause() : play()
+    }
+
+    func play() {
+        guard !scenes.isEmpty else { return }
+        if playhead >= timeline.totalDuration - 0.05 { playhead = 0 }
+        playbackBase = playhead
+        playbackStartedAt = Date()
+        isPlaying = true
+        playbackTimer?.invalidate()
+        playbackTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tickPlayback() }
+        }
+    }
+
+    func pause() {
+        isPlaying = false
+        playbackTimer?.invalidate()
+        playbackTimer = nil
+    }
+
+    private func tickPlayback() {
+        guard isPlaying else { return }
+        let elapsed = Date().timeIntervalSince(playbackStartedAt)
+        playhead = playbackBase + elapsed
+        if playhead >= timeline.totalDuration {
+            playhead = timeline.totalDuration
+            pause()
+        }
+        // Keep the selected scene in sync while playing.
+        if let current = timeline.scene(at: playhead), current.scene.id != selectedSceneID {
+            selectedSceneID = current.scene.id
+        }
+    }
+
+    func seek(to time: Double) {
+        playhead = min(max(time, 0), timeline.totalDuration)
+        if isPlaying {
+            playbackBase = playhead
+            playbackStartedAt = Date()
+        }
+        if let current = timeline.scene(at: playhead) {
+            selectedSceneID = current.scene.id
+        }
+    }
+
+    // MARK: Project store
+
+    func saveProject() {
+        guard let project else { return }
+        let panel = NSSavePanel()
+        panel.title = t("project.save.title")
+        panel.nameFieldStringValue = "\(project.title).gadgetcut"
+        panel.allowedContentTypes = [.gadgetCutProject]
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                try projectStore.save(project, to: url)
+                logger.info("Store", "saved \(url.lastPathComponent)")
+            } catch {
+                let appError = AppError(.store, 1, messageKey: "error.store.project", detail: error.localizedDescription)
+                banner = appError
+                logger.error("Store", "\(appError.code) \(error.localizedDescription)")
+            }
+        }
+    }
+
+    func openProjectPanel() {
+        let panel = NSOpenPanel()
+        panel.title = t("project.open.title")
+        panel.allowedContentTypes = [.gadgetCutProject]
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                let loaded = try projectStore.load(from: url)
+                project = loaded
+                step = .compose
+                selectedSceneID = loaded.scenes.first?.id
+                importPhase = .ready
+                report = nil
+                sourceName = url.lastPathComponent
+                logger.info("Store", "opened \(url.lastPathComponent) · \(loaded.scenes.count) scenes")
+            } catch {
+                let appError = AppError(.store, 1, messageKey: "error.store.project", detail: error.localizedDescription)
+                banner = appError
+                logger.error("Store", "\(appError.code) \(error.localizedDescription)")
+            }
+        }
+    }
+
+    // MARK: Export
+
+    func startExport() {
+        guard canExport, let project else { return }
+        exportTask?.cancel()
+        exportUsedFallbackVoice = false
+        showExportSheet = false
+        exportPhase = .preparing
+        logger.info("Export", "[FEATURE] start · \(project.scenes.count) scenes · \(project.title)")
+
+        let settings = settingsStore.settings
+        let language = settingsStore.language
+        let exporter = ExportService()
+        exportTask = Task { [weak self] in
+            do {
+                let result = try await exporter.export(
+                    project: project,
+                    settings: settings,
+                    language: language
+                ) { fraction, message in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.isExporting else { return }
+                        self.exportPhase = .rendering(progress: fraction, message: message)
+                    }
+                }
+                guard !Task.isCancelled else { return }
+                self?.finishExport(result)
+            } catch is CancellationError {
+                self?.logger.warn("Export", "cancelled")
+                self?.exportPhase = .idle
+            } catch let error as AppError {
+                self?.failExport(error)
+            } catch {
+                self?.failExport(AppError(.render, 1, messageKey: "error.render.export", detail: error.localizedDescription))
+            }
+        }
+    }
+
+    func cancelExport() {
+        exportTask?.cancel()
+        exportTask = nil
+        exportPhase = .idle
+        logger.warn("Export", "cancelled by user")
+    }
+
+    private func finishExport(_ result: ExportService.Result) {
+        if var project {
+            for index in project.scenes.indices {
+                if let duration = result.sceneDurations[project.scenes[index].id] {
+                    project.scenes[index].duration = duration
+                }
+            }
+            project.touch()
+            self.project = project
+        }
+        exportUsedFallbackVoice = result.usedFallbackVoice
+        exportPhase = .finished(urls: result.urls)
+        showExportSheet = true
+        if result.usedFallbackVoice {
+            logger.warn("Export", "finished with macOS say fallback for at least one sentence")
+        }
+        logger.info("Export", "finished · \(result.urls.map(\.lastPathComponent).joined(separator: ", ")) · \(String(format: "%.1fs", result.totalDuration))")
+    }
+
+    private func failExport(_ error: AppError) {
+        exportPhase = .failed(error)
+        banner = error
+        logger.error("Export", "\(error.code) \(error.detail)")
+    }
+
+    func revealExport() {
+        let urls = exportURLs
+        guard !urls.isEmpty else { return }
+        NSWorkspace.shared.activateFileViewerSelecting(urls)
+    }
+
+    func dismissExportSheet() {
+        showExportSheet = false
+        exportPhase = .idle
+    }
+
+    func dismissBanner() {
+        banner = nil
+    }
+
+    func resetToEmpty() {
+        pause()
+        project = nil
+        report = nil
+        importPhase = .empty
+        scriptPhase = .idle
+        scriptSource = nil
+        sourceName = nil
+        sourceURL = nil
+        step = .importStep
+        selectedSceneID = nil
+        selectedMediaID = nil
+        playhead = 0
+    }
+}
+
+// MARK: - Bundle helpers
+
+extension Bundle {
+    var shortVersion: String {
+        (infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1.0"
+    }
+}
+
+// MARK: - UTType
+
+extension UTType {
+    static var gadgetCutProject: UTType {
+        UTType(exportedAs: "com.borasarang.GadgetCut.project", conformingTo: .package)
+    }
+}

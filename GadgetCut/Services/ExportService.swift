@@ -1,0 +1,654 @@
+import AppKit
+import AVFoundation
+import Foundation
+
+// MARK: - ExportService
+
+/// Renders a project to MP4 for each requested aspect.
+///
+/// Order: voice synthesis (cached per sentence) → audio mix + loudness →
+/// deterministic frames → MP4 mux. Preview and export share `FrameComposer`
+/// and `SubtitleRenderer`; the only difference is canvas size and video frames.
+final class ExportService {
+    struct Result {
+        let urls: [URL]
+        let sceneDurations: [UUID: Double]
+        let usedFallbackVoice: Bool
+        let totalDuration: Double
+    }
+
+    struct PreparedScene {
+        let scene: Scene
+        let audioURL: URL?
+        let audioDuration: Double
+        let duration: Double
+    }
+
+    private let tts: TTSService
+    private let fileManager = FileManager.default
+
+    init(tts: TTSService = TTSService()) {
+        self.tts = tts
+    }
+
+    // MARK: Entry point
+
+    func export(
+        project: Project,
+        settings: AppSettings,
+        language: AppLanguage,
+        progress: @escaping @Sendable (Double, String) -> Void
+    ) async throws -> Result {
+        guard !project.scenes.isEmpty else {
+            throw AppError(.render, 2, messageKey: "error.render.export", detail: "no scenes")
+        }
+        let outputFolder = URL(fileURLWithPath: settings.outputFolder.isEmpty ? project.outputFolder : settings.outputFolder)
+        do {
+            try fileManager.createDirectory(at: outputFolder, withIntermediateDirectories: true)
+        } catch {
+            throw AppError(.perm, 1, messageKey: "error.perm.access", detail: outputFolder.path)
+        }
+
+        // 1. Voice
+        progress(0.02, "export.stage.voice")
+        let voiceConfig = TTSService.Configuration(
+            modelPath: settings.ttsModelPath,
+            venvPath: settings.ttsVenvPath,
+            refAudioPath: settings.voiceRefPath,
+            refTextPath: settings.voiceRefTextPath,
+            language: language.resolvedCode == "ko" ? "Korean" : "English",
+            speed: settings.ttsSpeed,
+            applyDictionary: settings.ttsNormalizationEnabled,
+            allowFallback: settings.ttsFallbackEnabled
+        )
+        var prepared: [PreparedScene] = []
+        var fallbackUsed = false
+        let realCount = max(project.scenes.count, 1)
+        for (index, scene) in project.scenes.enumerated() {
+            try Task.checkCancellation()
+            let fraction = 0.02 + 0.30 * (Double(index) / Double(realCount))
+            progress(fraction, "export.stage.voice")
+            let text = scene.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.isEmpty {
+                prepared.append(PreparedScene(scene: scene, audioURL: nil, audioDuration: 0, duration: max(scene.duration, 1.0)))
+                continue
+            }
+            do {
+                let audio = try await tts.synthesize(text: text, configuration: voiceConfig)
+                if audio.usedFallback { fallbackUsed = true }
+                let duration = max(audio.duration + 0.35, 1.2)
+                prepared.append(PreparedScene(scene: scene, audioURL: audio.url, audioDuration: audio.duration, duration: duration))
+            } catch {
+                DebugLogger.shared.warn("Export", "voice failed for scene \(index + 1): \(error.localizedDescription)")
+                if settings.ttsFallbackEnabled {
+                    let duration = max(scene.estimatedDuration, 1.2)
+                    prepared.append(PreparedScene(scene: scene, audioURL: nil, audioDuration: 0, duration: duration))
+                    fallbackUsed = true
+                } else {
+                    throw error
+                }
+            }
+        }
+
+        // 2. Timeline (intro / outro cards are part of the exported film)
+        let includeCards = settings.useIntroOutro
+        let timelineScenes = makeTimelineScenes(project: project, prepared: prepared, includeCards: includeCards, language: language)
+        let timeline = TimelineBuilder.build(scenes: timelineScenes)
+        var sceneDurations: [UUID: Double] = [:]
+        for timed in timeline.scenes where timed.scene.kind != .intro && timed.scene.kind != .outro {
+            sceneDurations[timed.scene.id] = timed.duration
+        }
+
+        // 3. Audio mix
+        progress(0.35, "export.stage.mix")
+        let audioURL = try mixAudio(
+            project: project,
+            settings: settings,
+            timeline: timeline,
+            prepared: prepared
+        )
+        progress(0.45, "export.stage.audioReady")
+
+        // 4. Frames + mux for each aspect
+        var outputs: [URL] = []
+        let aspects = Aspect.allCases
+        for (aspectIndex, aspect) in aspects.enumerated() {
+            try Task.checkCancellation()
+            let base = 0.45 + 0.50 * (Double(aspectIndex) / Double(aspects.count))
+            let span = 0.50 / Double(aspects.count)
+            let videoURL = try renderVideo(
+                project: project,
+                aspect: aspect,
+                timeline: timeline,
+                language: language,
+                progress: { fraction, message in
+                    progress(base + span * fraction * 0.86, message)
+                }
+            )
+            progress(base + span * 0.90, "export.stage.mux")
+            let outputURL = uniqueOutputURL(folder: outputFolder, title: project.title, aspect: aspect)
+            try await mux(videoURL: videoURL, audioURL: audioURL, to: outputURL)
+            try? fileManager.removeItem(at: videoURL)
+            outputs.append(outputURL)
+            progress(base + span * 1.0, "export.stage.done")
+            DebugLogger.shared.perf("Export", "\(aspect.label) → \(outputURL.lastPathComponent)")
+        }
+
+        try? fileManager.removeItem(at: audioURL)
+        await tts.shutdown()
+        return Result(
+            urls: outputs,
+            sceneDurations: sceneDurations,
+            usedFallbackVoice: fallbackUsed,
+            totalDuration: timeline.totalDuration
+        )
+    }
+
+    // MARK: Timeline
+
+    private func makeTimelineScenes(
+        project: Project,
+        prepared: [PreparedScene],
+        includeCards: Bool,
+        language: AppLanguage
+    ) -> [Scene] {
+        var scenes: [Scene] = []
+        if includeCards {
+            var intro = Scene(
+                productID: project.product?.id,
+                kind: .intro,
+                text: project.title,
+                keyword: nil,
+                mediaID: project.intro?.id,
+                duration: 2.0
+            )
+            intro.motion = .kenBurns
+            intro.transition = .fade
+            scenes.append(intro)
+        }
+        for item in prepared {
+            var scene = item.scene
+            scene.duration = item.duration
+            scenes.append(scene)
+        }
+        if includeCards {
+            var outro = Scene(
+                productID: project.product?.id,
+                kind: .outro,
+                text: L10n.string("export.outro.cta", language: language),
+                keyword: nil,
+                mediaID: project.outro?.id,
+                duration: 2.5
+            )
+            outro.motion = .none
+            outro.transition = .fade
+            scenes.append(outro)
+        }
+        return scenes
+    }
+
+    // MARK: Video
+
+    private func renderVideo(
+        project: Project,
+        aspect: Aspect,
+        timeline: Timeline,
+        language: AppLanguage,
+        progress: @escaping @Sendable (Double, String) -> Void
+    ) throws -> URL {
+        let size = aspect.pixelSize
+        let fps = 30
+        let frameCount = max(1, Int(ceil(timeline.totalDuration * Double(fps))))
+        let url = fileManager.temporaryDirectory
+            .appendingPathComponent("GadgetCut-\(aspect.rawValue)-\(UUID().uuidString).mp4")
+        try? fileManager.removeItem(at: url)
+
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let settings: [String: Any] = [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: Int(size.width),
+            AVVideoHeightKey: Int(size.height),
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: 14_000_000,
+                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+                AVVideoMaxKeyFrameIntervalKey: fps * 2,
+                AVVideoAllowFrameReorderingKey: true
+            ]
+        ]
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        input.expectsMediaDataInRealTime = false
+        let attributes: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: Int(size.width),
+            kCVPixelBufferHeightKey as String: Int(size.height),
+            kCVPixelBufferCGImageCompatibilityKey as String: true,
+            kCVPixelBufferCGBitmapContextCompatibilityKey as String: true
+        ]
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: attributes)
+        guard writer.canAdd(input) else {
+            throw AppError(.render, 1, messageKey: "error.render.export", detail: "video input rejected")
+        }
+        writer.add(input)
+        guard writer.startWriting() else {
+            throw AppError(.render, 1, messageKey: "error.render.export", detail: writer.error?.localizedDescription ?? "startWriting")
+        }
+        writer.startSession(atSourceTime: .zero)
+
+        let composer = FrameComposer(
+            project: project,
+            aspect: aspect,
+            timeline: timeline,
+            size: size,
+            useVideoFrames: true,
+            language: language
+        )
+        let started = Date()
+        for frame in 0..<frameCount {
+            if frame % 15 == 0 {
+                try Task.checkCancellation()
+            }
+            while !input.isReadyForMoreMediaData {
+                usleep(400)
+            }
+            guard let pool = adaptor.pixelBufferPool else {
+                throw AppError(.render, 1, messageKey: "error.render.export", detail: "no pixel buffer pool")
+            }
+            var buffer: CVPixelBuffer?
+            guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess,
+                  let pixelBuffer = buffer else {
+                throw AppError(.render, 1, messageKey: "error.render.export", detail: "pixel buffer")
+            }
+            let time = Double(frame) / Double(fps)
+            autoreleasepool {
+                if let image = composer.render(at: time) {
+                    Self.copy(image, into: pixelBuffer)
+                } else {
+                    Self.fill(pixelBuffer, color: NSColor.black)
+                }
+            }
+            let pts = CMTime(value: Int64(frame), timescale: Int32(fps))
+            guard adaptor.append(pixelBuffer, withPresentationTime: pts) else {
+                throw AppError(.render, 1, messageKey: "error.render.export", detail: writer.error?.localizedDescription ?? "append \(frame)")
+            }
+            if frame % 30 == 0 {
+                progress(Double(frame) / Double(frameCount), "export.stage.frames")
+            }
+        }
+        input.markAsFinished()
+        let semaphore = DispatchSemaphore(value: 0)
+        writer.finishWriting { semaphore.signal() }
+        semaphore.wait()
+        guard writer.status == .completed else {
+            throw AppError(.render, 1, messageKey: "error.render.export", detail: writer.error?.localizedDescription ?? "writer \(writer.status.rawValue)")
+        }
+        let elapsed = Date().timeIntervalSince(started)
+        DebugLogger.shared.perf("Export", String(format: "%@ video %.1fs (%d frames, %.1f fps)", aspect.label, elapsed, frameCount, Double(frameCount) / max(elapsed, 0.001)))
+        return url
+    }
+
+    private static func copy(_ image: CGImage, into pixelBuffer: CVPixelBuffer) {
+        CVPixelBufferLockBaseAddress(pixelBuffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return }
+        let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        guard let context = CGContext(
+            data: base,
+            width: image.width,
+            height: image.height,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else { return }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    }
+
+    private static func fill(_ pixelBuffer: CVPixelBuffer, color: NSColor) {
+        CVPixelBufferLockBaseAddress(pixelBuffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return }
+        let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        let height = CVPixelBufferGetHeight(pixelBuffer)
+        let width = CVPixelBufferGetWidth(pixelBuffer)
+        guard let context = CGContext(
+            data: base,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else { return }
+        context.setFillColor(color.cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    }
+
+    // MARK: Mux
+
+    private func mux(videoURL: URL, audioURL: URL, to outputURL: URL) async throws {
+        let audioM4A = fileManager.temporaryDirectory
+            .appendingPathComponent("GadgetCut-audio-\(UUID().uuidString).m4a")
+        defer { try? fileManager.removeItem(at: audioM4A) }
+
+        let audioAsset = AVURLAsset(url: audioURL)
+        guard let audioExporter = AVAssetExportSession(asset: audioAsset, presetName: AVAssetExportPresetAppleM4A) else {
+            throw AppError(.render, 1, messageKey: "error.render.export", detail: "audio exporter")
+        }
+        try await audioExporter.export(to: audioM4A, as: .m4a)
+
+        let composition = AVMutableComposition()
+        let videoAsset = AVURLAsset(url: videoURL)
+        let videoDuration = try await videoAsset.load(.duration)
+        guard let sourceVideo = try await videoAsset.loadTracks(withMediaType: .video).first,
+              let videoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+            throw AppError(.render, 1, messageKey: "error.render.export", detail: "video track")
+        }
+        let videoRange = CMTimeRange(start: .zero, duration: videoDuration)
+        try videoTrack.insertTimeRange(videoRange, of: sourceVideo, at: .zero)
+
+        let m4aAsset = AVURLAsset(url: audioM4A)
+        let audioDuration = try await m4aAsset.load(.duration)
+        if let sourceAudio = try await m4aAsset.loadTracks(withMediaType: .audio).first,
+           let audioTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
+            let range = CMTimeRange(start: .zero, duration: CMTimeMinimum(audioDuration, videoDuration))
+            try audioTrack.insertTimeRange(range, of: sourceAudio, at: .zero)
+        }
+
+        guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
+            throw AppError(.render, 1, messageKey: "error.render.export", detail: "mux exporter")
+        }
+        try? fileManager.removeItem(at: outputURL)
+        exporter.shouldOptimizeForNetworkUse = true
+        try await exporter.export(to: outputURL, as: .mp4)
+    }
+
+    // MARK: Audio mix
+
+    private func mixAudio(
+        project: Project,
+        settings: AppSettings,
+        timeline: Timeline,
+        prepared: [PreparedScene]
+    ) throws -> URL {
+        let sampleRate = 48_000.0
+        let totalFrames = max(1, Int(ceil(timeline.totalDuration * sampleRate)))
+        guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 2, interleaved: false),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(totalFrames)),
+              let channels = buffer.floatChannelData else {
+            throw AppError(.audio, 1, messageKey: "error.render.export", detail: "mix buffer")
+        }
+        buffer.frameLength = AVAudioFrameCount(totalFrames)
+        memset(channels[0], 0, totalFrames * MemoryLayout<Float>.size)
+        memset(channels[1], 0, totalFrames * MemoryLayout<Float>.size)
+
+        var narrationMask = [Float](repeating: 0, count: totalFrames)
+        let audioByScene = Dictionary(uniqueKeysWithValues: prepared.compactMap { item in
+            item.audioURL.map { (item.scene.id, $0) }
+        })
+
+        for timed in timeline.scenes {
+            guard timed.scene.kind != .intro, timed.scene.kind != .outro,
+                  let audioURL = audioByScene[timed.scene.id] else { continue }
+            let startFrame = Int((timed.start + 0.08) * sampleRate)
+            let audio = try readMonoWav(audioURL)
+            let count = min(audio.count, totalFrames - startFrame)
+            guard count > 0 else { continue }
+            for index in 0..<count {
+                let sample = audio[index]
+                channels[0][startFrame + index] += sample
+                channels[1][startFrame + index] += sample
+                narrationMask[startFrame + index] = 1
+            }
+        }
+
+        // BGM, looped to the film length with a 12 dB duck under narration.
+        let bgmPath = project.bgm?.path ?? (settings.bgmPath.isEmpty ? nil : settings.bgmPath)
+        if let bgmPath, fileManager.fileExists(atPath: bgmPath) {
+            do {
+                let music = try readStereo(url: URL(fileURLWithPath: bgmPath))
+                guard !music.left.isEmpty else { throw AppError(.audio, 1, messageKey: "error.render.export", detail: "empty music") }
+                let volumeDB = project.bgm?.volumeDB ?? settings.bgmVolumeDB
+                let baseGain = Float(pow(10, volumeDB / 20))
+                let duckGain = settings.bgmDucking ? Float(pow(10, -12.0 / 20)) : 1
+                let ramp = Float(exp(-1.0 / (0.2 * sampleRate)))
+                var envelope: Float = 1
+                for frame in 0..<totalFrames {
+                    let target: Float = (settings.bgmDucking && narrationMask[frame] > 0.5) ? duckGain : 1
+                    envelope = target + (envelope - target) * ramp
+                    let musicIndex = frame % music.left.count
+                    channels[0][frame] += music.left[musicIndex] * baseGain * envelope
+                    channels[1][frame] += music.right[musicIndex] * baseGain * envelope
+                }
+                DebugLogger.shared.info("Export", "BGM mixed · \(URL(fileURLWithPath: bgmPath).lastPathComponent) · \(Int(volumeDB)) dB")
+            } catch {
+                DebugLogger.shared.warn("Export", "BGM skipped: \(error.localizedDescription)")
+            }
+        }
+
+        Loudness.normalize(buffer: buffer, targetLUFS: -14, ceilingDBTP: -1.5)
+
+        let url = fileManager.temporaryDirectory
+            .appendingPathComponent("GadgetCut-mix-\(UUID().uuidString).wav")
+        try? fileManager.removeItem(at: url)
+        let output = try AVAudioFile(forWriting: url, settings: format.settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        try output.write(from: buffer)
+        return url
+    }
+
+    private func readMonoWav(_ url: URL) throws -> [Float] {
+        let file = try AVAudioFile(forReading: url)
+        let format = file.processingFormat
+        let frames = AVAudioFrameCount(file.length)
+        guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return [] }
+        try file.read(into: buffer)
+        guard let data = buffer.floatChannelData else { return [] }
+        let count = Int(buffer.frameLength)
+        var output = [Float](repeating: 0, count: count)
+        let channelCount = Int(format.channelCount)
+        for index in 0..<count {
+            var value: Float = 0
+            for channel in 0..<channelCount {
+                value += data[channel][index]
+            }
+            output[index] = value / Float(max(channelCount, 1))
+        }
+        if Int(format.sampleRate) != 48_000 {
+            output = Self.resample(output, from: format.sampleRate, to: 48_000)
+        }
+        return output
+    }
+
+    private func readStereo(url: URL) throws -> (left: [Float], right: [Float]) {
+        let file = try AVAudioFile(forReading: url)
+        let format = file.processingFormat
+        let frames = AVAudioFrameCount(file.length)
+        guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else {
+            return ([], [])
+        }
+        try file.read(into: buffer)
+        guard let data = buffer.floatChannelData else { return ([], []) }
+        let count = Int(buffer.frameLength)
+        let channelCount = Int(format.channelCount)
+        var left = [Float](repeating: 0, count: count)
+        var right = [Float](repeating: 0, count: count)
+        for index in 0..<count {
+            left[index] = data[0][index]
+            right[index] = channelCount > 1 ? data[1][index] : data[0][index]
+        }
+        if Int(format.sampleRate) != 48_000 {
+            left = Self.resample(left, from: format.sampleRate, to: 48_000)
+            right = Self.resample(right, from: format.sampleRate, to: 48_000)
+        }
+        return (left, right)
+    }
+
+    private static func resample(_ samples: [Float], from: Double, to: Double) -> [Float] {
+        guard from > 0, to > 0, abs(from - to) > 1, !samples.isEmpty else { return samples }
+        let ratio = to / from
+        let outputCount = max(1, Int(Double(samples.count) * ratio))
+        var output = [Float](repeating: 0, count: outputCount)
+        for index in 0..<outputCount {
+            let source = Double(index) / ratio
+            let lower = min(samples.count - 1, max(0, Int(source)))
+            let upper = min(samples.count - 1, lower + 1)
+            let fraction = Float(source - Double(lower))
+            output[index] = samples[lower] * (1 - fraction) + samples[upper] * fraction
+        }
+        return output
+    }
+
+    // MARK: Output naming
+
+    private func uniqueOutputURL(folder: URL, title: String, aspect: Aspect) -> URL {
+        let slug = Self.slug(title)
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmm"
+        let base = "\(slug)-\(aspect.rawValue)-\(formatter.string(from: Date()))"
+        var candidate = folder.appendingPathComponent("\(base).mp4")
+        var counter = 2
+        while fileManager.fileExists(atPath: candidate.path) {
+            candidate = folder.appendingPathComponent("\(base)-\(counter).mp4")
+            counter += 1
+        }
+        return candidate
+    }
+
+    static func slug(_ title: String) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        let cleaned = title
+            .lowercased()
+            .components(separatedBy: CharacterSet.whitespacesAndNewlines)
+            .joined(separator: "-")
+            .unicodeScalars
+            .filter { allowed.contains($0) }
+            .map(String.init)
+            .joined()
+        let trimmed = cleaned.trimmingCharacters(in: CharacterSet(charactersIn: "-_"))
+        return String((trimmed.isEmpty ? "gadgetcut" : trimmed).prefix(48))
+    }
+}
+
+// MARK: - Loudness (ITU-R BS.1770)
+
+enum Loudness {
+    /// Applies gain to hit the requested integrated loudness, then scales down
+    /// if the result would exceed the true-peak ceiling.
+    static func normalize(buffer: AVAudioPCMBuffer, targetLUFS: Double, ceilingDBTP: Double) {
+        guard let channels = buffer.floatChannelData else { return }
+        let count = Int(buffer.frameLength)
+        guard count > 0 else { return }
+        var left = [Float](repeating: 0, count: count)
+        var right = [Float](repeating: 0, count: count)
+        for index in 0..<count {
+            left[index] = channels[0][index]
+            right[index] = channels[1][index]
+        }
+        let measured = integratedLUFS(left: left, right: right, sampleRate: 48_000)
+        guard measured.isFinite, measured > -70 else { return }
+        var gainDB = targetLUFS - measured
+        var peak = max(peakLevel(left), peakLevel(right))
+        let ceiling = Float(pow(10, ceilingDBTP / 20))
+        if peak > 0 {
+            let projected = peak * Float(pow(10, gainDB / 20))
+            if projected > ceiling {
+                gainDB -= 20 * log10(Double(projected / ceiling))
+            }
+        }
+        let gain = Float(pow(10, gainDB / 20))
+        for index in 0..<count {
+            channels[0][index] = left[index] * gain
+            channels[1][index] = right[index] * gain
+        }
+        peak = max(peakLevel(left), peakLevel(right)) * gain
+        DebugLogger.shared.perf(
+            "Audio",
+            String(format: "loudness %.1f LUFS → %.1f LUFS · gain %+.1f dB · peak %.1f dBFS", measured, targetLUFS, gainDB, 20 * log10(Double(max(peak, 0.0001))))
+        )
+    }
+
+    private static func peakLevel(_ samples: [Float]) -> Float {
+        var peak: Float = 0
+        for sample in samples {
+            peak = max(peak, abs(sample))
+        }
+        return peak
+    }
+
+    private static func integratedLUFS(left: [Float], right: [Float], sampleRate: Double) -> Double {
+        let filteredLeft = kWeighted(left, sampleRate: sampleRate)
+        let filteredRight = kWeighted(right, sampleRate: sampleRate)
+        let blockSize = Int(0.4 * sampleRate)
+        let hop = Int(0.1 * sampleRate)
+        guard blockSize > 0, filteredLeft.count >= blockSize else { return -.infinity }
+        var blockPowers: [Double] = []
+        var index = 0
+        while index + blockSize <= filteredLeft.count {
+            var sum = 0.0
+            for offset in 0..<blockSize {
+                let l = Double(filteredLeft[index + offset])
+                let r = Double(filteredRight[index + offset])
+                sum += l * l + r * r
+            }
+            blockPowers.append(sum / Double(blockSize))
+            index += hop
+        }
+        guard !blockPowers.isEmpty else { return -.infinity }
+        let absoluteGate = pow(10, (-70.0 + 0.691) / 10)
+        let aboveAbsolute = blockPowers.filter { $0 > absoluteGate }
+        guard !aboveAbsolute.isEmpty else { return -.infinity }
+        let meanAbsolute = aboveAbsolute.reduce(0, +) / Double(aboveAbsolute.count)
+        let relativeGate = meanAbsolute * pow(10, -10.0 / 10)
+        let gated = aboveAbsolute.filter { $0 > relativeGate }
+        guard !gated.isEmpty else { return -.infinity }
+        let mean = gated.reduce(0, +) / Double(gated.count)
+        return -0.691 + 10 * log10(mean)
+    }
+
+    private static func kWeighted(_ samples: [Float], sampleRate: Double) -> [Float] {
+        guard Int(sampleRate) == 48_000 else { return samples }
+        var output = [Float](repeating: 0, count: samples.count)
+        var stage1 = Biquad(
+            b0: 1.53512485958697, b1: -2.69169618940638, b2: 1.19839281085285,
+            a0: 1, a1: -1.69065929318241, a2: 0.73248077421585
+        )
+        var stage2 = Biquad(
+            b0: 1.0, b1: -2.0, b2: 1.0,
+            a0: 1, a1: -1.99004745483398, a2: 0.99007225036621
+        )
+        for index in samples.indices {
+            let first = stage1.process(samples[index])
+            output[index] = stage2.process(first)
+        }
+        return output
+    }
+
+    private struct Biquad {
+        let b0: Double
+        let b1: Double
+        let b2: Double
+        let a1: Double
+        let a2: Double
+        private var x1: Double = 0
+        private var x2: Double = 0
+        private var y1: Double = 0
+        private var y2: Double = 0
+
+        init(b0: Double, b1: Double, b2: Double, a0: Double, a1: Double, a2: Double) {
+            self.b0 = b0 / a0
+            self.b1 = b1 / a0
+            self.b2 = b2 / a0
+            self.a1 = a1 / a0
+            self.a2 = a2 / a0
+        }
+
+        mutating func process(_ input: Float) -> Float {
+            let x = Double(input)
+            let y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            x2 = x1
+            x1 = x
+            y2 = y1
+            y1 = y
+            return Float(y)
+        }
+    }
+}

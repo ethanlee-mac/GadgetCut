@@ -1,0 +1,96 @@
+import AVFoundation
+import XCTest
+@testable import GadgetCut
+
+/// End-to-end export smoke test: one product scene plus intro/outro cards,
+/// rendered to both aspect ratios through the real TTS → mix → frames → mux path.
+/// The local Qwen model is not required; the macOS `say` fallback is accepted.
+final class ExportPipelineTests: XCTestCase {
+    private final class MessageLog: @unchecked Sendable {
+        private let lock = NSLock()
+        private var items: [String] = []
+
+        func append(_ message: String) {
+            lock.lock()
+            items.append(message)
+            lock.unlock()
+        }
+
+        var snapshot: [String] {
+            lock.lock()
+            defer { lock.unlock() }
+            return items
+        }
+    }
+
+    func testExportProducesBothAspectRatios() async throws {
+        let heroURL = try XCTUnwrap(
+            Bundle.main.url(forResource: "product-hero", withExtension: "jpg", subdirectory: "SampleMedia")
+                ?? Bundle.main.url(forResource: "product-hero", withExtension: "jpg"),
+            "bundled sample media missing"
+        )
+        var hero = MediaAsset(localPath: heroURL.path, kind: .image)
+        hero.status = .ready
+        hero.pixelWidth = 1200
+        hero.pixelHeight = 1200
+        hero.fileName = "product-hero.jpg"
+
+        let product = Product(source: SampleLibrary.payload, media: [hero])
+        let scene = Scene(
+            productID: product.id,
+            kind: .hook,
+            text: "이게 46달러라고? 140와트 충전 스테이션이에요.",
+            keyword: "46달러",
+            mediaID: hero.id,
+            duration: 2.2
+        )
+        var project = Project(title: "ASOMETECH 140W", products: [product], scenes: [scene])
+
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GadgetCutExportTests", isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        print("SMOKE_OUTPUT=\(folder.path)")
+
+        var settings = AppSettings()
+        settings.outputFolder = folder.path
+        settings.useIntroOutro = true
+        settings.ttsFallbackEnabled = true
+        // Force the fallback path: the app-owned venv does not exist in tests.
+        settings.ttsVenvPath = folder.appendingPathComponent("missing-venv").path
+        project.outputFolder = folder.path
+
+        let exporter = ExportService()
+        let messages = MessageLog()
+        let result = try await exporter.export(
+            project: project,
+            settings: settings,
+            language: .ko
+        ) { _, message in
+            messages.append(message)
+        }
+
+        XCTAssertEqual(result.urls.count, 2)
+        XCTAssertEqual(Set(result.urls.map(\.lastPathComponent)).count, 2)
+        XCTAssertGreaterThan(result.totalDuration, 5.0)
+        XCTAssertTrue(result.usedFallbackVoice, "tests should exercise the say fallback")
+        XCTAssertFalse(messages.snapshot.isEmpty)
+
+        for url in result.urls {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+            let asset = AVURLAsset(url: url)
+            let duration = try await asset.load(.duration)
+            XCTAssertGreaterThan(duration.seconds, 5.0)
+            let videoTracks = try await asset.loadTracks(withMediaType: .video)
+            let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+            XCTAssertEqual(videoTracks.count, 1, "video track missing in \(url.lastPathComponent)")
+            XCTAssertEqual(audioTracks.count, 1, "audio track missing in \(url.lastPathComponent)")
+
+            let size = try await videoTracks[0].load(.naturalSize)
+            let portrait = url.lastPathComponent.contains(Aspect.portrait.rawValue)
+            let expected = portrait ? Aspect.portrait.pixelSize : Aspect.landscape.pixelSize
+            XCTAssertEqual(abs(size.width), expected.width, accuracy: 1)
+            XCTAssertEqual(abs(size.height), expected.height, accuracy: 1)
+        }
+    }
+}
