@@ -155,11 +155,14 @@ final class ScriptService {
     /// "local draft" and the user can edit every sentence.
     func localDraft(product: Product, language: AppLanguage) -> ScriptDraft {
         let source = product.source
-        let features = source.features.isEmpty
-            ? (source.description.map { [$0] } ?? [])
-            : source.features
+        let featureLines = NarrationText.lines(
+            features: source.features,
+            description: source.description,
+            limit: 3
+        )
         let price = source.resolvedPrice
         let title = source.resolvedTitle
+        let shortTitle = NarrationText.shortTitle(title)
         let keywordPrice = price.replacingOccurrences(of: "USD ", with: "$")
 
         let ko = language.resolvedCode == "ko"
@@ -168,35 +171,20 @@ final class ScriptService {
         }
 
         var scenes: [ScriptSceneDraft] = []
+        let visuals = ["closeup", "detail", "detail"]
         if ko {
             scenes.append(scene(.hook, "이게 \(keywordPrice)라고?", keywordPrice, "hero"))
-            if features.indices.contains(0) {
-                scenes.append(scene(.feature, features[0], firstKeyword(features[0]), "closeup"))
+            for (index, line) in featureLines.enumerated() {
+                scenes.append(scene(.feature, line, firstKeyword(line), visuals[index % visuals.count]))
             }
-            if features.indices.contains(1) {
-                scenes.append(scene(.feature, features[1], firstKeyword(features[1]), "detail"))
-            }
-            if features.indices.contains(3) {
-                scenes.append(scene(.feature, features[3], firstKeyword(features[3]), "detail"))
-            } else if features.indices.contains(2) {
-                scenes.append(scene(.feature, features[2], firstKeyword(features[2]), "detail"))
-            }
-            scenes.append(scene(.price, "\(title), 지금 \(price)예요", keywordPrice, "price"))
+            scenes.append(scene(.price, "\(shortTitle), 지금 \(price)예요", keywordPrice, "price"))
             scenes.append(scene(.cta, "링크는 설명란에 있어요. 구경해 보세요", "설명란", "cta"))
         } else {
             scenes.append(scene(.hook, "This is only \(keywordPrice)?", keywordPrice, "hero"))
-            if features.indices.contains(0) {
-                scenes.append(scene(.feature, features[0], firstKeyword(features[0]), "closeup"))
+            for (index, line) in featureLines.enumerated() {
+                scenes.append(scene(.feature, line, firstKeyword(line), visuals[index % visuals.count]))
             }
-            if features.indices.contains(1) {
-                scenes.append(scene(.feature, features[1], firstKeyword(features[1]), "detail"))
-            }
-            if features.indices.contains(3) {
-                scenes.append(scene(.feature, features[3], firstKeyword(features[3]), "detail"))
-            } else if features.indices.contains(2) {
-                scenes.append(scene(.feature, features[2], firstKeyword(features[2]), "detail"))
-            }
-            scenes.append(scene(.price, "\(title) for \(price)", keywordPrice, "price"))
+            scenes.append(scene(.price, "\(shortTitle) for \(price)", keywordPrice, "price"))
             scenes.append(scene(.cta, "Link in the description. Go take a look", "description", "cta"))
         }
 
