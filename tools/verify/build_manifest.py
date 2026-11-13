@@ -15,9 +15,9 @@ gap = 0.35
 
 scenes_meta = [
     {"image": os.path.join(media, "hero1.png"), "text": "이게 46달러라고?", "keyword": "46달러"},
-    {"image": os.path.join(media, "hero2.png"), "text": "USB-C 케이블 4개가 자동으로 감겨요", "keyword": "자동"},
-    {"image": os.path.join(media, "hero3.png"), "text": "140W PD 3.1, 맥북도 아이폰도 빠르게", "keyword": "140W"},
-    {"image": os.path.join(media, "frame.jpg"), "text": "TFT 화면으로 충전 상태 확인", "keyword": "TFT"},
+    {"video": os.path.join(media, "video.mp4"), "videoStart": 10.0, "text": "USB-C 케이블 4개가 자동으로 감겨요", "keyword": "자동"},
+    {"video": os.path.join(media, "video.mp4"), "videoStart": 26.0, "text": "140W PD 3.1, 맥북도 아이폰도 빠르게", "keyword": "140W"},
+    {"video": os.path.join(media, "video.mp4"), "videoStart": 37.0, "text": "TFT 화면으로 충전 상태 확인", "keyword": "TFT"},
     {"image": os.path.join(media, "hero1.png"), "text": "책상 정리 끝, 4만 6천 원대", "keyword": "4만 6천"},
 ]
 

@@ -17,7 +17,9 @@ struct Manifest: Codable {
 }
 
 struct SceneSpec: Codable {
-    let image: String
+    let image: String?
+    let video: String?
+    let videoStart: Double?
     let text: String
     let keyword: String?
     let duration: Double
@@ -41,6 +43,17 @@ enum RenderError: Error, CustomStringConvertible {
     }
 }
 
+func residentMB() -> Double {
+    var info = mach_task_basic_info()
+    var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<natural_t>.size)
+    let kr = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+            task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
+        }
+    }
+    return kr == KERN_SUCCESS ? Double(info.resident_size) / 1_048_576 : -1
+}
+
 final class Renderer {
     let manifest: Manifest
     let outputURL: URL
@@ -52,6 +65,7 @@ final class Renderer {
 
     private var imageCache: [String: NSImage] = [:]
     private var blurCache: [String: NSImage] = [:]
+    private var videoSources: [Int: VideoSource] = [:]
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
 
     private let bg = NSColor(calibratedRed: 0.043, green: 0.043, blue: 0.063, alpha: 1)
@@ -115,14 +129,16 @@ final class Renderer {
             let r = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pb)
             guard r == kCVReturnSuccess, let buffer = pb else { throw RenderError.message("pixel buffer 생성 실패") }
             let time = Double(f) / Double(fps)
-            drawFrame(buffer, at: time)
+            autoreleasepool {
+                drawFrame(buffer, at: time)
+            }
             let pts = CMTime(value: Int64(f), timescale: Int32(fps))
             guard adaptor.append(buffer, withPresentationTime: pts) else {
                 throw RenderError.message("append 실패 frame \(f): \(writer.error?.localizedDescription ?? "")")
             }
             if f % 60 == 0 {
                 let elapsed = Date().timeIntervalSince(started)
-                print("frame \(f)/\(frameCount) t=\(String(format: "%.2f", time))s wall=\(String(format: "%.1f", elapsed))s")
+                print("frame \(f)/\(frameCount) t=\(String(format: "%.2f", time))s wall=\(String(format: "%.1f", elapsed))s rss=\(String(format: "%.0f", residentMB()))MB")
             }
         }
         input.markAsFinished()
@@ -169,20 +185,21 @@ final class Renderer {
         let crossfade = 0.25
         if idx > 0 && local < crossfade {
             let prev = timedScenes[idx - 1]
-            drawScene(prev, localTime: max(0, prev.duration - 0.001), overall: time, alpha: 1)
+            drawScene(prev, index: idx - 1, localTime: max(0, prev.duration - 0.001), overall: time, alpha: 1)
             // AppKit 그리기는 전역 알파를 덮어쓸 수 있으므로 투명도 레이어로 감싼다.
             ctx.setAlpha(local / crossfade)
             ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-            drawScene(scene, localTime: local, overall: time, alpha: 1)
+            drawScene(scene, index: idx, localTime: local, overall: time, alpha: 1)
             ctx.endTransparencyLayer()
             ctx.setAlpha(1)
         } else {
-            drawScene(scene, localTime: local, overall: time, alpha: 1)
+            drawScene(scene, index: idx, localTime: local, overall: time, alpha: 1)
         }
         // 자막·카운터·진행바는 장면 알파와 무관하게 항상 선명하게 한 번만 그린다.
         drawSubtitle(scene.spec, localTime: local, alpha: 1)
         drawCounter(sceneIndex: idx, alpha: 1)
         drawProgress(overall: time, alpha: 1)
+        pruneVideoSources(current: idx, keepPrevious: idx > 0 && local < crossfade)
         NSGraphicsContext.restoreGraphicsState()
     }
 
@@ -194,13 +211,26 @@ final class Renderer {
 
     // MARK: scene
 
-    private func drawScene(_ scene: TimedScene, localTime: Double, overall: Double, alpha: CGFloat) {
+    private func drawScene(_ scene: TimedScene, index: Int, localTime: Double, overall: Double, alpha: CGFloat) {
         let p = max(0, min(1, localTime / max(0.001, scene.duration)))
-        guard let image = loadImage(scene.spec.image) else { return }
+        let spec = scene.spec
 
-        // 배경: 블러 + 어둡게
-        if let blurred = blurImage(scene.spec.image) {
-            drawFilled(blurred, in: CGRect(x: 0, y: 0, width: width, height: height), scale: 1.08 + 0.02 * p, fraction: 0.55 * alpha)
+        var hero: NSImage?
+        var background: NSImage?
+        if spec.video != nil {
+            if let source = videoSource(index: index, spec: spec) {
+                hero = source.image(at: localTime)
+            }
+        } else if let path = spec.image {
+            hero = loadImage(path)
+            background = blurImage(path)
+        }
+        guard let image = hero else { return }
+
+        // 배경: 이미지 장면만 블러 배경을 깐다. 영상 장면은 카드에 집중하도록 어둡게 비운다.
+        if let bg = background {
+            drawFilled(bg, in: CGRect(x: 0, y: 0, width: width, height: height),
+                       scale: 1.08 + 0.02 * p, fraction: 0.55 * alpha)
         }
         NSColor(calibratedWhite: 0.02, alpha: 0.55 * alpha).setFill()
         NSBezierPath(rect: CGRect(x: 0, y: 0, width: width, height: height)).fill()
@@ -375,6 +405,25 @@ final class Renderer {
         return ns
     }
 
+    private func videoSource(index: Int, spec: SceneSpec) -> VideoSource? {
+        if let existing = videoSources[index] { return existing }
+        guard let path = spec.video,
+              let source = VideoSource(path: path, start: spec.videoStart ?? 0, ciContext: ciContext) else {
+            print("video open 실패: \(spec.video ?? "-") @\(spec.videoStart ?? 0)s")
+            return nil
+        }
+        videoSources[index] = source
+        return source
+    }
+
+    /// 현재 장면과 (크로스페이드 중일 때) 직전 장면의 디코더만 남긴다.
+    private func pruneVideoSources(current: Int, keepPrevious: Bool) {
+        let keep: Set<Int> = keepPrevious ? [current, current - 1] : [current]
+        for key in videoSources.keys where !keep.contains(key) {
+            videoSources.removeValue(forKey: key)
+        }
+    }
+
     private func drawFilled(_ image: NSImage, in rect: CGRect, scale: CGFloat, fraction: CGFloat) {
         let s = image.size
         guard s.width > 0, s.height > 0 else { return }
@@ -493,6 +542,63 @@ final class Renderer {
             a.addAttribute(.foregroundColor, value: yellow, range: NSRange(r, in: text))
         }
         return a
+    }
+}
+
+// MARK: - Video
+
+/// 순차 렌더에 맞춘 영상 프레임 공급자. 프레임을 앞으로만 진행시키며 마지막 프레임을 캐시한다.
+final class VideoSource {
+    private let output: AVAssetReaderTrackOutput
+    private let reader: AVAssetReader
+    private let ciContext: CIContext
+    private let start: Double
+    private var lastImage: CGImage?
+    private var lastTime: Double = -.greatestFiniteMagnitude
+    private var finished = false
+
+    init?(path: String, start: Double, ciContext: CIContext) {
+        let asset = AVAsset(url: URL(fileURLWithPath: path))
+        guard let track = asset.tracks(withMediaType: .video).first,
+              let reader = try? AVAssetReader(asset: asset) else { return nil }
+        reader.timeRange = CMTimeRange(
+            start: CMTime(seconds: start, preferredTimescale: 600),
+            end: asset.duration
+        )
+        let settings: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+        ]
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else { return nil }
+        reader.add(output)
+        guard reader.startReading() else { return nil }
+        self.reader = reader
+        self.output = output
+        self.ciContext = ciContext
+        self.start = start
+    }
+
+    deinit {
+        if reader.status == .reading { reader.cancelReading() }
+    }
+
+    func image(at localTime: Double) -> NSImage? {
+        while lastTime < localTime && !finished {
+            guard let sample = output.copyNextSampleBuffer() else {
+                finished = true
+                break
+            }
+            let pts = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample))
+            guard pts.isFinite, let pixelBuffer = CMSampleBufferGetImageBuffer(sample) else { continue }
+            let ci = CIImage(cvPixelBuffer: pixelBuffer)
+            if let cg = ciContext.createCGImage(ci, from: ci.extent) {
+                lastImage = cg
+                lastTime = pts - start
+            }
+        }
+        guard let cg = lastImage else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 }
 
