@@ -239,6 +239,9 @@
 "finish.inspector.aspectOnly" = "{r} only";
 "finish.inspector.preview" = "Caption preview";
 "finish.inspector.at1080" = "Rendered at 1080p";
+"finish.inspector.wordByWord" = "Word-by-word captions";
+"finish.inspector.wordsPerCaption" = "Words";
+"finish.inspector.wordByWordHint" = "Shows 1–3 words at a time, spread across the scene. Preview and Export use the same chunks.";
 "finish.inspector.position" = "Position";
 "finish.inspector.reset" = "Reset";
 "finish.inspector.positionCtx" = "Stored for {r} only. {o} keeps its own position.";

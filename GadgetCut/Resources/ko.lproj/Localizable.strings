@@ -239,6 +239,9 @@
 "finish.inspector.aspectOnly" = "{r} 전용";
 "finish.inspector.preview" = "자막 미리보기";
 "finish.inspector.at1080" = "1080p 기준 렌더";
+"finish.inspector.wordByWord" = "단어 단위 자막";
+"finish.inspector.wordsPerCaption" = "단어 수";
+"finish.inspector.wordByWordHint" = "한 번에 1~3단어만 보여주고 장면 길이에 맞춰 나눕니다. 미리보기와 Export가 같은 구간을 사용합니다.";
 "finish.inspector.position" = "위치";
 "finish.inspector.reset" = "초기화";
 "finish.inspector.positionCtx" = "{r}에만 저장됩니다. {o}는 별도 위치를 유지합니다.";

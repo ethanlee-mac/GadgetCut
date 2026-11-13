@@ -123,7 +123,11 @@
   - `~/Library/Application Support/GadgetCut/presets/subtitle-presets.json`에 로컬 저장. 공유는 `*.gadgetcut-preset.json` 단일 파일로 내보내고 가져오기로 다른 맥에서 재사용한다.
   - 가져온 파일은 `schema: gadgetcut.subtitle-preset.v1`을 확인하고 글자 크기·외곽선·폭·위치를 안전 범위로 클램프한다. 손상/타 스키마 파일은 배너 오류로 안내한다.
   - 검증: `SubtitlePresetTests` 4(양 비율 왕복·공유 스키마/클램프·AppModel 저장/적용/삭제·같은 이름 갱신) + 전체 87개 중 86 통과(1 skip, 29.0s). 실앱 AX에서 `현재 저장` → `AX 테스트` 칩 생성·파일 1.2KB 확인 후 삭제, 사용자 프로젝트 자동 저장은 mtime/내용 변화 없음.
-- [ ] 단어 단위 자막
+- [x] **T-038** 단어 단위 자막
+  - `SubtitleSettings.wordByWord`·`wordsPerCaption`(1~3) 추가. 기존 프로젝트는 키가 없어도 기본 `꺼짐/1`로 디코드한다.
+  - `CaptionChunker`가 장면 문장을 어절 단위 청크로 나누고, 장면 길이에 비례한 글자 수 가중치로 현재 청크를 고른다. 마지막 청크는 장면 끝까지 유지한다.
+  - `FrameComposer`와 `PreviewCanvas` 오버레이가 같은 청크를 사용하고 Export도 동일 경로다. 다듬기 자막 인스펙터에 토글·단어 수 세그먼트·안내를 추가했다.
+  - 검증: `CaptionChunkerTests` 6 + `WordCaptionRenderTests` 2(단어 모드에서 자막 영역 픽셀 변화, 끄면 동일 영역 불변) + 전체 95개 중 94 통과(1 skip, 29.2s). 실앱 AX에서 토글·힌트 표시 확인.
 - [ ] 배치 큐
 - [ ] 상품 영상 자동 B-roll
 

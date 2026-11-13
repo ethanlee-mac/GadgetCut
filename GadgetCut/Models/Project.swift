@@ -139,6 +139,35 @@ struct SubtitleSettings: Codable, Equatable {
         .landscape: Aspect.landscape.defaultSubtitlePosition,
         .portrait: Aspect.portrait.defaultSubtitlePosition
     ]
+    /// Shows one short chunk at a time instead of the whole scene sentence.
+    var wordByWord: Bool = false
+    /// 1...3 words per chunk. Only used when `wordByWord` is on.
+    var wordsPerCaption: Int = 1
+
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case styles, positions, wordByWord, wordsPerCaption
+    }
+
+    /// Older projects do not contain the word-caption keys. Decode them with
+    /// defaults instead of failing the whole autosave restore.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        styles = try container.decodeIfPresent([Aspect: SubtitleStyle].self, forKey: .styles) ?? [
+            .landscape: .preset(StylePreset.pricePunch.id, aspect: .landscape),
+            .portrait: .preset(StylePreset.pricePunch.id, aspect: .portrait)
+        ]
+        positions = try container.decodeIfPresent([Aspect: SubtitlePosition].self, forKey: .positions) ?? [
+            .landscape: Aspect.landscape.defaultSubtitlePosition,
+            .portrait: Aspect.portrait.defaultSubtitlePosition
+        ]
+        wordByWord = try container.decodeIfPresent(Bool.self, forKey: .wordByWord) ?? false
+        wordsPerCaption = min(max(
+            try container.decodeIfPresent(Int.self, forKey: .wordsPerCaption) ?? 1,
+            1
+        ), 3)
+    }
 
     func style(for aspect: Aspect) -> SubtitleStyle {
         styles[aspect] ?? .preset(StylePreset.pricePunch.id, aspect: aspect)

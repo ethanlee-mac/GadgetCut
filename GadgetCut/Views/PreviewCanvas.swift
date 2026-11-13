@@ -28,6 +28,16 @@ struct PreviewCanvas: View {
     private var style: SubtitleStyle { project.subtitle.style(for: aspect) }
     private var position: SubtitlePosition { project.subtitle.position(for: aspect) }
     private var baseSize: CGSize { aspect.pixelSize }
+    /// Must match `FrameComposer.drawSubtitle`: the overlay is the drag target,
+    /// so it has to show the same word chunk as the composed frame beneath it.
+    private var captionText: String {
+        guard project.subtitle.wordByWord else { return scene.text }
+        return CaptionChunker.caption(
+            text: scene.text,
+            progress: localProgress,
+            wordsPerChunk: project.subtitle.wordsPerCaption
+        )
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -83,7 +93,7 @@ struct PreviewCanvas: View {
     private func subtitleOverlay(scale: CGFloat, stageSize: CGSize) -> some View {
         if isActive, scene.kind != .intro, scene.kind != .outro,
            let output = SubtitleRenderer.shared.render(
-               text: scene.text,
+               text: captionText,
                keyword: scene.keyword,
                style: style,
                aspect: aspect

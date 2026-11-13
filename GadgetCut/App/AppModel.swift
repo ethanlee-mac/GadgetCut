@@ -714,6 +714,20 @@ final class AppModel: ObservableObject {
         self.project = project
     }
 
+    func setWordByWord(_ enabled: Bool) {
+        guard var project else { return }
+        project.subtitle.wordByWord = enabled
+        project.touch()
+        self.project = project
+    }
+
+    func setWordsPerCaption(_ count: Int) {
+        guard var project else { return }
+        project.subtitle.wordsPerCaption = min(max(count, 1), 3)
+        project.touch()
+        self.project = project
+    }
+
     func resetSubtitlePosition() {
         setSubtitlePosition(aspect.defaultSubtitlePosition)
     }

@@ -146,7 +146,7 @@ final class FrameComposer {
 
         if scene.kind != .intro, scene.kind != .outro {
             if drawsSubtitles {
-                drawSubtitle(scene)
+                drawSubtitle(scene, localTime: localTime, duration: timed.duration)
             }
             drawCounter(index: counterIndex ?? index, count: counterCount ?? timeline.scenes.count)
         }
@@ -347,10 +347,20 @@ final class FrameComposer {
 
     // MARK: Subtitle / HUD
 
-    private func drawSubtitle(_ scene: Scene) {
+    private func drawSubtitle(_ scene: Scene, localTime: Double, duration: Double) {
         let style = project.subtitle.style(for: aspect)
+        let text: String
+        if project.subtitle.wordByWord {
+            text = CaptionChunker.caption(
+                text: scene.text,
+                progress: localTime / max(duration, 0.001),
+                wordsPerChunk: project.subtitle.wordsPerCaption
+            )
+        } else {
+            text = scene.text
+        }
         guard let output = SubtitleRenderer.shared.render(
-            text: scene.text,
+            text: text,
             keyword: scene.keyword,
             style: style,
             aspect: aspect

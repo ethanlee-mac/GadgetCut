@@ -398,6 +398,41 @@ struct FinishView: View {
 
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
+                                SectionLabel(text: model.t("finish.inspector.wordByWord"))
+                                Spacer()
+                                Toggle("", isOn: Binding(
+                                    get: { model.project?.subtitle.wordByWord ?? false },
+                                    set: { model.setWordByWord($0) }
+                                ))
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .controlSize(.mini)
+                            }
+                            if project.subtitle.wordByWord {
+                                HStack(spacing: 6) {
+                                    Text(model.t("finish.inspector.wordsPerCaption"))
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(Theme.text2)
+                                    Picker("", selection: Binding(
+                                        get: { model.project?.subtitle.wordsPerCaption ?? 1 },
+                                        set: { model.setWordsPerCaption($0) }
+                                    )) {
+                                        Text("1").tag(1)
+                                        Text("2").tag(2)
+                                        Text("3").tag(3)
+                                    }
+                                    .labelsHidden()
+                                    .pickerStyle(.segmented)
+                                    .controlSize(.mini)
+                                    .frame(width: 96)
+                                    Spacer()
+                                }
+                            }
+                            Hint(text: model.t("finish.inspector.wordByWordHint"), size: 8.5)
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
                                 SectionLabel(text: model.t("finish.inspector.position"))
                                 Spacer()
                                 AppButton(title: model.t("finish.inspector.reset"), kind: .ghost, compact: true) {
