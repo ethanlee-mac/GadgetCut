@@ -1,0 +1,17 @@
+.DS_Store
+build/
+.build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+.agent/
+.env
+.env.*
+!.env.example
+*.gadgetcut
+exports/
+__pycache__/
+*.pyc
+.venv/
+tts/venv/
+*.dmg

@@ -1,0 +1,45 @@
+# AGENTS.local.md — GadgetCut
+> 위치: `/Users/lee/Documents/Apps/GadgetCut/AGENTS.local.md`
+> 공통 가이드는 재작성 금지. 이 프로젝트에서 달라지는 점만 기록한다.
+
+## 1. 프로젝트 정보
+- **프로젝트 경로**: `/Users/lee/Documents/Apps/GadgetCut`
+- **프로젝트명**: GadgetCut
+- **플랫폼**: macos
+- **기술 스택**: SwiftUI + AVFoundation(Composition/Core Animation) + 로컬 TTS 사이드카(Qwen3-TTS 1.7B / MLX-Audio) + OpenAI 호환 LLM. **웹·서버 없음**
+- **선정 이유**: 상품 JSON → 대본 → 음성 → 자막 → 영상 파이프라인을 맥 네이티브에서 완결하고, 미리보기와 Export가 같은 컴포지션을 쓰도록 하기 위해
+- **design_profile**: `custom` — 다크 프로 편집 UI. 설정·디버그·시스템 다이얼로그만 native
+- **배포 채널**: GitHub Releases + Developer ID 서명/공증 DMG. **모든 앱 스토어 배포 금지** (`rules/hard.md` §11)
+- **라이선스**: MIT + 무료
+- **지원 언어**: en(기본) + ko — 앱 UI·README 동일 (`rules/i18n.md`)
+- **작업 모드 기본값**: 정식
+
+## 2. 번들ID / 앱 ID
+- macOS bundleIdentifier: `com.borasarang.GadgetCut` (변경 시 파괴적 변경 가드 적용)
+- 최소 버전: macOS 26.0 (Liquid Glass 아이콘·UI)
+- 개발팀: `6GPJQ7BQC9` (QuickSub/QuickTalk와 동일)
+
+## 3. 성능 예산 Override
+- Cold Start ≤1.5s, idle 메모리 ≤300MB, UI 60fps 유지
+- 미리보기: 540p 프록시 30fps / Export: 1080p30
+- **렌더 피크 메모리 ≤1.5GB** (기본 300MB override — 영상 합성 특성). 초과 시 `[PERF]` WARN
+- 60초 영상 Export ≤2× 길이(120초). 초과 시 `[PERF]` 기록
+- TTS RTF(실시간 배율) ≤0.3 목표, 1.0 초과 시 문장 분할·캐시 재검토
+
+## 4. 프로젝트 특화 예외 규칙
+- **외부 바이너리·모델은 번들에 넣지 않는다**: ffmpeg, Python venv, Qwen3-TTS 모델, Ollama. 자동 탐색 + 설정에서 수동 지정.
+- **모델은 참조만**: `~/Documents/Files/Qwen3-TTS-12Hz-1.7B-Base-bf16`(3.6GB)는 읽기 전용. 복사·이동·삭제 금지.
+- **TTS venv는 앱 소유**: `~/Library/Application Support/GadgetCut/tts/venv`. 기존 GadgetMaker venv는 P0 스파이크에서만 읽기 전용으로 사용.
+- **목소리 ref 재사용**: 사용자가 승인한 기존 `~/Library/Application Support/GadgetMaker/tts/voice-ref/ref.wav`를 첫 실행 시 GadgetCut 프로필로 **복사**한다(원본 삭제 금지).
+- **입력은 Pick JSON v2만**: v0.1에서 마켓 스크래핑·공식 API·어필리에이트 교체를 하지 않는다. 링크 자동 추출은 P3.
+- **BGM은 사용자 파일만**: 번들 음악·스톡 음악 배포 금지(라이선스).
+- **출력 기본 경로**: `~/Movies/GadgetCut/`. 덮어쓰기 전 확인.
+- **API 키**: Keychain 저장. 로그·DebugPanel 마스킹 [HARD].
+- **이전 시도 금지사항**: 웹+맥 모노레포, 마켓 API, 어필리에이트 교체, 발행 파이프라인, 720p/24fps 정적 슬라이드 템플릿을 다시 넣지 않는다.
+
+## 5. 디자인 토큰·목업
+- custom 프로필. 색·타이포·간격·자막 프리셋은 `docs/DESIGN.md`에 정의.
+- **신규 화면·리디자인은 HTML L2 목업 승인 후 구현**한다 (`rules/design/mockup.md`).
+  - 위치: `docs/mockups/{feature}/{NN}-{screen}.html`, 목록: `index.html`
+  - macOS 뷰포트 1280×800, en/ko·dark·상태 파라미터 포함, 오프라인 동작
+  - 승인 시 `status: approved` + git tag `design-{feature}-v1`

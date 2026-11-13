@@ -1,0 +1,10 @@
+{
+  "E-MAC-INPUT-0001": "The product JSON is not valid. Check the version and required fields.",
+  "E-MAC-ASSET-0001": "Failed to download product media. Check the network and the source URL.",
+  "E-MAC-MODEL-0001": "The local voice model is not ready. Run the voice setup in Settings.",
+  "E-MAC-AUDIO-0001": "Voice synthesis failed for this sentence. Try again or use the fallback voice.",
+  "E-MAC-NET-0001": "The script provider did not respond. Check the endpoint, model, and API key.",
+  "E-MAC-NET-0002": "The generated script was not valid JSON. Regenerate or edit it manually.",
+  "E-MAC-RENDER-0001": "Video export failed. Check the output folder and available disk space.",
+  "E-MAC-STORE-0001": "The project could not be saved or opened. Check the file and permissions."
+}
