@@ -6,7 +6,7 @@ Turn a product JSON into a narrated gadget video on macOS — with your own clon
 
 [한국어](README.ko.md)
 
-> **Status: v0.1 in progress.** The full pipeline works end to end on macOS: import → script → voice → preview → 16:9/9:16 export. Remaining polish is tracked in [TODO](docs/TODO.md) (video-frame preview + trim, golden frames).
+> **Status: v0.1 in progress.** The full pipeline works end to end on macOS: import → script → voice → preview → 16:9/9:16 export, including video-frame preview and per-scene trim. Remaining polish is tracked in [TODO](docs/TODO.md) (golden frames, pronunciation dictionary).
 
 ## What it will do
 

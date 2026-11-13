@@ -1,5 +1,12 @@
 # CHANGELOG — GadgetCut
 
+## 2026-11-13 — P1.1 영상 프리뷰·트림
+- 미리보기가 영상 장면을 실제 소스 프레임으로 재생. `PreviewRenderer`가 `FrameComposer`/`VideoSource`를 유지해 30fps 재생 틱마다 처음부터 재디코딩하지 않는다.
+- `VideoSource`에 후진 스크럽·큰 점프 시 리더 재시작 seek 추가. 540p 60프레임 0.47초(128.8fps, debug) — 30fps 예산 여유.
+- 장면별 `mediaStart` 트림: 인스펙터에서 0.1초 스텝·처음으로, 소스 길이로 클램프. 기존 프로젝트는 `mediaStart` 없이 디코드.
+- 테스트 44개(신규 5): 컬러 영상으로 트림 오프셋·후진 seek·프리뷰 프레임 색·프레임 예산 검증.
+- perf/cache 영향: 미리보기 540p 128.8fps, 프리뷰와 Export가 동일한 프레임·트림 경로 사용.
+
 ## 2026-11-13 — P1 v0.1 앱 구현
 - XcodeGen 스캐폴드(`project.yml`), 앱 아이콘, en/ko `Localizable.strings` 420키, DebugPanel(Cmd+Shift+D), `build_and_run.sh`(`~/Applications` 설치).
 - 파이프라인 연결: Pick JSON v2 가져오기 → 검사(차단/경고) → 미디어 다운로드·캐시·프로브 → 대본(LLM/로컬 폴백) → Qwen3-TTS(문장 캐시·`say` 폴백) → 타임라인 → 프리뷰/Export.
@@ -8,7 +15,7 @@
 - Export: 16:9/9:16 1080p30 H.264/AAC, 진행률·취소·Finder. 실측 49.97초 영상 16:9 64.4초(23.3fps), 9:16 72.5초(20.7fps).
 - 프로젝트 저장/열기, 설정(Keychain API 키·LLM/TTS 연결 테스트·경로 자동 탐색), 에러 코드 `E-MAC-*` + en/ko 메시지.
 - 테스트 36개 / 17.1초 통과. 실제 Export E2E가 양 비율 해상도·길이·비디오/오디오 트랙을 검증.
-- 알려진 한계: 미리보기 영상 장면은 썸네일 고정(트림 미지원) → T-025. Golden 픽셀 diff 미도입 → T-026. TTS RTF 0.6~0.97(목표 0.3 초과, 1.0 미만) → T-027.
+- 알려진 한계: Golden 픽셀 diff 미도입 → T-026. TTS RTF 0.6~0.97(목표 0.3 초과, 1.0 미만) → T-027.
 - perf/cache 영향: Export 50초 영상 64~73초, TTS RTF 0.6~0.97, 문장 캐시 적중 시 즉시 재생. 앱 상주 메모리 212MB(예산 300MB 이내).
 
 ## 2026-11-13 — P0.5 목업 승인 (`design-editor-v1`)
