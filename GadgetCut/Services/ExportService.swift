@@ -116,13 +116,15 @@ final class ExportService {
             try Task.checkCancellation()
             let base = 0.45 + 0.50 * (Double(aspectIndex) / Double(aspects.count))
             let span = 0.50 / Double(aspects.count)
+            let frameKey = aspect == .landscape ? "export.stage.frames.169" : "export.stage.frames.916"
             let videoURL = try renderVideo(
                 project: project,
                 aspect: aspect,
                 timeline: timeline,
                 language: language,
                 progress: { fraction, message in
-                    progress(base + span * fraction * 0.86, message)
+                    let key = message == "export.stage.frames" ? frameKey : message
+                    progress(base + span * fraction * 0.86, key)
                 }
             )
             progress(base + span * 0.90, "export.stage.mux")

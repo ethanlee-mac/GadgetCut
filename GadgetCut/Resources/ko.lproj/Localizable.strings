@@ -388,6 +388,8 @@
 "export.stage.mix" = "나레이션과 음악 믹싱 중…";
 "export.stage.audioReady" = "오디오 준비 완료";
 "export.stage.frames" = "프레임 렌더링 중…";
+"export.stage.frames.169" = "16:9 렌더링 중… (1/2)";
+"export.stage.frames.916" = "9:16 렌더링 중… (2/2)";
 "export.stage.mux" = "MP4 작성 중…";
 "export.stage.done" = "완료";
 "export.intro.kicker" = "오늘의 가젯";
@@ -396,6 +398,7 @@
 "export.hud.title" = "내보내는 중";
 "export.hud.cancel" = "내보내기 취소";
 "export.hud.aspect" = "{r} · 1080p30";
+"export.hud.eta" = "남은 시간 약 {t}";
 "export.sheet.title" = "내보내기 완료";
 "export.sheet.message" = "16:9와 9:16 파일이 모두 준비되었습니다.";
 "export.sheet.fallback" = "로컬 Qwen 음성을 사용할 수 없어 일부 문장은 macOS 시스템 음성으로 합성했습니다.";

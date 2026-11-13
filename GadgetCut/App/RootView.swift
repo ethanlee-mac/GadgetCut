@@ -61,6 +61,22 @@ struct RootView: View {
 struct ExportHUD: View {
     @EnvironmentObject private var model: AppModel
 
+    /// Estimated time left once frame rendering starts (45% of the overall
+    /// progress). The estimate is derived from the current aspect's frame rate,
+    /// so it settles within the first second instead of including TTS time.
+    private var exportETA: String? {
+        guard model.exportProgress > 0.46,
+              model.exportProgress < 0.995,
+              let renderStart = model.exportRenderStartedAt else { return nil }
+        let frameProgress = (model.exportProgress - 0.45) / 0.55
+        guard frameProgress > 0.02 else { return nil }
+        let elapsed = Date().timeIntervalSince(renderStart)
+        let remaining = elapsed * (1 - frameProgress) / frameProgress
+        guard remaining.isFinite, remaining >= 1 else { return nil }
+        let total = Int(remaining.rounded())
+        return String(format: "%d:%02d", total / 60, total % 60)
+    }
+
     var body: some View {
         ZStack {
             Color.black.opacity(0.55)
@@ -83,11 +99,20 @@ struct ExportHUD: View {
                         .font(.system(size: 10))
                         .foregroundStyle(Theme.text2)
                     Spacer()
-                    Text(model.t("export.hud.aspect").replacingOccurrences(of: "{r}", with: "16:9 + 9:16"))
-                        .font(.system(size: 9, design: .monospaced))
-                        .foregroundStyle(Theme.text3)
+                    if let eta = exportETA {
+                        Text(model.t("export.hud.eta").replacingOccurrences(of: "{t}", with: eta))
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .foregroundStyle(Theme.text2)
+                    }
                 }
                 .padding(.top, 10)
+                HStack(spacing: 6) {
+                    Text(model.t("export.hud.aspect").replacingOccurrences(of: "{r}", with: "16:9 → 9:16"))
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundStyle(Theme.text3)
+                    Spacer()
+                }
+                .padding(.top, 6)
                 HStack {
                     Spacer()
                     AppButton(

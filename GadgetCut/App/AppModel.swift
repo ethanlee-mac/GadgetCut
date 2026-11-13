@@ -57,6 +57,8 @@ final class AppModel: ObservableObject {
     @Published var playhead: Double = 0
     @Published var isPlaying = false
     @Published var exportPhase: ExportPhase = .idle
+    @Published var exportStartedAt: Date?
+    @Published var exportRenderStartedAt: Date?
     @Published var showExportSheet = false
     @Published var exportUsedFallbackVoice = false
     @Published var banner: AppError?
@@ -754,6 +756,8 @@ final class AppModel: ObservableObject {
         exportTask?.cancel()
         exportUsedFallbackVoice = false
         showExportSheet = false
+        exportStartedAt = Date()
+        exportRenderStartedAt = nil
         exportPhase = .preparing
         logger.info("Export", "[FEATURE] start · \(project.scenes.count) scenes · \(project.title)")
 
@@ -769,6 +773,9 @@ final class AppModel: ObservableObject {
                 ) { fraction, message in
                     Task { @MainActor [weak self] in
                         guard let self, self.isExporting else { return }
+                        if fraction >= 0.45, self.exportRenderStartedAt == nil {
+                            self.exportRenderStartedAt = Date()
+                        }
                         self.exportPhase = .rendering(progress: fraction, message: message)
                     }
                 }
@@ -777,6 +784,8 @@ final class AppModel: ObservableObject {
             } catch is CancellationError {
                 self?.logger.warn("Export", "cancelled")
                 self?.exportPhase = .idle
+                self?.exportStartedAt = nil
+                self?.exportRenderStartedAt = nil
             } catch let error as AppError {
                 self?.failExport(error)
             } catch {
@@ -789,6 +798,8 @@ final class AppModel: ObservableObject {
         exportTask?.cancel()
         exportTask = nil
         exportPhase = .idle
+        exportStartedAt = nil
+        exportRenderStartedAt = nil
         logger.warn("Export", "cancelled by user")
     }
 
@@ -804,6 +815,8 @@ final class AppModel: ObservableObject {
         }
         exportUsedFallbackVoice = result.usedFallbackVoice
         exportPhase = .finished(urls: result.urls)
+        exportStartedAt = nil
+        exportRenderStartedAt = nil
         showExportSheet = true
         if result.usedFallbackVoice {
             logger.warn("Export", "finished with macOS say fallback for at least one sentence")
@@ -813,6 +826,8 @@ final class AppModel: ObservableObject {
 
     private func failExport(_ error: AppError) {
         exportPhase = .failed(error)
+        exportStartedAt = nil
+        exportRenderStartedAt = nil
         banner = error
         logger.error("Export", "\(error.code) \(error.detail)")
     }

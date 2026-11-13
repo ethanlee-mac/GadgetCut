@@ -388,6 +388,8 @@
 "export.stage.mix" = "Mixing narration and music…";
 "export.stage.audioReady" = "Audio ready";
 "export.stage.frames" = "Rendering frames…";
+"export.stage.frames.169" = "Rendering 16:9… (1/2)";
+"export.stage.frames.916" = "Rendering 9:16… (2/2)";
 "export.stage.mux" = "Writing the MP4…";
 "export.stage.done" = "Done";
 "export.intro.kicker" = "TODAY'S GADGET";
@@ -396,6 +398,7 @@
 "export.hud.title" = "Exporting";
 "export.hud.cancel" = "Cancel export";
 "export.hud.aspect" = "{r} · 1080p30";
+"export.hud.eta" = "About {t} left";
 "export.sheet.title" = "Export complete";
 "export.sheet.message" = "Both 16:9 and 9:16 files are ready.";
 "export.sheet.fallback" = "Some lines used the macOS system voice because the local Qwen voice was not available.";
