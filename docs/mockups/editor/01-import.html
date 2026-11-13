@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<!-- mockup
+feature: editor
+screen: 01-import
+level: L2
+platform: macos
+viewport: 1280x800
+states: default, empty, loading, error
+status: approved
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280, initial-scale=1">
+<title>GadgetCut — 수집 (Import)</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  .import-default { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .import-head { padding: 16px 18px 12px; flex-shrink: 0; }
+  .product-line { display: flex; align-items: center; gap: 12px; }
+  .product-thumb { width: 54px; height: 54px; border-radius: 10px; overflow: hidden; background: #fff; border: 1px solid var(--stroke-strong); flex-shrink: 0; }
+  .product-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .product-title { font-size: 17px; font-weight: 680; letter-spacing: -0.2px; margin-top: 3px; }
+  .product-meta { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 10.5px; color: var(--text3); }
+  .product-meta .price { color: var(--warning); font-weight: 700; font-family: var(--mono); font-size: 11px; }
+  .product-meta .star { color: var(--warning); }
+  .head-actions { margin-left: auto; align-self: flex-start; }
+  .warn-strip { display: flex; align-items: center; gap: 7px; margin-top: 12px; padding: 6px 8px 6px 10px; border-radius: 8px; background: rgba(255, 214, 10, 0.07); border: 1px solid rgba(255, 214, 10, 0.16); font-size: 10.5px; color: #d9c76b; }
+  .warn-strip .i { width: 13px; height: 13px; color: var(--warning); flex-shrink: 0; }
+  .warn-strip .grow { color: var(--text2); }
+  .warn-strip .icon-btn { width: 20px; height: 20px; margin-left: 2px; }
+  .media-block { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .media-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 18px 10px; flex-shrink: 0; }
+  .media-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 0 18px 8px; overflow: auto; min-height: 0; }
+  .media-card { text-align: left; border-radius: 9px; border: 1px solid var(--stroke); background: var(--elev); padding: 3px; transition: border-color .12s, background .12s; min-width: 0; }
+  .media-card:hover { border-color: var(--stroke-strong); background: #20202b; }
+  .media-card.selected { border-color: var(--accent-line); background: rgba(109, 94, 248, 0.07); }
+  .media-card.wrong { border-color: rgba(255, 69, 58, 0.35); }
+  .media-card.wrong .media-thumb img { opacity: .55; filter: saturate(.6); }
+  .media-thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #0d0d13; }
+  .media-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .media-thumb .check { position: absolute; top: 5px; left: 5px; width: 14px; height: 14px; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  .media-thumb .media-badge { position: absolute; top: 5px; right: 5px; height: 15px; font-size: 8.5px; backdrop-filter: blur(6px); }
+  .media-thumb .media-dim { position: absolute; left: 5px; bottom: 4px; font-size: 8px; color: rgba(255,255,255,.75); background: rgba(0,0,0,.55); border-radius: 3px; padding: 1px 4px; }
+  .media-thumb .play { position: absolute; inset: 0; display: grid; place-items: center; }
+  .media-thumb .play span { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.5); border: 1px solid rgba(255,255,255,.25); backdrop-filter: blur(4px); }
+  .media-thumb .play .i { width: 11px; height: 11px; margin-left: 1px; color: #fff; }
+  .media-meta { display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 4px 4px 1px; font-size: 9px; color: var(--text3); }
+  .media-meta .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); }
+  .media-meta .dims { font-family: var(--mono); font-size: 8.5px; flex-shrink: 0; }
+  .media-meta .dims.warn { color: var(--warning); }
+  .media-meta .dims.err { color: #ff8a80; }
+  .source-card { display: flex; align-items: center; gap: 9px; padding: 8px; border-radius: 9px; background: var(--elev); border: 1px solid var(--stroke); }
+  .source-card.error { border-color: rgba(255,69,58,.3); }
+  .file-icon { width: 30px; height: 34px; border-radius: 5px; background: linear-gradient(180deg, #2a2a3a, #1e1e29); border: 1px solid var(--stroke-strong); display: grid; place-items: center; font: 700 7px var(--mono); color: var(--cyan); letter-spacing: .3px; flex-shrink: 0; }
+  .file-name { font-size: 10.5px; font-weight: 600; }
+  .source-url { display: flex; align-items: center; gap: 5px; margin-top: 6px; padding: 0 2px; font-size: 9px; color: var(--text3); }
+  .source-url .clip { flex: 1; }
+  .source-url .i { width: 10px; height: 10px; }
+  .opt-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 27px; }
+  .opt-row .t { font-size: 10.5px; color: var(--text2); }
+  .opt-row .hint { margin-top: 1px; font-size: 9px; }
+  .recent-item { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px; border-radius: 7px; color: var(--text2); }
+  .recent-item:hover { background: rgba(255,255,255,.04); }
+  .recent-item .i { width: 13px; height: 13px; color: var(--text3); }
+  .recent-item .when { margin-left: auto; font: 8.5px var(--mono); color: var(--text3); }
+  .score-card { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 10px; background: var(--elev); border: 1px solid var(--stroke); }
+  .score-ring { --p: 89; position: relative; width: 40px; height: 40px; border-radius: 50%; background: conic-gradient(var(--success) calc(var(--p) * 1%), #292934 0); display: grid; place-items: center; flex-shrink: 0; }
+  .score-ring::after { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--elev); }
+  .score-ring span { position: relative; z-index: 1; font: 600 9px var(--mono); color: var(--text); }
+  .check-list { margin-top: 8px; }
+  .check-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 2px; border-bottom: 1px solid rgba(255,255,255,.045); }
+  .check-row:last-child { border-bottom: 0; }
+  .check-row .ico { width: 14px; height: 14px; margin-top: 1px; flex-shrink: 0; }
+  .check-row.ok .ico { color: var(--success); }
+  .check-row.warn .ico { color: var(--warning); }
+  .check-row.err .ico { color: var(--danger); }
+  .check-row .t { font-size: 10.5px; font-weight: 550; color: var(--text2); }
+  .check-row .s { font-size: 9px; color: var(--text3); margin-top: 1px; line-height: 1.35; }
+  .price-card { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding: 9px 10px; border-radius: 9px; background: #0f0f15; border: 1px solid var(--stroke); }
+  .price-card .usd { font: 700 14px var(--mono); color: var(--warning); }
+  .price-card .krw { font: 9.5px var(--mono); color: var(--text3); margin-top: 1px; }
+  .format-note { font-size: 9px; line-height: 1.5; color: var(--text3); }
+  .format-note b { color: var(--text2); font-weight: 600; }
+  .dropzone { width: 100%; max-width: 460px; border: 1.5px dashed rgba(255,255,255,.16); border-radius: 16px; padding: 26px 22px; display: flex; flex-direction: column; align-items: center; gap: 9px; background: radial-gradient(ellipse at 50% 0%, rgba(109,94,248,.08), transparent 65%); transition: border-color .15s, background .15s; }
+  .dropzone:hover { border-color: var(--accent-line); background: radial-gradient(ellipse at 50% 0%, rgba(109,94,248,.12), transparent 65%); }
+  .dropzone .big-icon { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--elev); border: 1px solid var(--stroke); color: var(--text2); }
+  .dropzone .big-icon .i { width: 21px; height: 21px; }
+  .dropzone .dz-title { font-size: 15px; font-weight: 650; }
+  .dropzone .dz-desc { font-size: 10.5px; color: var(--text3); line-height: 1.5; }
+  .sample-row { display: flex; align-items: center; gap: 7px; margin-top: 6px; font-size: 10px; color: var(--text3); }
+  .sample-row button { color: #b3a9ff; font-size: 10px; }
+  .sample-row button:hover { text-decoration: underline; }
+  .load-card { width: 100%; max-width: 520px; padding: 16px; border-radius: 14px; background: var(--elev); border: 1px solid var(--stroke); }
+  .load-steps { display: flex; flex-direction: column; gap: 0; margin-top: 10px; }
+  .load-step { display: flex; align-items: center; gap: 8px; height: 25px; font-size: 10px; color: var(--text3); }
+  .load-step .ico { width: 13px; height: 13px; }
+  .load-step.done { color: var(--text2); }
+  .load-step.done .ico { color: var(--success); }
+  .load-step.now { color: var(--text); }
+  .load-step.now .ico { color: var(--accent); }
+  .sk-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; width: 100%; max-width: 560px; margin-top: 16px; }
+  .sk-grid .sk { aspect-ratio: 16/10; }
+  .error-card { width: 100%; max-width: 540px; padding: 18px; border-radius: 14px; background: var(--elev); border: 1px solid rgba(255,69,58,.24); box-shadow: 0 18px 50px rgba(0,0,0,.25); }
+  .error-top { display: flex; align-items: flex-start; gap: 11px; }
+  .error-icon { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: rgba(255,69,58,.12); color: var(--danger); flex-shrink: 0; }
+  .error-icon .i { width: 18px; height: 18px; }
+  .error-title { font-size: 15px; font-weight: 650; }
+  .error-code { margin-top: 2px; font: 10px var(--mono); color: #ff8a80; }
+  .error-desc { margin-top: 10px; font-size: 11px; line-height: 1.55; color: var(--text2); }
+  .error-detail { margin-top: 10px; padding: 8px 10px; border-radius: 7px; background: #0b0b10; border: 1px solid var(--stroke); }
+  .error-detail code { display: block; margin-top: 4px; font: 9.5px/1.5 var(--mono); color: #ff9d95; white-space: pre-wrap; }
+  .bottom-head { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; height: 38px; border-bottom: 1px solid var(--stroke); flex-shrink: 0; }
+  .code-scroll { overflow: auto; padding: 8px 0 12px; flex: 1; min-height: 0; }
+  .code-line { display: flex; gap: 12px; padding: 0 16px; font: 10px/1.6 var(--mono); white-space: pre; }
+  .code-line .ln { width: 18px; text-align: right; color: #3f3f4c; flex-shrink: 0; user-select: none; }
+  .code-line .k { color: #a99cff; } .code-line .s { color: #7dd3a7; } .code-line .n { color: #ffd60a; } .code-line .p { color: #8b8b98; }
+  .code-line.hl { background: rgba(255,69,58,.1); box-shadow: inset 2px 0 0 var(--danger); }
+  .pane-empty { padding: 24px; }
+  .bottom-empty { display: none; flex: 1; align-items: center; justify-content: center; flex-direction: column; gap: 7px; color: var(--text3); font-size: 11px; }
+  body[data-state="empty"] .bottom-head, body[data-state="empty"] .code-scroll { display: none; }
+  body[data-state="empty"] .bottom-empty { display: flex; }
+  a.btn[aria-disabled="true"] { opacity: .42; pointer-events: none; }
+  body[data-state="empty"] .only-default, body[data-state="empty"] .hide-on-empty { display: none !important; }
+  body[data-state="error"] .only-default { display: none !important; }
+  body[data-state="loading"] .only-default { display: none !important; }
+  body:not([data-state="empty"]) .only-empty { display: none !important; }
+  .state { display: none; }
+  body[data-state="default"] .state-default { display: flex; }
+  body[data-state="empty"] .state-empty { display: flex; }
+  body[data-state="loading"] .state-loading { display: flex; }
+  body[data-state="error"] .state-error { display: flex; }
+  .state-default.right-state, .state-empty.right-state, .state-loading.right-state, .state-error.right-state { flex-direction: column; gap: 0; }
+</style>
+</head>
+<body data-state="default">
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18 16l.8 2.2L21 19l-2.2.8L18 22l-.8-2.2L15 19l2.2-.8z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 5v14M17 5v14M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M4 17l5-5 3.5 3.5L16 12l4 4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5L22 20H2z"/><path d="M12 9v5M12 17.2v.1"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.1-1.1"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.1"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4 12l5 5"/><path d="M4 12h9a6 6 0 0 1 6 6v1"/></symbol>
+</svg>
+
+<div class="app">
+  <header class="stepbar">
+    <div class="brand">
+      <img src="assets/gadgetcut-icon.png" alt="">
+      <span class="brand-name">GadgetCut</span>
+      <span class="brand-ver">v0.1</span>
+    </div>
+    <nav class="steps" aria-label="Steps">
+      <div class="step active"><span class="step-num">1</span><span data-ko="수집" data-en="Import">수집</span></div>
+      <span class="step-sep"></span>
+      <a class="step" href="02-compose.html" data-link="02-compose.html"><span class="step-num">2</span><span data-ko="구성" data-en="Compose">구성</span></a>
+      <span class="step-sep"></span>
+      <a class="step" href="03-finish.html" data-link="03-finish.html"><span class="step-num">3</span><span data-ko="다듬기" data-en="Finish">다듬기</span></a>
+    </nav>
+    <div class="stepbar-right">
+      <div class="seg" id="ratioSeg">
+        <button class="active" data-ratio="169"><svg class="i" viewBox="0 0 24 24" style="width:12px;height:12px"><rect x="3" y="6" width="18" height="12" rx="2"/></svg><span>16:9</span></button>
+        <button data-ratio="916"><svg class="i" viewBox="0 0 24 24" style="width:12px;height:12px"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/></svg><span>9:16</span></button>
+      </div>
+      <div class="sep-v"></div>
+      <button class="btn" disabled><svg class="i"><use href="#i-download"/></svg><span>Export</span><span class="kbd">⌘E</span></button>
+      <button class="icon-btn" title="Settings"><svg class="i"><use href="#i-settings"/></svg></button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- LEFT -->
+    <aside class="panel left">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title" data-ko="소스" data-en="Source">소스</div>
+          <div class="panel-sub">Pick JSON v2</div>
+        </div>
+        <button class="icon-btn" title="새로 가져오기"><svg class="i"><use href="#i-plus"/></svg></button>
+      </div>
+      <div class="panel-body">
+        <div class="source-card hide-on-empty" id="sourceCard">
+          <div class="file-icon">JSON</div>
+          <div class="grow" style="min-width:0">
+            <div class="file-name clip">asometech-140w.json</div>
+            <div class="tiny dim mono" style="margin-top:2px">2.4 KB · <span data-ko="방금" data-en="just now">방금</span></div>
+          </div>
+          <span class="badge badge-success" id="sourceBadge">v2</span>
+        </div>
+        <div class="source-url hide-on-empty">
+          <svg class="i"><use href="#i-link"/></svg>
+          <span class="clip mono">aliexpress.com/item/10050068…</span>
+          <button class="icon-btn" style="width:18px;height:18px" title="링크 복사"><svg class="i" style="width:10px;height:10px"><use href="#i-copy"/></svg></button>
+        </div>
+
+        <div class="divider hide-on-empty"></div>
+        <div class="section-label mb-6 hide-on-empty" data-ko="가져오기 옵션" data-en="Import options">가져오기 옵션</div>
+        <div class="hide-on-empty">
+          <div class="opt-row"><div><div class="t" data-ko="이미지 자동 다운로드" data-en="Download images">이미지 자동 다운로드</div><div class="hint" data-ko="원본 화질 유지" data-en="Keep original quality">원본 화질 유지</div></div><span class="switch on"></span></div>
+          <div class="opt-row"><div><div class="t" data-ko="상품 영상 포함" data-en="Include product video">상품 영상 포함</div><div class="hint" data-ko="B-roll로 사용" data-en="Use as B-roll">B-roll로 사용</div></div><span class="switch on"></span></div>
+          <div class="opt-row"><div><div class="t" data-ko="220px 이하 제외" data-en="Skip under 220px">220px 이하 제외</div><div class="hint" data-ko="현재 5장 감지" data-en="5 detected">현재 5장 감지</div></div><span class="switch"></span></div>
+        </div>
+
+        <div class="only-empty">
+          <div class="section-label mb-6" data-ko="최근 가져오기" data-en="Recent imports">최근 가져오기</div>
+          <button class="recent-item"><svg class="i"><use href="#i-file"/></svg><span class="clip">asometech-140w.json</span><span class="when">2m</span></button>
+          <button class="recent-item"><svg class="i"><use href="#i-file"/></svg><span class="clip">ugreen-500w.json</span><span class="when">1h</span></button>
+          <button class="recent-item"><svg class="i"><use href="#i-file"/></svg><span class="clip">baseus-65w.json</span><span class="when">3d</span></button>
+          <div class="divider"></div>
+          <div class="hint" data-ko="JSON 파일은 끌어다 놓거나 ⌘V로 붙여넣을 수 있습니다." data-en="Drop a JSON file or paste with ⌘V.">JSON 파일은 끌어다 놓거나 ⌘V로 붙여넣을 수 있습니다.</div>
+        </div>
+      </div>
+      <div class="panel-foot">
+        <button class="btn btn-wide"><svg class="i"><use href="#i-upload"/></svg><span data-ko="JSON 가져오기" data-en="Import JSON">JSON 가져오기</span></button>
+      </div>
+    </aside>
+
+    <!-- CENTER -->
+    <section class="center">
+      <div class="state state-default import-default">
+        <div class="import-head">
+          <div class="product-line">
+            <div class="product-thumb"><img src="assets/product-hero.jpg" alt=""></div>
+            <div class="grow" style="min-width:0">
+              <div class="row gap-6">
+                <span class="badge badge-neutral">ALIEXPRESS</span>
+                <span class="badge badge-success">v2</span>
+                <span class="tiny dim mono">#1005006842</span>
+              </div>
+              <h1 class="product-title" data-ko="ASOMETECH 140W GaN 충전 스테이션" data-en="ASOMETECH 140W GaN Charging Station">ASOMETECH 140W GaN 충전 스테이션</h1>
+              <div class="product-meta">
+                <span class="price">USD 46.10</span><span>·</span>
+                <span><span class="star">★</span> 4.9</span><span>·</span>
+                <span data-ko="7 USB-C + 1 USB-A" data-en="7 USB-C + 1 USB-A">7 USB-C + 1 USB-A</span><span>·</span>
+                <span>PD 3.1</span>
+              </div>
+            </div>
+            <div class="head-actions"><button class="btn btn-sm"><span data-ko="원문 열기" data-en="Open source">원문 열기</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
+          </div>
+          <div class="warn-strip" id="warnStrip">
+            <svg class="i"><use href="#i-alert"/></svg>
+            <span class="grow"><b data-ko="이미지 5장이 220×220입니다." data-en="5 images are only 220×220.">이미지 5장이 220×220입니다.</b> <span data-ko="Export에서 흐려질 수 있어요." data-en="They may look soft in the export.">Export에서 흐려질 수 있어요.</span></span>
+            <button class="btn btn-sm btn-ghost" data-ko="저해상도 숨기기" data-en="Hide low-res">저해상도 숨기기</button>
+            <button class="icon-btn" onclick="document.getElementById('warnStrip').style.display='none'" title="닫기"><svg class="i"><use href="#i-close"/></svg></button>
+          </div>
+        </div>
+
+        <div class="media-block">
+          <div class="media-head">
+            <div class="row gap-8">
+              <span class="section-label" data-ko="미디어" data-en="Media">미디어</span>
+              <span class="badge badge-neutral" id="mediaCount">9</span>
+              <div class="seg" id="mediaFilter" style="margin-left:2px">
+                <button class="active" data-ko="전체" data-en="All">전체</button>
+                <button data-ko="이미지" data-en="Images">이미지</button>
+                <button data-ko="영상" data-en="Video">영상</button>
+              </div>
+            </div>
+            <div class="row gap-8">
+              <button class="btn btn-sm btn-ghost" id="selectAll" data-ko="모두 선택" data-en="Select all">모두 선택</button>
+              <div class="seg"><button class="active" title="Grid"><svg class="i"><use href="#i-grid"/></svg></button><button title="List"><svg class="i"><use href="#i-list"/></svg></button></div>
+            </div>
+          </div>
+          <div class="media-grid" id="mediaGrid">
+            <button class="media-card selected" data-media>
+              <div class="media-thumb"><img src="assets/product-hero.jpg" alt=""><span class="check on"></span><span class="badge badge-success media-badge" data-ko="사용 중" data-en="In use">사용 중</span><span class="media-dim mono">1500²</span></div>
+              <div class="media-meta"><span class="name">01-hero.jpg</span><span class="dims">1500×1500</span></div>
+            </button>
+            <button class="media-card" data-media>
+              <div class="media-thumb"><img src="assets/cable.jpg" alt=""><span class="check"></span><span class="media-dim mono" style="color:var(--warning)">220²</span></div>
+              <div class="media-meta"><span class="name">02-cables.jpg</span><span class="dims warn">220×220</span></div>
+            </button>
+            <button class="media-card selected" data-media>
+              <div class="media-thumb"><img src="assets/product-detail.jpg" alt=""><span class="check on"></span><span class="media-dim mono">1200²</span></div>
+              <div class="media-meta"><span class="name">03-ports.jpg</span><span class="dims">1200×1200</span></div>
+            </button>
+            <button class="media-card selected" data-media>
+              <div class="media-thumb"><img src="assets/video-frame.jpg" alt=""><span class="check on"></span><span class="badge badge-cyan media-badge">HEVC</span><span class="media-dim mono">00:45</span><span class="play"><span><svg class="i"><use href="#i-play"/></svg></span></span></div>
+              <div class="media-meta"><span class="name">product.mp4</span><span class="dims">1280×720</span></div>
+            </button>
+            <button class="media-card" data-media>
+              <div class="media-thumb"><img src="assets/lifestyle.jpg" alt=""><span class="check"></span><span class="media-dim mono" style="color:var(--warning)">220²</span></div>
+              <div class="media-meta"><span class="name">04-desk.jpg</span><span class="dims warn">220×220</span></div>
+            </button>
+            <button class="media-card" data-media>
+              <div class="media-thumb"><img src="assets/phone-frame.jpg" alt=""><span class="check"></span><span class="media-dim mono" style="color:var(--warning)">220²</span></div>
+              <div class="media-meta"><span class="name">05-phone.jpg</span><span class="dims warn">220×220</span></div>
+            </button>
+            <button class="media-card" data-media>
+              <div class="media-thumb"><img src="assets/video-hands.jpg" alt=""><span class="check"></span><span class="media-dim mono" style="color:var(--warning)">220²</span></div>
+              <div class="media-meta"><span class="name">06-hands.jpg</span><span class="dims warn">220×220</span></div>
+            </button>
+            <button class="media-card" data-media>
+              <div class="media-thumb"><img src="assets/video-laptop.jpg" alt=""><span class="check"></span><span class="media-dim mono" style="color:var(--warning)">220²</span></div>
+              <div class="media-meta"><span class="name">07-laptop.jpg</span><span class="dims warn">220×220</span></div>
+            </button>
+            <button class="media-card wrong" data-media data-wrong="1">
+              <div class="media-thumb"><img src="assets/ugreen.jpg" alt=""><span class="check"></span><span class="badge badge-danger media-badge" data-ko="다른 상품" data-en="Wrong product">다른 상품</span><span class="media-dim mono">800²</span></div>
+              <div class="media-meta"><span class="name">08-ugreen.jpg</span><span class="dims err">UGREEN</span></div>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="state state-empty empty">
+        <div class="dropzone">
+          <div class="big-icon"><svg class="i"><use href="#i-file"/></svg></div>
+          <div class="dz-title" data-ko="Pick JSON을 가져오세요" data-en="Import a Pick JSON">Pick JSON을 가져오세요</div>
+          <div class="dz-desc" data-ko="파일을 끌어다 놓거나 붙여넣으면 상품·미디어·가격을 자동으로 정리합니다." data-en="Drop a file or paste JSON. Product, media and price are parsed automatically.">파일을 끌어다 놓거나 붙여넣으면 상품·미디어·가격을 자동으로 정리합니다.</div>
+          <div class="row gap-8 mt-6">
+            <button class="btn btn-primary"><svg class="i"><use href="#i-upload"/></svg><span data-ko="JSON 파일 열기" data-en="Open JSON file">JSON 파일 열기</span></button>
+            <button class="btn"><svg class="i"><use href="#i-copy"/></svg><span data-ko="클립보드에서 붙여넣기" data-en="Paste from clipboard">클립보드에서 붙여넣기</span></button>
+          </div>
+          <div class="sample-row"><span data-ko="처음이라면" data-en="First time?">처음이라면</span><button data-ko="샘플 JSON으로 둘러보기 →" data-en="Explore with a sample JSON →">샘플 JSON으로 둘러보기 →</button></div>
+        </div>
+        <div class="hint mt-12" style="max-width:420px;text-align:center" data-ko="지원: Pick JSON v2 · images[] · videos[] (mp4) · features[] · priceText" data-en="Supports: Pick JSON v2 · images[] · videos[] (mp4) · features[] · priceText">지원: Pick JSON v2 · images[] · videos[] (mp4) · features[] · priceText</div>
+      </div>
+
+      <div class="state state-loading empty">
+        <div class="load-card">
+          <div class="row gap-10">
+            <span class="spinner"></span>
+            <div class="grow">
+              <div class="strong" data-ko="미디어를 가져오는 중…" data-en="Fetching media…">미디어를 가져오는 중…</div>
+              <div class="hint" data-ko="9개 중 5개 완료 · 남은 시간 약 4초" data-en="5 of 9 done · about 4s left">9개 중 5개 완료 · 남은 시간 약 4초</div>
+            </div>
+            <span class="mono" style="font-size:11px;color:var(--text2)">56%</span>
+          </div>
+          <div class="progress mt-10"><span style="width:56%"></span></div>
+          <div class="load-steps">
+            <div class="load-step done"><svg class="i ico"><use href="#i-check"/></svg><span data-ko="JSON 스키마 검증" data-en="Validate JSON schema">JSON 스키마 검증</span></div>
+            <div class="load-step done"><svg class="i ico"><use href="#i-check"/></svg><span data-ko="상품 정보 파싱" data-en="Parse product data">상품 정보 파싱</span></div>
+            <div class="load-step now"><span class="spinner" style="width:11px;height:11px;border-width:1.5px"></span><span data-ko="이미지 5 / 8 다운로드" data-en="Downloading images 5 / 8">이미지 5 / 8 다운로드</span></div>
+            <div class="load-step"><svg class="i ico"><use href="#i-clock"/></svg><span data-ko="영상 프로브 · HEVC → H.264" data-en="Probe video · HEVC → H.264">영상 프로브 · HEVC → H.264</span></div>
+            <div class="load-step"><svg class="i ico"><use href="#i-clock"/></svg><span data-ko="썸네일 생성" data-en="Generate thumbnails">썸네일 생성</span></div>
+          </div>
+        </div>
+        <div class="sk-grid"><div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
+      </div>
+
+      <div class="state state-error empty">
+        <div class="error-card">
+          <div class="error-top">
+            <div class="error-icon"><svg class="i"><use href="#i-alert"/></svg></div>
+            <div class="grow">
+              <div class="error-title" data-ko="JSON을 읽을 수 없습니다" data-en="Could not read this JSON">JSON을 읽을 수 없습니다</div>
+              <div class="error-code">E-MAC-INPUT-0001</div>
+            </div>
+            <span class="badge badge-danger">v1</span>
+          </div>
+          <div class="error-desc" data-ko="v 필드가 2가 아닙니다. GadgetCut은 Pick JSON v2만 지원합니다. (감지된 값: v=1)" data-en="The v field is not 2. GadgetCut only supports Pick JSON v2. (detected: v=1)">v 필드가 2가 아닙니다. GadgetCut은 Pick JSON v2만 지원합니다. (감지된 값: v=1)</div>
+          <div class="error-detail">
+            <div class="label">DETAIL</div>
+            <code>line 2: "v": 1
+expected: "v": 2</code>
+          </div>
+          <div class="row gap-8 mt-12">
+            <button class="btn btn-primary"><svg class="i"><use href="#i-refresh"/></svg><span data-ko="다시 시도" data-en="Try again">다시 시도</span></button>
+            <button class="btn"><span data-ko="샘플 JSON 열기" data-en="Open sample JSON">샘플 JSON 열기</span></button>
+            <button class="btn btn-ghost"><span data-ko="DebugPanel 열기" data-en="Open DebugPanel">DebugPanel 열기</span><span class="kbd">⌘⇧D</span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT -->
+    <aside class="panel right">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title" data-ko="가져오기 검사" data-en="Import check">가져오기 검사</div>
+          <div class="panel-sub" id="importCheckSub">차단 0 · 경고 2</div>
+        </div>
+        <button class="icon-btn" title="다시 검사"><svg class="i"><use href="#i-refresh"/></svg></button>
+      </div>
+      <div class="panel-body">
+        <div class="state state-default right-state">
+          <div class="score-card">
+            <div class="score-ring"><span>8/9</span></div>
+            <div class="grow">
+              <div class="strong" style="font-size:12px" data-ko="가져오기 준비됨" data-en="Ready to import">가져오기 준비됨</div>
+              <div class="hint" data-ko="경고는 진행을 막지 않습니다" data-en="Warnings do not block you">경고는 진행을 막지 않습니다</div>
+            </div>
+          </div>
+          <div class="check-list">
+            <div class="check-row ok"><svg class="i ico"><use href="#i-check"/></svg><div><div class="t" data-ko="스키마 v2" data-en="Schema v2">스키마 v2</div><div class="s">v=2 · title · images/videos</div></div></div>
+            <div class="check-row ok"><svg class="i ico"><use href="#i-check"/></svg><div><div class="t" data-ko="제목·가격" data-en="Title & price">제목·가격</div><div class="s">ASOMETECH · USD 46.10</div></div></div>
+            <div class="check-row ok"><svg class="i ico"><use href="#i-check"/></svg><div><div class="t" data-ko="미디어 9개" data-en="9 media items">미디어 9개</div><div class="s" data-ko="이미지 8 · 영상 1" data-en="8 images · 1 video">이미지 8 · 영상 1</div></div></div>
+            <div class="check-row warn"><svg class="i ico"><use href="#i-alert"/></svg><div><div class="t" data-ko="저해상도 5장" data-en="5 low-res images">저해상도 5장</div><div class="s" data-ko="220×220 · Export 품질 저하" data-en="220×220 · softer export">220×220 · Export 품질 저하</div></div></div>
+            <div class="check-row warn"><svg class="i ico"><use href="#i-alert"/></svg><div><div class="t" data-ko="상품 불일치 1장" data-en="1 mismatched image">상품 불일치 1장</div><div class="s" data-ko="UGREEN 500W · 자동 제외됨" data-en="UGREEN 500W · auto-excluded">UGREEN 500W · 자동 제외됨</div></div></div>
+          <div class="check-row ok"><svg class="i ico"><use href="#i-check"/></svg><div><div class="t" data-ko="영상 코덱" data-en="Video codec">영상 코덱</div><div class="s" data-ko="HEVC 1280×720 · 가져올 때 자동 변환" data-en="HEVC 1280×720 · converted on import">HEVC 1280×720 · 가져올 때 자동 변환</div></div></div>
+          </div>
+          <div class="price-card">
+            <div><div class="usd">USD 46.10</div><div class="krw">≈ ₩ 63,400</div></div>
+            <div style="text-align:right"><div class="label" style="font-size:8.5px" data-ko="가격 표기" data-en="Price format">가격 표기</div><div class="tiny dim" data-ko="대본에서 '46달러'" data-en="Script: '46 dollars'">대본에서 “46달러”</div></div>
+          </div>
+        </div>
+
+        <div class="state state-empty right-state">
+          <div class="section-label mb-8" data-ko="지원 형식" data-en="Supported format">지원 형식</div>
+          <div class="check-list">
+            <div class="check-row ok"><svg class="i ico"><use href="#i-check"/></svg><div><div class="t">Pick JSON <b>v2</b></div><div class="s" data-ko="v, title, images[], videos[]" data-en="v, title, images[], videos[]">v, title, images[], videos[]</div></div></div>
+            <div class="check-row ok"><svg class="i ico"><use href="#i-check"/></svg><div><div class="t" data-ko="이미지" data-en="Images">이미지</div><div class="s">JPG · PNG · WEBP · AVIF</div></div></div>
+            <div class="check-row ok"><svg class="i ico"><use href="#i-check"/></svg><div><div class="t" data-ko="영상" data-en="Video">영상</div><div class="s">MP4 · H.264 / HEVC</div></div></div>
+            <div class="check-row warn"><svg class="i ico"><use href="#i-alert"/></svg><div><div class="t">M3U8</div><div class="s" data-ko="v0.1 제외 · mp4만 지원" data-en="Excluded in v0.1 · mp4 only">v0.1 제외 · mp4만 지원</div></div></div>
+          </div>
+          <div class="divider"></div>
+          <div class="section-label mb-6" data-ko="샘플" data-en="Sample">샘플</div>
+          <div class="hint" data-ko="46달러 ASOMETECH 충전 스테이션 JSON으로 전체 플로우를 바로 볼 수 있습니다." data-en="Walk the whole flow with the $46 ASOMETECH charging station JSON.">46달러 ASOMETECH 충전 스테이션 JSON으로 전체 플로우를 바로 볼 수 있습니다.</div>
+          <button class="btn btn-sm mt-8" data-ko="샘플 불러오기" data-en="Load sample">샘플 불러오기</button>
+        </div>
+
+        <div class="state state-loading right-state">
+          <div class="score-card">
+            <span class="spinner"></span>
+            <div class="grow"><div class="strong" style="font-size:12px" data-ko="미디어 다운로드 중" data-en="Downloading media">미디어 다운로드 중</div><div class="hint" data-ko="5 / 9 · 56%" data-en="5 / 9 · 56%">5 / 9 · 56%</div></div>
+          </div>
+          <div class="progress mt-10"><span style="width:56%"></span></div>
+          <div class="check-list mt-8">
+            <div class="check-row ok"><svg class="i ico"><use href="#i-check"/></svg><div><div class="t" data-ko="스키마" data-en="Schema">스키마</div><div class="s" data-ko="통과" data-en="Passed">통과</div></div></div>
+            <div class="check-row ok"><svg class="i ico"><use href="#i-check"/></svg><div><div class="t" data-ko="상품 파싱" data-en="Product parse">상품 파싱</div><div class="s" data-ko="통과" data-en="Passed">통과</div></div></div>
+            <div class="check-row warn"><svg class="i ico"><use href="#i-clock"/></svg><div><div class="t" data-ko="이미지" data-en="Images">이미지</div><div class="s" data-ko="5 / 8" data-en="5 / 8">5 / 8</div></div></div>
+            <div class="check-row"><svg class="i ico"><use href="#i-clock"/></svg><div><div class="t" data-ko="영상 프로브" data-en="Video probe">영상 프로브</div><div class="s" data-ko="대기" data-en="Queued">대기</div></div></div>
+          </div>
+          <button class="btn btn-wide mt-12" data-ko="가져오기 취소" data-en="Cancel import">가져오기 취소</button>
+        </div>
+
+        <div class="state state-error right-state">
+          <div class="score-card" style="border-color:rgba(255,69,58,.24)">
+            <div class="error-icon" style="width:32px;height:32px;border-radius:9px"><svg class="i" style="width:15px;height:15px"><use href="#i-alert"/></svg></div>
+            <div class="grow"><div class="strong" style="font-size:12px" data-ko="가져오기 실패" data-en="Import failed">가져오기 실패</div><div class="hint mono">E-MAC-INPUT-0001</div></div>
+          </div>
+          <div class="check-list mt-8">
+            <div class="check-row ok"><svg class="i ico"><use href="#i-check"/></svg><div><div class="t" data-ko="파일 읽기" data-en="Read file">파일 읽기</div><div class="s" data-ko="asometech-140w.json" data-en="asometech-140w.json">asometech-140w.json</div></div></div>
+            <div class="check-row err"><svg class="i ico"><use href="#i-alert"/></svg><div><div class="t" data-ko="스키마 검증" data-en="Schema validation">스키마 검증</div><div class="s" data-ko="v=1 · v2 필요" data-en="v=1 · v2 required">v=1 · v2 필요</div></div></div>
+            <div class="check-row"><svg class="i ico"><use href="#i-clock"/></svg><div><div class="t" data-ko="미디어" data-en="Media">미디어</div><div class="s" data-ko="건너뜀" data-en="Skipped">건너뜀</div></div></div>
+          </div>
+          <button class="btn btn-wide mt-12"><svg class="i"><use href="#i-refresh"/></svg><span data-ko="다시 시도" data-en="Try again">다시 시도</span></button>
+          <button class="btn btn-ghost btn-wide mt-6" data-ko="샘플 JSON 열기" data-en="Open sample JSON">샘플 JSON 열기</button>
+        </div>
+
+        <div class="divider"></div>
+      </div>
+      <div class="panel-foot">
+        <div class="format-note mb-6 hide-on-empty" data-ko="원문은 읽기 전용 · 값은 프로젝트 사본에 저장" data-en="Source is read-only · values saved to a project copy">원문은 읽기 전용 · 값은 프로젝트 사본에 저장</div>
+        <a class="btn btn-primary btn-wide" id="genFromImport" href="02-compose.html?state=loading" data-link="02-compose.html?state=loading"><svg class="i"><use href="#i-spark"/></svg><span data-ko="대본 만들기" data-en="Generate script">대본 만들기</span><span class="kbd" style="border-color:rgba(255,255,255,.25);color:rgba(255,255,255,.7)">⌘R</span></a>
+        <button class="btn btn-ghost btn-wide mt-6" data-ko="JSON 다시 가져오기" data-en="Re-import JSON">JSON 다시 가져오기</button>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="bottom">
+    <div class="bottom-head">
+      <div class="row gap-8">
+        <span class="section-label" data-ko="원문 JSON" data-en="Source JSON">원문 JSON</span>
+        <span class="badge badge-neutral" data-ko="읽기 전용" data-en="Read only">읽기 전용</span>
+        <span class="badge badge-success" id="jsonVersionBadge">v2</span>
+      </div>
+      <div class="row gap-7">
+        <span class="mono tiny dim">asometech-140w.json · 20 lines</span>
+        <button class="btn btn-sm btn-ghost" id="copyJson"><svg class="i"><use href="#i-copy"/></svg><span data-ko="복사" data-en="Copy">복사</span></button>
+      </div>
+    </div>
+    <div class="code-scroll">
+      <div class="code-line"><span class="ln">1</span><span>{</span></div>
+      <div class="code-line" id="jsonLine2"><span class="ln">2</span><span>  <span class="k">"v"</span>: <span class="n">2</span>,</span></div>
+      <div class="code-line"><span class="ln">3</span><span>  <span class="k">"url"</span>: <span class="s">"https://www.aliexpress.com/item/1005006842.html"</span>,</span></div>
+      <div class="code-line"><span class="ln">4</span><span>  <span class="k">"marketplace"</span>: <span class="s">"aliexpress"</span>,</span></div>
+      <div class="code-line"><span class="ln">5</span><span>  <span class="k">"title"</span>: <span class="s">"ASOMETECH 140W GaN Charging Station"</span>,</span></div>
+      <div class="code-line"><span class="ln">6</span><span>  <span class="k">"priceText"</span>: <span class="s">"USD 46.10"</span>,</span></div>
+      <div class="code-line"><span class="ln">7</span><span>  <span class="k">"currency"</span>: <span class="s">"USD"</span>,</span></div>
+      <div class="code-line"><span class="ln">8</span><span>  <span class="k">"images"</span>: [</span></div>
+      <div class="code-line"><span class="ln">9</span><span>    <span class="s">"https://ae01.alicdn.com/kf/S1a2…/1500.jpg"</span>,</span></div>
+      <div class="code-line"><span class="ln">10</span><span>    <span class="s">"https://ae01.alicdn.com/kf/S3c4…/1500.jpg"</span>,</span></div>
+      <div class="code-line"><span class="ln">11</span><span>    <span class="s">"https://ae01.alicdn.com/kf/S5e6…/800.jpg"</span></span></div>
+      <div class="code-line"><span class="ln">12</span><span>  ],</span></div>
+      <div class="code-line"><span class="ln">13</span><span>  <span class="k">"videos"</span>: [<span class="s">"https://ae01.alicdn.com/kf/V7g8…/product.mp4"</span>],</span></div>
+      <div class="code-line"><span class="ln">14</span><span>  <span class="k">"features"</span>: [</span></div>
+      <div class="code-line"><span class="ln">15</span><span>    <span class="s">"4 × retractable USB-C cable"</span>,</span></div>
+      <div class="code-line"><span class="ln">16</span><span>    <span class="s">"140W PD 3.1 · 8-in-1"</span>,</span></div>
+      <div class="code-line"><span class="ln">17</span><span>    <span class="s">"Smart display · 165W total"</span></span></div>
+      <div class="code-line"><span class="ln">18</span><span>  ],</span></div>
+      <div class="code-line"><span class="ln">19</span><span>  <span class="k">"hasVideoTag"</span>: <span class="p">true</span></span></div>
+      <div class="code-line"><span class="ln">20</span><span>}</span></div>
+    </div>
+    <div class="bottom-empty">
+      <svg class="i" style="width:20px;height:20px"><use href="#i-file"/></svg>
+      <span data-ko="JSON을 가져오면 원문이 여기에 표시됩니다." data-en="Import a JSON file to see the source here.">JSON을 가져오면 원문이 여기에 표시됩니다.</span>
+    </div>
+  </footer>
+</div>
+
+<div class="mockup-bar" id="mockupBar">
+  <span class="live"></span><span class="mb-label">MOCKUP</span>
+  <span class="mb-sep"></span>
+  <button data-lang="ko" class="active">KO</button>
+  <button data-lang="en">EN</button>
+  <span class="mb-sep"></span>
+  <select id="stateSelect" aria-label="Mockup state">
+    <option value="default">default</option>
+    <option value="empty">empty</option>
+    <option value="loading">loading</option>
+    <option value="error">error</option>
+  </select>
+  <span class="mb-sep"></span>
+  <a href="index.html" style="padding:0 7px;color:var(--text3)">INDEX</a>
+</div>
+
+<div class="toast" id="toast"><svg class="i"><use href="#i-check"/></svg><span id="toastText">복사됨</span></div>
+
+<script>
+(function () {
+  const params = new URLSearchParams(location.search);
+  let lang = params.get('lang') === 'en' ? 'en' : 'ko';
+  let state = params.get('state') || 'default';
+  if (params.get('bar') === '0') document.getElementById('mockupBar').classList.add('hidden');
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+
+  function applyLang(next) {
+    lang = next;
+    document.documentElement.lang = lang;
+    $$('[data-ko]').forEach(el => { el.textContent = el.dataset[lang]; });
+    $$('[data-ph-ko]').forEach(el => { el.placeholder = el.getAttribute('data-ph-' + lang); });
+    $$('[data-title-ko]').forEach(el => { el.title = el.getAttribute('data-title-' + lang); });
+    $$('[data-lang]').forEach(b => b.classList.toggle('active', b.dataset.lang === lang));
+    $$('a[data-link]').forEach(a => {
+      const base = a.dataset.link;
+      const join = base.includes('?') ? '&' : '?';
+      a.href = base + join + 'lang=' + lang;
+    });
+    const u = new URL(location.href);
+    u.searchParams.set('lang', lang);
+    history.replaceState(null, '', u);
+    updateStateCopy();
+  }
+
+  function updateStateCopy() {
+    const ko = lang === 'ko';
+    $('#importCheckSub').textContent =
+      state === 'empty' ? (ko ? '파일 없음' : 'No file yet') :
+      state === 'loading' ? (ko ? '가져오는 중…' : 'Importing…') :
+      state === 'error' ? (ko ? '1건 오류' : '1 error') :
+      (ko ? '차단 0 · 경고 2' : '0 blocking · 2 warnings');
+    $('#genFromImport').setAttribute('aria-disabled', state === 'default' ? 'false' : 'true');
+  }
+
+  function applyState(next) {
+    state = next;
+    document.body.dataset.state = state;
+    const sel = $('#stateSelect');
+    if (sel) sel.value = state;
+    const u = new URL(location.href);
+    u.searchParams.set('state', state);
+    history.replaceState(null, '', u);
+    const line2 = $('#jsonLine2');
+    if (state === 'error') {
+      $('#sourceBadge').className = 'badge badge-danger';
+      $('#sourceBadge').textContent = 'v1';
+      $('#sourceCard').classList.add('error');
+      line2.classList.add('hl');
+      line2.innerHTML = '<span class="ln">2</span><span>  <span class="k">"v"</span>: <span class="n">1</span>,</span>';
+      $('#jsonVersionBadge').className = 'badge badge-danger';
+      $('#jsonVersionBadge').textContent = 'v1';
+    } else {
+      $('#sourceBadge').className = 'badge badge-success';
+      $('#sourceBadge').textContent = 'v2';
+      $('#sourceCard').classList.remove('error');
+      line2.classList.remove('hl');
+      line2.innerHTML = '<span class="ln">2</span><span>  <span class="k">"v"</span>: <span class="n">2</span>,</span>';
+      $('#jsonVersionBadge').className = 'badge badge-success';
+      $('#jsonVersionBadge').textContent = 'v2';
+    }
+    updateStateCopy();
+  }
+
+  $$('[data-lang]').forEach(b => b.addEventListener('click', () => applyLang(b.dataset.lang)));
+  $('#stateSelect').addEventListener('change', e => applyState(e.target.value));
+  $('#genFromImport').addEventListener('click', e => {
+    if (e.currentTarget.getAttribute('aria-disabled') === 'true') e.preventDefault();
+  });
+
+  // ratio toggle is visual on import (aspect is chosen before generating)
+  $$('#ratioSeg button').forEach(b => b.addEventListener('click', () => {
+    $$('#ratioSeg button').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+  }));
+
+  // media selection
+  function refreshCount() {
+    const n = $$('.media-card.selected').length;
+    $('#mediaCount').textContent = String(n);
+    $('#selectAll').textContent = lang === 'ko'
+      ? (n === 9 ? '모두 해제' : '모두 선택')
+      : (n === 9 ? 'Clear all' : 'Select all');
+  }
+  $$('.media-card').forEach(card => card.addEventListener('click', e => {
+    if (e.target.closest('.media-badge') && card.dataset.wrong) return;
+    card.classList.toggle('selected');
+    const check = $('.check', card);
+    if (check) check.classList.toggle('on', card.classList.contains('selected'));
+    refreshCount();
+  }));
+  $('#selectAll').addEventListener('click', () => {
+    const all = $$('.media-card.selected').length === $$('.media-card').length;
+    $$('.media-card').forEach(card => {
+      card.classList.toggle('selected', !all);
+      const check = $('.check', card);
+      if (check) check.classList.toggle('on', !all);
+    });
+    refreshCount();
+  });
+  $$('#mediaFilter button').forEach(b => b.addEventListener('click', () => {
+    $$('#mediaFilter button').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+  }));
+
+  // copy
+  function showToast(msg) {
+    $('#toastText').textContent = msg;
+    const t = $('#toast');
+    t.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => t.classList.remove('show'), 1600);
+  }
+  $('#copyJson').addEventListener('click', () => {
+    const text = $$('.code-line').map(l => l.children[1].innerText).join('\n');
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => {});
+    showToast(lang === 'ko' ? '원문 JSON을 복사했습니다' : 'Source JSON copied');
+  });
+
+  // mockup bar hide
+  document.addEventListener('keydown', e => {
+    if (e.key === 'm' || e.key === 'M') {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      $('#mockupBar').classList.toggle('hidden');
+    }
+  });
+
+  applyLang(lang);
+  applyState(state);
+  refreshCount();
+})();
+</script>
+<!-- SPEC
+platform: macOS 26 (SwiftUI 목표)
+viewport: 1280x800
+states: default, empty, loading, error
+params: lang=ko|en, state, bar=0
+behavior: JSON 열기/드롭 → 검사 → 미디어 선택 → 대본 만들기(02)
+i18n: data-ko/data-en 동일 키
+scope: 실제 다운로드·마켓 API 없음. 인라인 목 데이터만.
+-->
+</body>
+</html>

@@ -1,0 +1,1411 @@
+<!DOCTYPE html>
+<!-- mockup
+feature: editor
+screen: 03-finish
+level: L2
+platform: macos
+viewport: 1280x800
+states: default, empty, loading, error
+sheet: none, ready, rendering, complete, error
+status: approved
+note: P0 subtitle feedback - outline width, outline gap, per-aspect position
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280, initial-scale=1">
+<title>GadgetCut — 다듬기 (Finish)</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  /* ---------- center / preview ---------- */
+  .center-state { display: none; flex: 1; min-height: 0; flex-direction: column; }
+  body[data-state="default"] .center-state[data-for="default"] { display: flex; }
+  body[data-state="empty"] .center-state[data-for="empty"] { display: flex; }
+  body[data-state="loading"] .center-state[data-for="loading"] { display: flex; }
+  body[data-state="error"] .center-state[data-for="error"] { display: flex; }
+  body:not([data-state="default"]) .default-pane { display: none !important; }
+  .state-pane { display: none; flex-direction: column; min-height: 0; flex: 1; }
+  body[data-state="empty"] .state-pane[data-pane="empty"] { display: flex; }
+  body[data-state="loading"] .state-pane[data-pane="loading"] { display: flex; }
+  body[data-state="error"] .state-pane[data-pane="error"] { display: flex; }
+  body:not([data-state="default"]) .app { grid-template-rows: 56px minmax(0, 1fr); }
+  body:not([data-state="default"]) .bottom { display: none; }
+
+  .preview-toolbar { height: 31px; padding: 0 18px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; }
+  .preview-area { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 2px 18px 0; }
+  .canvas-shell { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+  .canvas { position: relative; border-radius: 9px; overflow: hidden; background: #07070b; border: 1px solid rgba(255,255,255,.1); box-shadow: 0 20px 55px rgba(0,0,0,.55); flex-shrink: 0; }
+  .c169 { width: 560px; height: 315px; }
+  .c916 { width: 220px; height: 391px; display: none; }
+  body[data-ratio="916"] .c169 { display: none; }
+  body[data-ratio="916"] .c916 { display: block; }
+  .cv-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cv-scrim { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(5,5,7,.82) 0%, rgba(5,5,7,.12) 32%, rgba(5,5,7,.06) 54%, rgba(5,5,7,.8) 100%); pointer-events: none; }
+  .cv-brand { position: absolute; top: 13px; left: 16px; font: 800 8px var(--font); letter-spacing: 2.2px; color: #a89eff; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
+  .cv-market { position: absolute; top: 14px; right: 15px; font: 500 6.5px var(--mono); letter-spacing: .4px; color: rgba(255,255,255,.62); }
+  .cv-title { position: absolute; top: 27px; left: 16px; max-width: 56%; font-size: 14px; font-weight: 650; line-height: 1.22; letter-spacing: -.1px; color: rgba(255,255,255,.95); text-shadow: 0 2px 8px rgba(0,0,0,.65); }
+  .cv-price { position: absolute; top: 32px; right: 15px; height: 19px; padding: 0 9px; border-radius: 99px; display: flex; align-items: center; font: 700 8px var(--mono); color: var(--warning); background: rgba(0,0,0,.5); border: 1px solid rgba(255,214,10,.5); }
+  .cv-safe { position: absolute; left: 5%; right: 5%; top: 6%; bottom: 6%; border: 1px dashed rgba(34,211,238,.34); border-radius: 4px; pointer-events: none; }
+  .cv-safe::after { content: "SAFE"; position: absolute; right: 3px; bottom: 2px; font: 5.5px var(--mono); letter-spacing: .6px; color: rgba(34,211,238,.6); }
+  .cv-safe-v { position: absolute; left: 50%; top: 6%; bottom: 6%; border-left: 1px dashed rgba(34,211,238,.22); pointer-events: none; }
+  body.safe-off .cv-safe, body.safe-off .cv-safe-v { display: none; }
+
+  .sub-block { position: absolute; left: 50%; top: 84%; transform: translate(-50%, -50%); width: 82%; z-index: 8; text-align: center; cursor: grab; touch-action: none; padding: 3px 2px; border: 1px solid transparent; border-radius: 5px; }
+  .sub-block:hover { border-color: rgba(109,94,248,.5); }
+  .sub-block.selected { border-color: var(--accent-line); background: rgba(109,94,248,.05); }
+  .sub-block.dragging { cursor: grabbing; border-color: var(--accent); background: rgba(109,94,248,.08); }
+  .sub-stack { position: relative; display: inline-block; text-align: center; max-width: 100%; }
+  .sub-layer { display: block; font-weight: 900; letter-spacing: -.025em; line-height: 1.12; white-space: pre-wrap; word-break: keep-all; overflow-wrap: break-word; }
+  .sub-back, .sub-mid { position: absolute; left: 0; top: 0; width: 100%; }
+  .sub-back { color: #000; -webkit-text-stroke: calc((var(--ov, 1.8) + var(--gap, 1.2)) * 1px) #000; paint-order: stroke fill; }
+  .sub-mid { color: var(--gap-color, rgba(5,5,7,.96)); -webkit-text-stroke: calc(var(--gap, 1.2) * 1px) var(--gap-color, rgba(5,5,7,.96)); }
+  .sub-front { position: relative; color: #fff; text-shadow: 0 1px var(--shadow, 2.4px) rgba(0,0,0,.45); }
+  .sub-front .kw { color: var(--warning); }
+  .c169 .sub-block { --ov: 1.75; --gap: 1.17; font-size: 22px; }
+  .c916 .sub-block { --ov: 1.22; --gap: .81; font-size: 15px; width: 88%; }
+  .c169 .cv-brand { font-size: 8px; }
+  .c916 .cv-brand { top: 12px; left: 11px; font-size: 6px; letter-spacing: 1.6px; }
+  .c916 .cv-market { top: 12px; right: 10px; font-size: 4.5px; }
+  .c916 .cv-title { top: 25px; left: 11px; font-size: 8.5px; max-width: 62%; }
+  .c916 .cv-price { top: 25px; right: 10px; height: 13px; padding: 0 6px; font-size: 5.5px; }
+  .c916 .cv-safe { left: 7%; right: 7%; top: 5%; bottom: 5%; }
+  .sub-cue { position: absolute; top: 42%; left: 50%; transform: translate(-50%, -50%); color: rgba(255,255,255,.28); font: 600 8px var(--mono); letter-spacing: .8px; pointer-events: none; }
+
+  .cue-strip { display: flex; gap: 4px; width: 560px; max-width: 100%; padding: 1px 1px 0; overflow-x: auto; scrollbar-width: none; }
+  .cue-strip::-webkit-scrollbar { display: none; }
+  .cue { flex: 0 0 auto; height: 20px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 5px; border: 1px solid var(--stroke); background: #0d0d13; color: var(--text3); font: 8px var(--mono); white-space: nowrap; }
+  .cue:hover { border-color: var(--stroke-strong); color: var(--text2); }
+  .cue.active { border-color: var(--accent-line); background: var(--accent-soft); color: var(--text); }
+  .cue .dot { width: 4px; height: 4px; border-radius: 50%; background: #4a4a58; }
+  .cue.active .dot { background: var(--accent); }
+
+  .transport { display: flex; align-items: center; gap: 6px; width: 560px; max-width: 100%; height: 23px; padding: 0 2px; }
+  .transport .tp { width: 19px; height: 19px; border-radius: 50%; display: grid; place-items: center; background: var(--elev); border: 1px solid var(--stroke); color: var(--text2); }
+  .transport .tp:hover { background: var(--elev2); color: var(--text); }
+  .transport .tp .i { width: 9px; height: 9px; }
+  .transport .tp.play .i { margin-left: 1px; }
+  .transport .scrub { flex: 1; height: 3px; border-radius: 99px; background: #262632; overflow: hidden; }
+  .transport .scrub span { display: block; height: 100%; width: 38.5%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--cyan)); }
+  .transport .t { font: 8.5px var(--mono); color: var(--text3); }
+
+  /* ---------- timeline (left) ---------- */
+  .tl-head { padding: 12px 14px 8px; flex-shrink: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .tl-list { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 6px; }
+  .tl-item { display: flex; align-items: center; gap: 5px; width: 100%; height: 35px; padding: 0 5px; border-radius: 6px; border: 1px solid transparent; text-align: left; }
+  .tl-item:hover { background: rgba(255,255,255,.035); }
+  .tl-item.active { background: var(--accent-soft); border-color: var(--accent-line); }
+  .tl-item .bar { width: 2px; height: 18px; border-radius: 2px; background: #3a3a48; flex-shrink: 0; }
+  .tl-item[data-kind="intro"] .bar { background: var(--accent); }
+  .tl-item[data-kind="hook"] .bar { background: #b3a9ff; }
+  .tl-item[data-kind="feature"] .bar { background: var(--cyan); }
+  .tl-item[data-kind="price"] .bar { background: var(--warning); }
+  .tl-item[data-kind="cta"] .bar { background: var(--success); }
+  .tl-item[data-kind="outro"] .bar { background: var(--accent); }
+  .tl-item .idx { width: 13px; font: 600 7.5px var(--mono); color: var(--text3); text-align: right; flex-shrink: 0; }
+  .tl-item .thumb { width: 34px; height: 22px; border-radius: 4px; overflow: hidden; background: #0b0b10; border: 1px solid rgba(255,255,255,.1); flex-shrink: 0; position: relative; }
+  .tl-item .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .tl-item .thumb .ti { position: absolute; inset: 0; display: grid; place-items: center; background: #15151e; color: var(--text3); }
+  .tl-item .thumb .ti .i { width: 12px; height: 12px; }
+  .tl-item .body { flex: 1; min-width: 0; }
+  .tl-item .name { display: flex; align-items: center; gap: 4px; font-size: 8.5px; font-weight: 600; color: var(--text2); }
+  .tl-item.active .name { color: var(--text); }
+  .tl-item .name .kind { font: 6.5px var(--mono); letter-spacing: .4px; color: var(--text3); }
+  .tl-item .txt { display: block; margin-top: 1px; font-size: 8px; color: var(--text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tl-item .len { font: 7.5px var(--mono); color: var(--text3); flex-shrink: 0; }
+  .tl-sep { display: flex; align-items: center; gap: 6px; padding: 6px 6px 3px; }
+  .tl-sep .line { flex: 1; height: 1px; background: var(--stroke); }
+  .tl-sep span { font: 7px var(--mono); letter-spacing: .6px; color: var(--text3); }
+  .tl-bgm { display: flex; align-items: center; gap: 6px; margin: 0 2px 4px; padding: 5px 6px; border-radius: 6px; border: 1px solid var(--stroke); background: #101017; }
+  .tl-bgm .ico { width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; background: rgba(34,211,238,.08); color: var(--cyan); flex-shrink: 0; }
+  .tl-bgm .ico .i { width: 11px; height: 11px; }
+  .tl-bgm .body { flex: 1; min-width: 0; }
+  .tl-bgm .nm { display: block; font-size: 8px; color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tl-bgm .mt { display: block; font: 7px var(--mono); color: var(--text3); margin-top: 1px; }
+  .tl-total { flex-shrink: 0; padding: 8px 14px 10px; border-top: 1px solid var(--stroke); }
+  .meter { height: 4px; border-radius: 99px; background: #262632; overflow: hidden; margin-top: 6px; }
+  .meter span { display: block; height: 100%; width: 55.7%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--cyan)); }
+  .meter-legend { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; font: 7.5px var(--mono); color: var(--text3); }
+  .meter-legend .ok { color: var(--success); }
+
+  /* ---------- inspector (right) ---------- */
+  .insp-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 14px 14px; }
+  .insp-block { padding: 9px 0; border-bottom: 1px solid rgba(255,255,255,.055); }
+  .insp-block:last-child { border-bottom: 0; }
+  .range-row { display: flex; align-items: center; gap: 7px; }
+  .range-row .range { flex: 1; }
+  .range-row .val { width: 40px; text-align: right; font: 9px var(--mono); color: var(--text2); flex-shrink: 0; }
+  .mini-stage { position: relative; height: 66px; border-radius: 7px; overflow: hidden; background: linear-gradient(135deg, #1a1a26, #0a0a10 60%); border: 1px solid var(--stroke); display: grid; place-items: center; margin-top: 6px; }
+  .mini-stage::before { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 35%, rgba(109,94,248,.16), transparent 62%); }
+  .mini-sub { position: relative; z-index: 1; text-align: center; font-weight: 900; font-size: 21px; letter-spacing: -.03em; max-width: 92%; line-height: 1.12; }
+  .mini-sub .l1, .mini-sub .l2, .mini-sub .l3 { display: block; white-space: normal; max-width: 100%; }
+  .mini-sub .l2, .mini-sub .l3 { position: absolute; left: 0; right: 0; top: 0; }
+  .mini-sub .l1 { color: #000; -webkit-text-stroke: calc((var(--mov, 3.6) + var(--mgap, 2.4)) * 1px) #000; paint-order: stroke fill; }
+  .mini-sub .l2 { color: rgba(5,5,7,.96); -webkit-text-stroke: calc(var(--mgap, 2.4) * 1px) rgba(5,5,7,.96); }
+  .mini-sub .l3 { color: #fff; }
+  .mini-sub .l3 .kw { color: var(--warning); }
+  .mini-meta { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; font: 7px var(--mono); color: var(--text3); }
+  .preset-mini { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-top: 6px; }
+  .preset-mini button { padding: 5px 4px; border-radius: 6px; border: 1px solid var(--stroke); background: var(--elev); text-align: center; }
+  .preset-mini button:hover { border-color: var(--stroke-strong); }
+  .preset-mini button.active { border-color: var(--accent-line); background: rgba(109,94,248,.09); }
+  .preset-mini .sw { height: 22px; border-radius: 4px; background: #07070b; display: grid; place-items: center; margin-bottom: 3px; overflow: hidden; }
+  .preset-mini .sw span { font-size: 8px; font-weight: 900; color: #fff; -webkit-text-stroke: .8px #000; paint-order: stroke fill; white-space: nowrap; }
+  .preset-mini .sw .kw { color: var(--warning); }
+  .preset-mini .nm { font-size: 7.5px; color: var(--text2); font-weight: 600; }
+  .preset-mini button.active .nm { color: var(--text); }
+  .ctx-note { display: flex; align-items: center; gap: 5px; margin-top: 5px; font-size: 8px; color: var(--text3); }
+  .ctx-note .dot-status { background: var(--accent); box-shadow: 0 0 5px rgba(109,94,248,.5); }
+  .pos-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 5px; }
+  .pos-grid .lab { display: flex; align-items: center; justify-content: space-between; font: 7.5px var(--mono); color: var(--text3); margin-bottom: 3px; }
+  .pos-grid .lab b { color: var(--text2); font-weight: 600; }
+  .copy-pos { display: flex; align-items: center; gap: 5px; width: 100%; margin-top: 6px; height: 23px; padding: 0 7px; border-radius: 6px; border: 1px dashed var(--stroke-strong); color: var(--text2); font-size: 8.5px; }
+  .copy-pos:hover { border-color: var(--accent-line); color: var(--text); background: rgba(109,94,248,.06); }
+  .copy-pos .i { width: 11px; height: 11px; }
+  .swatches-sm .swatch { width: 15px; height: 15px; }
+  .ink-note { display: flex; gap: 6px; padding: 7px 8px; border-radius: 6px; background: rgba(34,211,238,.05); border: 1px solid rgba(34,211,238,.14); font-size: 8px; line-height: 1.5; color: #8fdfe9; }
+  .ink-note .i { width: 12px; height: 12px; flex-shrink: 0; margin-top: 1px; color: var(--cyan); }
+
+  /* ---------- bottom tabs ---------- */
+  .tabpanels { flex: 1; min-height: 0; overflow: auto; padding: 9px 16px 9px; }
+  .tabpanel { display: none; }
+  .tabpanel.active { display: block; }
+  .sub-style-grid { display: grid; grid-template-columns: 330px minmax(0, 1fr) 270px; gap: 18px; align-items: start; }
+  .big-presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  .big-preset { padding: 4px; border-radius: 8px; border: 1px solid var(--stroke); background: var(--elev); text-align: left; min-width: 0; }
+  .big-preset:hover { border-color: var(--stroke-strong); }
+  .big-preset.active { border-color: var(--accent-line); background: rgba(109,94,248,.08); }
+  .big-preset .sw { height: 38px; border-radius: 5px; background: #07070b; display: grid; place-items: center; margin-bottom: 4px; overflow: hidden; }
+  .big-preset .sw span { font-size: 10px; font-weight: 900; color: #fff; -webkit-text-stroke: .9px #000; paint-order: stroke fill; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .big-preset .sw .kw { color: var(--warning); }
+  .big-preset .nm { display: block; font-size: 9px; font-weight: 650; }
+  .big-preset .ds { display: block; font-size: 7.5px; color: var(--text3); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mini-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
+  .mini-controls .lab { display: flex; align-items: center; justify-content: space-between; font-size: 8px; color: var(--text3); margin-bottom: 3px; }
+  .mini-controls .lab b { font: 8px var(--mono); color: var(--text2); font-weight: 500; }
+  .dict-row { display: flex; align-items: center; gap: 5px; margin-top: 6px; }
+  .dict-row .kw-chip { font-size: 8px; height: 18px; }
+  .bottom-note { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: rgba(255,255,255,.03); border: 1px solid var(--stroke); font-size: 8px; line-height: 1.5; color: var(--text3); }
+  .bottom-note .i { width: 11px; height: 11px; flex-shrink: 0; margin-top: 1px; }
+  .script-grid { display: grid; grid-template-columns: 30px 60px minmax(0, 1fr) 90px 60px; gap: 6px; align-items: center; }
+  .script-line { height: 22px; border-bottom: 1px solid rgba(255,255,255,.035); font-size: 9px; color: var(--text2); }
+  .script-line .n, .script-line .d { font: 7.5px var(--mono); color: var(--text3); }
+  .script-line .k { font-size: 8px; color: var(--text3); }
+  .script-line .kw { font: 7.5px var(--mono); color: var(--warning); }
+  .voice-card { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 9px; border: 1px solid var(--stroke); background: var(--elev); max-width: 520px; }
+  .voice-avatar { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: linear-gradient(135deg, #3a3a50, #22222e); color: var(--cyan); flex-shrink: 0; }
+  .voice-avatar .i { width: 16px; height: 16px; }
+  .wave { display: flex; align-items: center; gap: 2px; height: 18px; margin-top: 3px; }
+  .wave i { display: block; width: 2px; border-radius: 2px; background: rgba(34,211,238,.5); }
+  .slot { display: flex; align-items: center; gap: 9px; padding: 9px 10px; border-radius: 9px; border: 1px dashed var(--stroke-strong); background: rgba(255,255,255,.02); max-width: 520px; font-size: 9.5px; color: var(--text2); }
+  .slot .i { width: 16px; height: 16px; color: var(--text3); }
+  .io-row { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 9px; border: 1px solid var(--stroke); background: var(--elev); max-width: 560px; }
+  .io-row .thumb { width: 64px; height: 36px; border-radius: 5px; overflow: hidden; background: #07070b; border: 1px solid var(--stroke); flex-shrink: 0; position: relative; }
+  .io-row .thumb img { width: 100%; height: 100%; object-fit: cover; opacity: .8; }
+  .io-row .thumb .play { position: absolute; inset: 0; display: grid; place-items: center; }
+  .io-row .thumb .play span { width: 16px; height: 16px; border-radius: 50%; background: rgba(0,0,0,.55); display: grid; place-items: center; }
+  .io-row .thumb .play .i { width: 6px; height: 6px; color: #fff; margin-left: 1px; }
+
+  /* ---------- export sheet ---------- */
+  .sheet-backdrop { position: fixed; inset: 0; z-index: 150; display: none; place-items: center; background: rgba(2,2,5,.68); backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); }
+  body[data-sheet="ready"] .sheet-backdrop, body[data-sheet="rendering"] .sheet-backdrop, body[data-sheet="complete"] .sheet-backdrop, body[data-sheet="error"] .sheet-backdrop { display: grid; }
+  .sheet { width: 560px; border-radius: 15px; background: var(--surface); border: 1px solid var(--stroke-strong); box-shadow: 0 30px 90px rgba(0,0,0,.7); overflow: hidden; }
+  .sheet-head { display: flex; align-items: center; gap: 9px; padding: 13px 16px; border-bottom: 1px solid var(--stroke); }
+  .sheet-head .ttl { font-size: 13px; font-weight: 680; }
+  .sheet-head .sub { font-size: 9px; color: var(--text3); margin-top: 1px; }
+  .sheet-body { padding: 14px 16px; }
+  .sheet-foot { display: flex; align-items: center; gap: 8px; padding: 11px 16px; border-top: 1px solid var(--stroke); background: #101017; }
+  .ratio-card { display: flex; align-items: center; gap: 9px; padding: 8px; border-radius: 8px; border: 1px solid var(--stroke); background: #0f0f15; }
+  .ratio-card.on { border-color: var(--accent-line); background: rgba(109,94,248,.06); }
+  .ratio-card .shape { width: 34px; height: 26px; display: grid; place-items: center; color: var(--text2); flex-shrink: 0; }
+  .ratio-card .shape .box169 { width: 32px; height: 18px; border: 1.5px solid currentColor; border-radius: 2px; }
+  .ratio-card .shape .box916 { width: 15px; height: 26px; border: 1.5px solid currentColor; border-radius: 2px; }
+  .ratio-card .nm { font-size: 10px; font-weight: 650; }
+  .ratio-card .ds { font: 8px var(--mono); color: var(--text3); margin-top: 1px; }
+  .out-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 23px; font-size: 9.5px; border-bottom: 1px solid rgba(255,255,255,.04); }
+  .out-row:last-child { border-bottom: 0; }
+  .out-row .k { color: var(--text3); }
+  .out-row .v { font: 8.5px var(--mono); color: var(--text2); text-align: right; }
+  .check-row-s { display: flex; align-items: center; gap: 6px; height: 19px; font-size: 8.5px; color: var(--text2); }
+  .check-row-s .i { width: 11px; height: 11px; color: var(--success); flex-shrink: 0; }
+  .check-row-s.warn .i { color: var(--warning); }
+  .render-big { font: 700 30px var(--mono); letter-spacing: -.5px; color: var(--text); }
+  .render-stage { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.04); font-size: 9.5px; }
+  .render-stage:last-child { border-bottom: 0; }
+  .render-stage .i { width: 13px; height: 13px; }
+  .render-stage.done .i { color: var(--success); }
+  .render-stage.now .i { color: var(--accent); }
+  .render-stage .r { margin-left: auto; font: 8px var(--mono); color: var(--text3); }
+  .done-icon { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: rgba(48,209,88,.12); color: var(--success); border: 1px solid rgba(48,209,88,.25); }
+  .done-icon .i { width: 22px; height: 22px; }
+  .file-row { display: flex; align-items: center; gap: 9px; padding: 8px 9px; border-radius: 8px; border: 1px solid var(--stroke); background: #0f0f15; }
+  .file-row .fic { width: 30px; height: 32px; border-radius: 5px; background: linear-gradient(180deg, #2a2a3a, #1e1e29); border: 1px solid var(--stroke-strong); display: grid; place-items: center; font: 700 6.5px var(--mono); color: var(--cyan); flex-shrink: 0; }
+  .file-row .nm { font: 8.5px var(--mono); color: var(--text2); }
+  .file-row .mt { font: 7.5px var(--mono); color: var(--text3); margin-top: 2px; }
+
+  /* ---------- state panes ---------- */
+  .left-state { padding: 18px 16px; gap: 8px; align-items: flex-start; }
+  .center-state .empty { flex: 1; }
+  .center-state .gen-card { text-align: left; }
+  .err-panel { width: 100%; max-width: 520px; padding: 16px; border-radius: 13px; background: var(--elev); border: 1px solid rgba(255,69,58,.24); box-shadow: 0 18px 50px rgba(0,0,0,.3); }
+  .err-panel .top { display: flex; gap: 10px; align-items: flex-start; }
+  .err-panel .ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: rgba(255,69,58,.12); color: var(--danger); flex-shrink: 0; }
+  .err-panel .ic .i { width: 17px; height: 17px; }
+  .err-panel .ttl { font-size: 14px; font-weight: 650; }
+  .err-panel .code { font: 9.5px var(--mono); color: #ff8a80; margin-top: 2px; }
+  .err-panel .desc { margin-top: 9px; font-size: 10.5px; line-height: 1.55; color: var(--text2); }
+  .err-panel .detail { margin-top: 9px; padding: 8px 10px; border-radius: 7px; background: #0b0b10; border: 1px solid var(--stroke); font: 8.5px/1.55 var(--mono); color: #ff9d95; white-space: pre-wrap; }
+  .render-list { width: 100%; max-width: 520px; margin-top: 12px; }
+  .render-list .r { display: flex; align-items: center; gap: 8px; height: 28px; font-size: 10px; color: var(--text3); }
+  .render-list .r .i { width: 12px; height: 12px; }
+  .render-list .r.done { color: var(--text2); }
+  .render-list .r.done .i { color: var(--success); }
+  .render-list .r.now { color: var(--text); }
+  .render-list .r.now .i { color: var(--accent); }
+  .sheet { display: none; }
+  body[data-sheet="ready"] .sheet[data-for="ready"] { display: block; }
+  body[data-sheet="rendering"] .sheet[data-for="rendering"] { display: block; }
+  body[data-sheet="complete"] .sheet[data-for="complete"] { display: block; }
+  body[data-sheet="error"] .sheet[data-for="error"] { display: block; }
+  .sheet[data-for="ready"] { width: 580px; }
+  .sheet-close { margin-left: auto; }
+  .sheet .muted-line { display: flex; align-items: center; gap: 6px; font-size: 9px; color: var(--text3); }
+  .sheet .muted-line .i { width: 11px; height: 11px; }
+  .ratio-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .sheet-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 12px; }
+  .sheet-cols .label { margin-bottom: 6px; }
+  .est-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 7px 9px; border-radius: 7px; background: rgba(255,255,255,.03); border: 1px solid var(--stroke); font-size: 8.5px; color: var(--text3); }
+  .est-bar .i { width: 12px; height: 12px; color: var(--text2); flex-shrink: 0; }
+  .est-bar b { color: var(--text2); font-weight: 600; }
+  .render-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .render-head .right { text-align: right; }
+  .render-progress { height: 6px; border-radius: 99px; background: #24242f; overflow: hidden; margin-top: 12px; }
+  .render-progress span { display: block; height: 100%; width: 62%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--cyan)); }
+  .render-meta { display: flex; align-items: center; justify-content: space-between; margin-top: 5px; font: 8px var(--mono); color: var(--text3); }
+  .preview-frame { position: relative; width: 100%; height: 108px; border-radius: 8px; overflow: hidden; border: 1px solid var(--stroke); background: #07070b; margin-top: 12px; }
+  .preview-frame img { width: 100%; height: 100%; object-fit: cover; opacity: .55; }
+  .preview-frame .frame-sub { position: absolute; left: 50%; bottom: 18%; transform: translateX(-50%); font-size: 10px; font-weight: 900; color: #fff; -webkit-text-stroke: 1.4px #000; paint-order: stroke fill; white-space: nowrap; }
+  .preview-frame .frame-sub .kw { color: var(--warning); }
+  .preview-frame .badge { position: absolute; top: 6px; left: 6px; }
+  .frame-strip { display: flex; gap: 4px; margin-top: 6px; }
+  .frame-strip .f { width: 34px; height: 19px; border-radius: 3px; overflow: hidden; border: 1px solid var(--stroke); opacity: .55; }
+  .frame-strip .f img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .frame-strip .f.now { border-color: var(--accent-line); opacity: 1; }
+  .done-files { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+  .done-files .file-row { background: #0f0f15; }
+  .done-summary { display: flex; align-items: center; gap: 12px; padding: 4px 0 2px; }
+  .done-summary .meta { font-size: 9px; color: var(--text3); line-height: 1.55; }
+  .done-summary .meta b { color: var(--text2); font-weight: 600; }
+  .error-box { margin-top: 12px; padding: 9px 10px; border-radius: 7px; background: #0b0b10; border: 1px solid rgba(255,69,58,.22); }
+  .error-box .row-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 8.5px/1.7 var(--mono); }
+  .error-box .row-line .k { color: var(--text3); }
+  .error-box .row-line .v { color: #ff9d95; }
+  .error-box .row-line .v.ok { color: var(--success); }
+  .sheet .notice { display: flex; align-items: flex-start; gap: 6px; margin-top: 10px; font-size: 8px; line-height: 1.5; color: var(--text3); }
+  .sheet .notice .i { width: 11px; height: 11px; flex-shrink: 0; margin-top: 1px; }
+  .sheet-render-list { margin-top: 10px; }
+  .mono-sm { font: 8px var(--mono); color: var(--text3); }
+
+  /* mockup chrome additions */
+  .mockup-bar { flex-wrap: nowrap; }
+  .mockup-bar select { max-width: 92px; }
+  .mockup-bar select#sheetSelect { max-width: 86px; }
+  .mockup-bar .ratio-mini { display: inline-flex; gap: 2px; }
+  .mockup-bar .ratio-mini button { height: 20px; padding: 0 5px; }
+
+  /* compact scrollbars inside panels */
+  .tl-list::-webkit-scrollbar, .insp-scroll::-webkit-scrollbar, .tabpanels::-webkit-scrollbar { width: 6px; }
+  .tl-list::-webkit-scrollbar-thumb, .insp-scroll::-webkit-scrollbar-thumb, .tabpanels::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border-radius: 99px; border: 1px solid transparent; background-clip: padding-box; }
+
+</style>
+</head>
+<body data-state="default" data-ratio="169" data-sheet="none">
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18 16l.8 2.2L21 19l-2.2.8L18 22l-.8-2.2L15 19l2.2-.8z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 5v14M17 5v14M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M4 17l5-5 3.5 3.5L16 12l4 4"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"/></symbol>
+  <symbol id="i-captions" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 10.5a2.5 2.5 0 1 0 0 3M17 10.5a2.5 2.5 0 1 0 0 3"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5L22 20H2z"/><path d="M12 9v5M12 17.2v.1"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4 12l5 5"/><path d="M4 12h9a6 6 0 0 1 6 6v1"/></symbol>
+  <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M15 20h5v-5M9 20H4v-5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.1"/></symbol>
+  <symbol id="i-type" viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M8 20h8"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0 0 18c1.5 0 2-1 1.4-2.1-.7-1.3.2-2.9 1.7-2.9H17a4 4 0 0 0 4-4c0-5-4-9-9-9z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15" cy="8" r="1"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+</svg>
+
+<div class="app">
+  <header class="stepbar">
+    <div class="brand">
+      <img src="assets/gadgetcut-icon.png" alt="">
+      <span class="brand-name">GadgetCut</span>
+      <span class="brand-ver">v0.1</span>
+    </div>
+    <nav class="steps" aria-label="Steps">
+      <a class="step done" href="01-import.html" data-link="01-import.html"><span class="step-num">✓</span><span data-ko="수집" data-en="Import">수집</span></a>
+      <span class="step-sep"></span>
+      <a class="step done" href="02-compose.html" data-link="02-compose.html"><span class="step-num">✓</span><span data-ko="구성" data-en="Compose">구성</span></a>
+      <span class="step-sep"></span>
+      <div class="step active"><span class="step-num">3</span><span data-ko="다듬기" data-en="Finish">다듬기</span></div>
+    </nav>
+    <div class="stepbar-right">
+      <div class="seg" id="ratioSeg">
+        <button class="active" data-ratio="169" data-ko="16:9" data-en="16:9">16:9</button>
+        <button data-ratio="916" data-ko="9:16" data-en="9:16">9:16</button>
+      </div>
+      <button class="btn btn-sm btn-ghost" id="safeBtn"><svg class="i"><use href="#i-eye"/></svg><span data-ko="가이드" data-en="Guides">가이드</span></button>
+      <div class="sep-v"></div>
+      <button class="btn btn-primary" id="openExport"><svg class="i"><use href="#i-download"/></svg><span data-ko="Export" data-en="Export">Export</span><span class="kbd" style="border-color:rgba(255,255,255,.28);color:rgba(255,255,255,.75)">⌘E</span></button>
+      <button class="icon-btn" title="Settings"><svg class="i"><use href="#i-settings"/></svg></button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- LEFT: timeline -->
+    <aside class="panel left">
+      <div class="tl-head default-pane">
+        <div>
+          <div class="panel-title" data-ko="타임라인" data-en="Timeline">타임라인</div>
+          <div class="panel-sub" data-ko="인트로 · 7장면 · 아웃트로" data-en="Intro · 7 scenes · Outro">인트로 · 7장면 · 아웃트로</div>
+        </div>
+        <button class="icon-btn" title="장면 추가"><svg class="i"><use href="#i-plus"/></svg></button>
+      </div>
+
+      <div class="tl-list default-pane" id="timelineList">
+        <button class="tl-item" data-scene="-1" data-kind="intro">
+          <span class="bar"></span><span class="idx">I</span>
+          <span class="thumb"><span class="ti"><svg class="i"><use href="#i-spark"/></svg></span></span>
+          <span class="body"><span class="name"><span class="kind">INTRO</span><span data-ko="오프닝" data-en="Opening">오프닝</span></span><span class="txt" data-ko="가젯컷 · 오늘의 가젯" data-en="GadgetCut · today's gadget">가젯컷 · 오늘의 가젯</span></span>
+          <span class="len">2.0s</span>
+        </button>
+        <button class="tl-item" data-scene="0" data-kind="hook">
+          <span class="bar"></span><span class="idx">01</span>
+          <span class="thumb"><img src="assets/product-hero.jpg" alt=""></span>
+          <span class="body"><span class="name"><span class="kind">HOOK</span><span data-ko="이게 46달러라고?" data-en="Only $46?">이게 46달러라고?</span></span><span class="txt" data-ko="이게 46달러라고?" data-en="This costs only $46?">이게 46달러라고?</span></span>
+          <span class="len">4.6s</span>
+        </button>
+        <button class="tl-item active" data-scene="1" data-kind="feature">
+          <span class="bar"></span><span class="idx">02</span>
+          <span class="thumb"><img src="assets/video-frame.jpg" alt=""></span>
+          <span class="body"><span class="name"><span class="kind">FEATURE</span><span data-ko="자동 140W" data-en="140W auto">자동 140W</span></span><span class="txt" data-ko="자동으로 140W, 맥북도 아이폰도 빠르게" data-en="140W automatic power for MacBook and iPhone">자동으로 140W, 맥북도 아이폰도 빠르게</span></span>
+          <span class="len">6.1s</span>
+        </button>
+        <button class="tl-item" data-scene="2" data-kind="feature">
+          <span class="bar"></span><span class="idx">03</span>
+          <span class="thumb"><img src="assets/product-detail.jpg" alt=""></span>
+          <span class="body"><span class="name"><span class="kind">FEATURE</span><span data-ko="포트 8개" data-en="8 ports">포트 8개</span></span><span class="txt" data-ko="포트 8개, 케이블 4개가 본체에" data-en="8 ports and 4 built-in cables">포트 8개, 케이블 4개가 본체에</span></span>
+          <span class="len">4.4s</span>
+        </button>
+        <button class="tl-item" data-scene="3" data-kind="price">
+          <span class="bar"></span><span class="idx">04</span>
+          <span class="thumb"><img src="assets/cable.jpg" alt=""></span>
+          <span class="body"><span class="name"><span class="kind">PRICE</span><span data-ko="46달러 최저가" data-en="$46 lowest">46달러 최저가</span></span><span class="txt" data-ko="46달러면 140W 충전기 중 최저가예요" data-en="At $46, it undercuts every 140W charger">46달러면 140W 충전기 중 최저가예요</span></span>
+          <span class="len">4.2s</span>
+        </button>
+        <button class="tl-item" data-scene="4" data-kind="feature">
+          <span class="bar"></span><span class="idx">05</span>
+          <span class="thumb"><img src="assets/product-hero.jpg" alt=""></span>
+          <span class="body"><span class="name"><span class="kind">FEATURE</span><span data-ko="TFT 디스플레이" data-en="TFT display">TFT 디스플레이</span></span><span class="txt" data-ko="TFT 디스플레이로 포트별 출력을 한눈에" data-en="A TFT display shows each port's wattage">TFT 디스플레이로 포트별 출력을 한눈에</span></span>
+          <span class="len">3.8s</span>
+        </button>
+        <button class="tl-item" data-scene="5" data-kind="feature">
+          <span class="bar"></span><span class="idx">06</span>
+          <span class="thumb"><img src="assets/lifestyle.jpg" alt=""></span>
+          <span class="body"><span class="name"><span class="kind">FEATURE</span><span data-ko="휴대성" data-en="Portable">휴대성</span></span><span class="txt" data-ko="작은 크기, 가방에 넣고 다니기 좋아요" data-en="Small enough to live in your bag">작은 크기, 가방에 넣고 다니기 좋아요</span></span>
+          <span class="len">3.2s</span>
+        </button>
+        <button class="tl-item" data-scene="6" data-kind="cta">
+          <span class="bar"></span><span class="idx">07</span>
+          <span class="thumb"><img src="assets/video-frame.jpg" alt=""></span>
+          <span class="body"><span class="name"><span class="kind">CTA</span><span data-ko="링크는 설명란에" data-en="Link below">링크는 설명란에</span></span><span class="txt" data-ko="링크는 설명란에, 다음 가젯에서 만나요" data-en="Link in the description. See you next time">링크는 설명란에, 다음 가젯에서 만나요</span></span>
+          <span class="len">2.6s</span>
+        </button>
+        <button class="tl-item" data-scene="7" data-kind="outro">
+          <span class="bar"></span><span class="idx">O</span>
+          <span class="thumb"><img src="assets/video-laptop.jpg" alt=""></span>
+          <span class="body"><span class="name"><span class="kind">OUTRO</span><span data-ko="아웃트로" data-en="Outro">아웃트로</span></span><span class="txt" data-ko="구독과 알림 설정은 사랑입니다" data-en="Like and subscribe for more gadgets">구독과 알림 설정은 사랑입니다</span></span>
+          <span class="len">2.5s</span>
+        </button>
+
+        <div class="tl-sep"><span data-ko="오디오" data-en="AUDIO">오디오</span><span class="line"></span></div>
+        <div class="tl-bgm">
+          <span class="ico"><svg class="i"><use href="#i-music"/></svg></span>
+          <span class="body"><span class="nm">lofi-desk-loop.mp3</span><span class="mt">−18 dB · duck −6 dB</span></span>
+          <span class="badge badge-success" style="height:14px;font-size:8px" data-ko="루프" data-en="Loop">루프</span>
+        </div>
+      </div>
+
+      <div class="tl-total default-pane">
+        <div class="row-between"><span class="section-label" data-ko="길이" data-en="Length">길이</span><span class="mono small" style="color:var(--text2)"><b id="totalDur">33.4</b>s <span class="dim">/ 60s</span></span></div>
+        <div class="meter"><span id="totalMeter"></span></div>
+        <div class="meter-legend"><span data-ko="7장면 + 인트로/아웃트로" data-en="7 scenes + intro/outro">7장면 + 인트로/아웃트로</span><span class="ok" data-ko="목표 범위" data-en="On target">목표 범위</span></div>
+      </div>
+
+      <div class="state-pane left-state" data-pane="empty">
+        <div class="empty-icon"><svg class="i"><use href="#i-film"/></svg></div>
+        <div class="empty-title" style="font-size:13px" data-ko="프로젝트가 없습니다" data-en="No project">프로젝트가 없습니다</div>
+        <div class="empty-desc" style="text-align:left" data-ko="수집 화면에서 JSON을 가져오면 타임라인이 생깁니다." data-en="Import a JSON on the Import screen to build a timeline.">수집 화면에서 JSON을 가져오면 타임라인이 생깁니다.</div>
+        <a class="btn btn-sm mt-6" href="01-import.html" data-link="01-import.html"><span data-ko="수집으로" data-en="Go to import">수집으로</span></a>
+      </div>
+      <div class="state-pane left-state" data-pane="loading">
+        <div class="section-label mb-6" data-ko="불러오는 중" data-en="Loading">불러오는 중</div>
+        <div class="sk" style="width:100%;height:35px;margin-bottom:5px"></div>
+        <div class="sk" style="width:100%;height:35px;margin-bottom:5px"></div>
+        <div class="sk" style="width:100%;height:35px;margin-bottom:5px"></div>
+        <div class="sk" style="width:100%;height:35px"></div>
+      </div>
+      <div class="state-pane left-state" data-pane="error">
+        <div class="row gap-6" style="color:var(--success);font-size:10px"><svg class="i" style="width:13px;height:13px"><use href="#i-check"/></svg><span data-ko="타임라인 보존됨" data-en="Timeline preserved">타임라인 보존됨</span></div>
+        <div class="hint" data-ko="7개 장면과 자막 위치는 그대로입니다. 음성만 다시 만들면 됩니다." data-en="7 scenes and subtitle positions are intact. Only the voice needs to be rebuilt.">7개 장면과 자막 위치는 그대로입니다. 음성만 다시 만들면 됩니다.</div>
+        <a class="btn btn-sm" href="02-compose.html" data-link="02-compose.html"><span data-ko="구성으로" data-en="Go to compose">구성으로</span></a>
+      </div>
+    </aside>
+
+    <!-- CENTER: preview -->
+    <section class="center">
+      <div class="center-state" data-for="default">
+        <div class="preview-toolbar">
+          <div class="row gap-7">
+            <span class="section-label" data-ko="미리보기" data-en="Preview">미리보기</span>
+            <span class="badge badge-neutral">540p</span>
+            <span class="tiny dim" data-ko="Export는 1080p" data-en="Export is 1080p">Export는 1080p</span>
+          </div>
+          <div class="row gap-2">
+            <button class="icon-btn" title="Undo ⌘Z"><svg class="i"><use href="#i-undo"/></svg></button>
+            <button class="icon-btn" title="Redo ⇧⌘Z" style="opacity:.4"><svg class="i" style="transform:scaleX(-1)"><use href="#i-undo"/></svg></button>
+            <div class="sep-v"></div>
+            <button class="icon-btn" title="Fit"><svg class="i"><use href="#i-expand"/></svg></button>
+            <button class="icon-btn" title="Snapshot"><svg class="i"><use href="#i-image"/></svg></button>
+          </div>
+        </div>
+
+        <div class="preview-area">
+          <div class="canvas-shell">
+            <div class="canvas c169" id="canvas169">
+              <img class="cv-media" id="media169" src="assets/video-frame.jpg" alt="">
+              <div class="cv-scrim"></div>
+              <div class="cv-brand">GADGETCUT</div>
+              <div class="cv-market">ALIEXPRESS · ★ 4.9</div>
+              <div class="cv-title" data-ko="ASOMETECH 140W 충전 스테이션" data-en="ASOMETECH 140W Charging Station">ASOMETECH 140W 충전 스테이션</div>
+              <div class="cv-price">USD 46.10</div>
+              <div class="cv-safe"></div>
+              <div class="cv-safe-v"></div>
+              <div class="sub-block selected" id="sub169" data-ratio="169" style="left:50%;top:84%">
+                <div class="sub-stack">
+                  <span class="sub-layer sub-back" aria-hidden="true">자동으로 <span class="kw">140W</span>, 맥북도 아이폰도 빠르게</span>
+                  <span class="sub-layer sub-mid" aria-hidden="true">자동으로 <span class="kw">140W</span>, 맥북도 아이폰도 빠르게</span>
+                  <span class="sub-layer sub-front">자동으로 <span class="kw">140W</span>, 맥북도 아이폰도 빠르게</span>
+                </div>
+              </div>
+              <div class="sub-cue" id="cue169">SCENE 02 · FEATURE</div>
+            </div>
+
+            <div class="canvas c916" id="canvas916">
+              <img class="cv-media" id="media916" src="assets/video-frame.jpg" alt="">
+              <div class="cv-scrim"></div>
+              <div class="cv-brand">GADGETCUT</div>
+              <div class="cv-market">ALIEXPRESS · ★ 4.9</div>
+              <div class="cv-title" data-ko="ASOMETECH 140W 충전 스테이션" data-en="ASOMETECH 140W Charging Station">ASOMETECH 140W 충전 스테이션</div>
+              <div class="cv-price">USD 46.10</div>
+              <div class="cv-safe"></div>
+              <div class="cv-safe-v"></div>
+              <div class="sub-block selected" id="sub916" data-ratio="916" style="left:50%;top:76%">
+                <div class="sub-stack">
+                  <span class="sub-layer sub-back" aria-hidden="true">자동으로 <span class="kw">140W</span>, 맥북도 아이폰도 빠르게</span>
+                  <span class="sub-layer sub-mid" aria-hidden="true">자동으로 <span class="kw">140W</span>, 맥북도 아이폰도 빠르게</span>
+                  <span class="sub-layer sub-front">자동으로 <span class="kw">140W</span>, 맥북도 아이폰도 빠르게</span>
+                </div>
+              </div>
+              <div class="sub-cue" id="cue916">SCENE 02 · FEATURE</div>
+            </div>
+
+            <div class="cue-strip" id="cueStrip">
+              <button class="cue" data-scene="0"><span class="dot"></span><span>00:02.0</span><span data-ko="훅" data-en="Hook">훅</span></button>
+              <button class="cue active" data-scene="1"><span class="dot"></span><span>00:06.6</span><span data-ko="특징" data-en="Feature">특징</span></button>
+              <button class="cue" data-scene="2"><span class="dot"></span><span>00:12.7</span><span data-ko="특징" data-en="Feature">특징</span></button>
+              <button class="cue" data-scene="3"><span class="dot"></span><span>00:17.1</span><span data-ko="가격" data-en="Price">가격</span></button>
+              <button class="cue" data-scene="4"><span class="dot"></span><span>00:21.3</span><span data-ko="특징" data-en="Feature">특징</span></button>
+              <button class="cue" data-scene="5"><span class="dot"></span><span>00:25.1</span><span data-ko="특징" data-en="Feature">특징</span></button>
+              <button class="cue" data-scene="6"><span class="dot"></span><span>00:28.3</span><span data-ko="CTA" data-en="CTA">CTA</span></button>
+            </div>
+
+            <div class="transport">
+              <button class="tp play" id="playBtn"><svg class="i"><use href="#i-play"/></svg></button>
+              <span class="t" id="tpTime">00:08.7</span>
+              <div class="scrub"><span id="tpScrub"></span></div>
+              <span class="t" id="tpTotal">00:33.4</span>
+              <button class="icon-btn" style="width:19px;height:19px"><svg class="i" style="width:11px;height:11px"><use href="#i-volume"/></svg></button>
+              <button class="btn btn-sm btn-ghost" style="height:20px;font-size:8px" data-ko="자막 선택" data-en="Select sub">자막 선택</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="center-state" data-for="empty">
+        <div class="empty">
+          <div class="empty-icon"><svg class="i"><use href="#i-film"/></svg></div>
+          <div class="empty-title" data-ko="내보낼 프로젝트가 없습니다" data-en="Nothing to finish yet">내보낼 프로젝트가 없습니다</div>
+          <div class="empty-desc" data-ko="수집에서 Pick JSON을 가져오고 구성에서 대본을 만들면 이 화면에서 자막과 Export를 다듬을 수 있습니다." data-en="Import a Pick JSON, generate a script, then refine subtitles and export here.">수집에서 Pick JSON을 가져오고 구성에서 대본을 만들면 이 화면에서 자막과 Export를 다듬을 수 있습니다.</div>
+          <div class="empty-actions">
+            <a class="btn btn-primary" href="01-import.html" data-link="01-import.html"><svg class="i"><use href="#i-plus"/></svg><span data-ko="JSON 가져오기" data-en="Import JSON">JSON 가져오기</span></a>
+            <button class="btn"><span data-ko="최근 프로젝트" data-en="Recent projects">최근 프로젝트</span></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="center-state" data-for="loading">
+        <div class="empty">
+          <div class="gen-card" style="width:100%;max-width:480px;padding:16px;border-radius:14px;background:var(--elev);border:1px solid var(--stroke)">
+            <div class="row gap-10">
+              <span class="spinner"></span>
+              <div class="grow">
+                <div class="strong" data-ko="프로젝트를 여는 중…" data-en="Opening project…">프로젝트를 여는 중…</div>
+                <div class="hint" data-ko="미디어 프록시 540p 생성 · 7 / 10" data-en="Building 540p proxies · 7 / 10">미디어 프록시 540p 생성 · 7 / 10</div>
+              </div>
+              <span class="mono small" style="color:var(--text2)">70%</span>
+            </div>
+            <div class="progress mt-10"><span style="width:70%"></span></div>
+            <div class="render-list">
+              <div class="r done"><svg class="i"><use href="#i-check"/></svg><span data-ko="프로젝트 파일" data-en="Project file">프로젝트 파일</span></div>
+              <div class="r done"><svg class="i"><use href="#i-check"/></svg><span data-ko="TTS 캐시 7개" data-en="7 TTS caches">TTS 캐시 7개</span></div>
+              <div class="r now"><span class="spinner" style="width:11px;height:11px;border-width:1.5px"></span><span data-ko="영상 프록시 변환 (HEVC → H.264)" data-en="Video proxy (HEVC → H.264)">영상 프록시 변환 (HEVC → H.264)</span></div>
+              <div class="r"><svg class="i"><use href="#i-clock"/></svg><span data-ko="파형 생성" data-en="Waveforms">파형 생성</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="center-state" data-for="error">
+        <div class="empty">
+          <div class="err-panel">
+            <div class="top">
+              <div class="ic"><svg class="i"><use href="#i-alert"/></svg></div>
+              <div class="grow">
+                <div class="ttl" data-ko="음성 모델을 찾을 수 없습니다" data-en="Voice model not found">음성 모델을 찾을 수 없습니다</div>
+                <div class="code">E-MAC-TTS-0003</div>
+              </div>
+              <span class="badge badge-danger" data-ko="TTS" data-en="TTS">TTS</span>
+            </div>
+            <div class="desc" data-ko="Qwen3-TTS 1.7B 모델 경로가 비어 있거나 이동되었습니다. 설정에서 모델 폴더를 다시 지정하면 TTS 캐시는 그대로 재사용됩니다." data-en="The Qwen3-TTS 1.7B model path is empty or moved. Point to the model folder again in Settings; existing TTS caches are reused.">Qwen3-TTS 1.7B 모델 경로가 비어 있거나 이동되었습니다. 설정에서 모델 폴더를 다시 지정하면 TTS 캐시는 그대로 재사용됩니다.</div>
+            <div class="detail">expected: ~/Documents/Files/Qwen3-TTS-12Hz-1.7B-Base-bf16
+detected: (missing)
+ref.wav: ~/Library/Application Support/GadgetCut/tts/voice-ref/ref.wav</div>
+            <div class="row gap-8 mt-12">
+              <button class="btn btn-primary"><svg class="i"><use href="#i-folder"/></svg><span data-ko="모델 폴더 지정" data-en="Choose model folder">모델 폴더 지정</span></button>
+              <button class="btn"><svg class="i"><use href="#i-refresh"/></svg><span data-ko="다시 검사" data-en="Re-check">다시 검사</span></button>
+              <button class="btn btn-ghost"><span data-ko="DebugPanel" data-en="DebugPanel">DebugPanel</span><span class="kbd">⌘⇧D</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT: subtitle inspector -->
+    <aside class="panel right">
+      <div class="panel-head" style="padding-bottom:8px">
+        <div>
+          <div class="panel-title" data-ko="자막 인스펙터" data-en="Subtitle inspector">자막 인스펙터</div>
+          <div class="panel-sub" id="inspSub">SCENE 02 · 16:9</div>
+        </div>
+        <span class="badge badge-cyan" id="ratioCtx" data-ko="16:9 전용" data-en="16:9 only">16:9 전용</span>
+      </div>
+
+      <div class="insp-scroll default-pane">
+        <div class="insp-block">
+          <div class="row-between">
+            <span class="label" data-ko="미리보기" data-en="Preview">미리보기</span>
+            <span class="mono-sm" id="miniMeta">OUTLINE 6 · GAP 4</span>
+          </div>
+          <div class="mini-stage">
+            <div class="mini-sub" id="miniSub">
+              <span class="l1" aria-hidden="true">자동으로 <span class="kw">140W</span></span>
+              <span class="l2" aria-hidden="true">자동으로 <span class="kw">140W</span></span>
+              <span class="l3">자동으로 <span class="kw">140W</span></span>
+            </div>
+          </div>
+          <div class="mini-meta"><span data-ko="1080p 기준 값" data-en="Values at 1080p">1080p 기준 값</span><span id="miniSize">58px</span></div>
+        </div>
+
+        <div class="insp-block">
+          <div class="row-between">
+            <span class="label" data-ko="위치" data-en="Position">위치</span>
+            <button class="btn btn-sm btn-ghost" style="height:18px;font-size:8px" id="resetPos" data-ko="기본값" data-en="Reset">기본값</button>
+          </div>
+          <div class="ctx-note"><span class="dot-status"></span><span id="posCtx" data-ko="16:9에만 적용 중 · 9:16은 별도 저장" data-en="Applied to 16:9 only · 9:16 stored separately">16:9에만 적용 중 · 9:16은 별도 저장</span></div>
+          <div class="pos-grid">
+            <div>
+              <div class="lab"><span>X</span><b id="posXVal">50%</b></div>
+              <input class="range" type="range" min="12" max="88" value="50" id="posX">
+            </div>
+            <div>
+              <div class="lab"><span>Y</span><b id="posYVal">84%</b></div>
+              <input class="range" type="range" min="55" max="90" value="84" id="posY">
+            </div>
+          </div>
+          <button class="copy-pos" id="copyPos"><svg class="i"><use href="#i-copy"/></svg><span id="copyPosText" data-ko="이 위치를 9:16에도 복사" data-en="Copy this position to 9:16">이 위치를 9:16에도 복사</span></button>
+        </div>
+
+        <div class="insp-block" style="background:rgba(255,214,10,.035);margin:0 -6px;padding:9px 6px;border-radius:6px;border-bottom:1px solid rgba(255,214,10,.12)">
+          <div class="row-between mb-4">
+            <span class="label" style="color:#d9c76b" data-ko="테두리 여백" data-en="Outline gap">테두리 여백</span>
+            <span class="row gap-4"><span class="badge badge-warn" style="height:14px;font-size:7.5px">P0</span><span class="mono-sm" id="gapVal">4px</span></span>
+          </div>
+          <input class="range" type="range" min="0" max="12" value="4" id="gapRange">
+          <div class="hint" style="font-size:7.5px;margin-top:2px" data-ko="글씨와 검정 테두리 사이 간격 · 상하좌우 동일" data-en="Space between text and black border · equal on all sides">글씨와 검정 테두리 사이 간격 · 상하좌우 동일</div>
+        </div>
+
+        <div class="ink-note">
+          <svg class="i"><use href="#i-info"/></svg>
+          <span data-ko="위치는 폰트 라인 박스가 아니라 글리프 잉크 경계 기준입니다. 상단 치우침을 없애는 규칙." data-en="Position uses glyph ink bounds, not the font line box. This removes the top bias.">위치는 폰트 라인 박스가 아니라 글리프 잉크 경계 기준입니다. 상단 치우침을 없애는 규칙.</span>
+        </div>
+      </div>
+
+      <div class="state-pane" data-pane="empty" style="padding:14px;gap:8px">
+        <div class="badge badge-neutral" data-ko="자막 없음" data-en="No subtitles">자막 없음</div>
+        <div class="hint" data-ko="장면을 만들면 자막 스타일과 위치를 조절할 수 있습니다." data-en="Create scenes to adjust subtitle style and position.">장면을 만들면 자막 스타일과 위치를 조절할 수 있습니다.</div>
+        <a class="btn btn-sm" href="02-compose.html" data-link="02-compose.html"><span data-ko="구성으로" data-en="Go to compose">구성으로</span></a>
+      </div>
+      <div class="state-pane" data-pane="loading" style="padding:14px;gap:8px">
+        <div class="row gap-8"><span class="spinner"></span><span class="hint" data-ko="자막 스타일 불러오는 중" data-en="Loading subtitle style">자막 스타일 불러오는 중</span></div>
+        <div class="sk" style="height:66px;width:100%"></div>
+        <div class="sk" style="height:10px;width:82%"></div>
+        <div class="sk" style="height:10px;width:66%"></div>
+      </div>
+      <div class="state-pane" data-pane="error" style="padding:14px;gap:8px">
+        <div class="row gap-6" style="color:var(--cyan);font-size:10px"><svg class="i" style="width:13px;height:13px"><use href="#i-check"/></svg><span data-ko="자막 설정 정상" data-en="Subtitle settings intact">자막 설정 정상</span></div>
+        <div class="hint" data-ko="16:9 84% · 9:16 76% · 외곽선 6 · 여백 4. 저장된 값을 그대로 유지합니다." data-en="16:9 84% · 9:16 76% · outline 6 · gap 4. Saved values are kept.">16:9 84% · 9:16 76% · 외곽선 6 · 여백 4. 저장된 값을 그대로 유지합니다.</div>
+      </div>
+
+      <div class="panel-foot default-pane">
+        <div class="row gap-6">
+          <button class="btn btn-sm grow" id="testPlayback"><svg class="i"><use href="#i-play"/></svg><span data-ko="재생 테스트" data-en="Test playback">재생 테스트</span></button>
+          <button class="btn btn-sm btn-primary grow" id="exportFoot"><svg class="i"><use href="#i-download"/></svg><span>Export</span></button>
+        </div>
+        <div class="row-between mt-6"><span class="hint" data-ko="자막 위치는 비율별로 저장" data-en="Position saved per ratio">자막 위치는 비율별로 저장</span><span class="dot-status ok"></span></div>
+      </div>
+    </aside>
+  </main>
+  <footer class="bottom">
+    <div class="tabs">
+      <button class="tab active" data-tab="style"><svg class="i"><use href="#i-type"/></svg><span data-ko="자막 스타일" data-en="Subtitle style">자막 스타일</span></button>
+      <button class="tab" data-tab="script"><svg class="i"><use href="#i-captions"/></svg><span data-ko="대본" data-en="Script">대본</span><span class="count">7</span></button>
+      <button class="tab" data-tab="voice"><svg class="i"><use href="#i-mic"/></svg><span data-ko="목소리" data-en="Voice">목소리</span></button>
+      <button class="tab" data-tab="bgm"><svg class="i"><use href="#i-music"/></svg><span data-ko="BGM" data-en="BGM">BGM</span></button>
+      <button class="tab" data-tab="io"><svg class="i"><use href="#i-film"/></svg><span data-ko="인트로·아웃트로" data-en="Intro & outro">인트로·아웃트로</span></button>
+      <div class="grow"></div>
+      <span class="hint" data-ko="프로젝트 자동 저장됨" data-en="Project autosaved">프로젝트 자동 저장됨</span>
+      <span class="dot-status ok" style="margin-left:6px"></span>
+    </div>
+
+    <div class="tabpanels">
+      <div class="tabpanel active" data-panel="style">
+        <div class="sub-style-grid">
+          <div>
+            <div class="row-between mb-6"><span class="section-label" data-ko="프리셋" data-en="Presets">프리셋</span><span class="hint" data-ko="위치·여백은 유지" data-en="Pos · gap kept">위치·여백은 유지</span></div>
+            <div class="big-presets" id="bigPresets">
+              <button class="big-preset active" data-preset="price"><span class="sw"><span>이게 <span class="kw">46달러</span>라고?</span></span><span class="nm" data-ko="가격충격형" data-en="Price punch">가격충격형</span><span class="ds" data-ko="빠른 훅 · 노란 키워드" data-en="Fast hook · keyword">빠른 훅 · 노란 키워드</span></button>
+              <button class="big-preset" data-preset="clean"><span class="sw"><span style="font-weight:650;-webkit-text-stroke:.5px #000">140W PD 3.1</span></span><span class="nm" data-ko="클린테크" data-en="Clean tech">클린테크</span><span class="ds" data-ko="차분한 스펙 설명" data-en="Calm spec walk">차분한 스펙 설명</span></button>
+              <button class="big-preset" data-preset="punch"><span class="sw"><span style="font-size:10px">8-in-1</span></span><span class="nm" data-ko="숏폼펀치" data-en="Short punch">숏폼펀치</span><span class="ds" data-ko="9:16 · 단어 강조" data-en="9:16 · word pop">9:16 · 단어 강조</span></button>
+            </div>
+          </div>
+          <div>
+            <div class="section-label mb-6" data-ko="전체 자막" data-en="All subtitles">전체 자막</div>
+            <div class="mini-controls">
+              <div><div class="lab"><span data-ko="크기" data-en="Size">크기</span><b id="sizeVal">58px</b></div><input class="range" type="range" min="32" max="96" value="58" id="sizeRange"></div>
+              <div><div class="lab"><span data-ko="외곽선" data-en="Outline">외곽선</span><b id="outlineVal">6px</b></div><input class="range" type="range" min="0" max="16" value="6" id="outlineRange"></div>
+              <div><div class="lab"><span data-ko="테두리 여백" data-en="Gap">테두리 여백</span><b id="gapValBottom">4px</b></div><input class="range" type="range" min="0" max="12" value="4" id="gapRangeBottom"></div>
+              <div><div class="lab"><span data-ko="그림자" data-en="Shadow">그림자</span><b id="shadowVal">8px</b></div><input class="range" type="range" min="0" max="24" value="8" id="shadowRange"></div>
+              <div><div class="lab"><span data-ko="최대 폭" data-en="Max width">최대 폭</span><b>80%</b></div><input class="range" type="range" min="60" max="90" value="80"></div>
+              <div><div class="lab"><span data-ko="줄 간격" data-en="Line height">줄 간격</span><b>1.12</b></div><input class="range" type="range" min="100" max="140" value="112"></div>
+            </div>
+            <div class="bottom-note"><svg class="i"><use href="#i-info"/></svg><span data-ko="프리셋을 바꿔도 직접 조절한 위치와 테두리 여백은 유지됩니다. 스타일과 위치를 분리 저장." data-en="Changing presets keeps your position and gap. Style and position are stored separately.">프리셋을 바꿔도 직접 조절한 위치와 테두리 여백은 유지됩니다. 스타일과 위치를 분리 저장.</span></div>
+          </div>
+          <div>
+            <div class="row-between mb-6"><span class="section-label" data-ko="발음 사전" data-en="Pronunciation">발음 사전</span><button class="btn btn-sm btn-ghost" style="height:17px;font-size:8px" data-ko="추가" data-en="Add">추가</button></div>
+            <div class="card card-pad" style="padding:8px">
+              <div class="row gap-5" style="font-size:8.5px"><span class="kw-chip" style="background:rgba(255,255,255,.05);border-color:var(--stroke);color:var(--text2)">가젯</span><svg class="i" style="width:10px;height:10px;color:var(--text3)"><use href="#i-arrow"/></svg><span class="kw-chip" style="background:rgba(34,211,238,.08);border-color:rgba(34,211,238,.2);color:var(--cyan)">가제트</span><span class="grow"></span><span class="badge badge-success" style="height:14px;font-size:7.5px" data-ko="적용" data-en="On">적용</span></div>
+              <div class="divider" style="margin:7px 0"></div>
+              <div class="row-between" style="font-size:8px"><span class="dim">140W</span><span class="mono" style="color:var(--text2)">백사십 와트</span></div>
+              <div class="row-between mt-4" style="font-size:8px"><span class="dim">GaN</span><span class="mono" style="color:var(--text2)">갠</span></div>
+            </div>
+            <div class="hint mt-6" data-ko="TTS 발음에만 적용됩니다. 화면 자막은 원문 유지." data-en="TTS pronunciation only. Captions unchanged.">TTS 발음에만 적용됩니다. 화면 자막은 원문 유지.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabpanel" data-panel="script">
+        <div class="script-grid" style="margin-bottom:4px"><span class="section-label">#</span><span class="section-label" data-ko="종류" data-en="Kind">종류</span><span class="section-label" data-ko="문장" data-en="Line">문장</span><span class="section-label" data-ko="키워드" data-en="Keyword">키워드</span><span class="section-label" data-ko="길이" data-en="Length">길이</span></div>
+        <div class="script-grid script-line"><span class="n">01</span><span class="k" data-ko="훅" data-en="Hook">훅</span><span data-ko="이게 46달러라고?" data-en="This costs only $46?">이게 46달러라고?</span><span class="kw">46달러</span><span class="d">4.6s</span></div>
+        <div class="script-grid script-line"><span class="n">02</span><span class="k" data-ko="특징" data-en="Feature">특징</span><span data-ko="자동으로 140W, 맥북도 아이폰도 빠르게" data-en="140W automatic power for MacBook and iPhone">자동으로 140W, 맥북도 아이폰도 빠르게</span><span class="kw">140W</span><span class="d">6.1s</span></div>
+        <div class="script-grid script-line"><span class="n">03</span><span class="k" data-ko="특징" data-en="Feature">특징</span><span data-ko="포트 8개, 케이블 4개가 본체에 들어있어요" data-en="8 ports and 4 cables built into the body">포트 8개, 케이블 4개가 본체에 들어있어요</span><span class="kw">8개</span><span class="d">4.4s</span></div>
+        <div class="script-grid script-line"><span class="n">04</span><span class="k" data-ko="가격" data-en="Price">가격</span><span data-ko="46달러면 140W 충전기 중 최저가예요" data-en="At $46, it undercuts every 140W charger">46달러면 140W 충전기 중 최저가예요</span><span class="kw">46달러</span><span class="d">4.2s</span></div>
+        <div class="script-grid script-line"><span class="n">05</span><span class="k" data-ko="특징" data-en="Feature">특징</span><span data-ko="TFT 디스플레이로 포트별 출력을 한눈에" data-en="A TFT display shows each port's wattage">TFT 디스플레이로 포트별 출력을 한눈에</span><span class="kw">TFT</span><span class="d">3.8s</span></div>
+        <div class="script-grid script-line"><span class="n">06</span><span class="k" data-ko="특징" data-en="Feature">특징</span><span data-ko="작은 크기, 가방에 넣고 다니기 좋아요" data-en="Small enough to live in your bag">작은 크기, 가방에 넣고 다니기 좋아요</span><span class="kw">작은</span><span class="d">3.2s</span></div>
+        <div class="script-grid script-line"><span class="n">07</span><span class="k" data-ko="CTA" data-en="CTA">CTA</span><span data-ko="링크는 설명란에, 다음 가젯에서 만나요" data-en="Link in the description. See you next time">링크는 설명란에, 다음 가젯에서 만나요</span><span class="kw">링크</span><span class="d">2.6s</span></div>
+      </div>
+
+      <div class="tabpanel" data-panel="voice">
+        <div class="row gap-16" style="align-items:flex-start">
+          <div class="voice-card">
+            <div class="voice-avatar"><svg class="i"><use href="#i-mic"/></svg></div>
+            <div class="grow">
+              <div class="strong" style="font-size:10.5px" data-ko="내 목소리 (ref.wav)" data-en="My voice (ref.wav)">내 목소리 (ref.wav)</div>
+              <div class="hint" data-ko="Qwen3-TTS 1.7B · 로컬 · 참조 복제" data-en="Qwen3-TTS 1.7B · local · reference clone">Qwen3-TTS 1.7B · 로컬 · 참조 복제</div>
+              <div class="wave"><i style="height:5px"></i><i style="height:9px"></i><i style="height:14px"></i><i style="height:7px"></i><i style="height:16px"></i><i style="height:10px"></i><i style="height:5px"></i><i style="height:12px"></i><i style="height:8px"></i><i style="height:15px"></i><i style="height:6px"></i><i style="height:11px"></i><i style="height:4px"></i><i style="height:9px"></i><i style="height:13px"></i><i style="height:6px"></i></div>
+            </div>
+            <div style="text-align:right"><span class="badge badge-success" data-ko="준비됨" data-en="Ready">준비됨</span><div class="mono-sm mt-4">RTF 0.82</div></div>
+          </div>
+          <div style="min-width:180px">
+            <div class="row-between mb-4"><span class="label" data-ko="속도" data-en="Speed">속도</span><span class="mono-sm">1.00×</span></div>
+            <input class="range" type="range" min="80" max="120" value="100">
+            <div class="row-between mb-4 mt-8"><span class="label" data-ko="감정" data-en="Emotion">감정</span><span class="mono-sm" data-ko="기본" data-en="Neutral">기본</span></div>
+            <div class="seg seg-block"><button class="active" data-ko="기본" data-en="Neutral">기본</button><button data-ko="신남" data-en="Excited">신남</button><button data-ko="차분" data-en="Calm">차분</button></div>
+          </div>
+          <div class="grow">
+            <div class="bottom-note" style="margin-top:0"><svg class="i"><use href="#i-info"/></svg><span data-ko="TTS 캐시 7개 · 총 31.2초. 문장을 고치면 해당 장면만 다시 합성합니다. RTF 0.82는 목표 0.3보다 느리지만 P0에서 허용." data-en="7 TTS caches · 31.2s total. Editing a line re-synthesizes only that scene. RTF 0.82 is above the 0.3 target but accepted in P0.">TTS 캐시 7개 · 총 31.2초. 문장을 고치면 해당 장면만 다시 합성합니다. RTF 0.82는 목표 0.3보다 느리지만 P0에서 허용.</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabpanel" data-panel="bgm">
+        <div class="row gap-16" style="align-items:flex-start">
+          <div class="slot" style="flex:1;max-width:420px"><svg class="i"><use href="#i-music"/></svg><span class="grow" data-ko="lofi-desk-loop.mp3" data-en="lofi-desk-loop.mp3">lofi-desk-loop.mp3</span><span class="badge badge-neutral">02:14</span><span class="badge badge-success" data-ko="루프" data-en="Loop">루프</span></div>
+          <div style="width:220px">
+            <div class="row-between mb-4"><span class="label" data-ko="볼륨" data-en="Volume">볼륨</span><span class="mono-sm">−18 dB</span></div>
+            <input class="range" type="range" min="0" max="100" value="32">
+          </div>
+          <div style="width:220px">
+            <div class="row-between mb-4"><span class="label" data-ko="음성 덕킹" data-en="Voice ducking">음성 덕킹</span><span class="mono-sm">−6 dB</span></div>
+            <input class="range" type="range" min="0" max="12" value="6">
+          </div>
+          <div class="hint" style="max-width:200px" data-ko="BGM은 사용자 파일만 사용합니다. 번들 음악은 포함하지 않습니다." data-en="BGM uses user files only. No bundled music.">BGM은 사용자 파일만 사용합니다. 번들 음악은 포함하지 않습니다.</div>
+        </div>
+      </div>
+
+      <div class="tabpanel" data-panel="io">
+        <div class="row gap-16" style="align-items:flex-start">
+          <div class="io-row" style="flex:1">
+            <div class="thumb"><img src="assets/product-hero.jpg" alt=""><span class="play"><span><svg class="i"><use href="#i-play"/></svg></span></span></div>
+            <div class="grow"><div class="strong" style="font-size:10px" data-ko="인트로 · 2.0초" data-en="Intro · 2.0s">인트로 · 2.0초</div><div class="hint" data-ko="가젯컷 로고 + 오늘의 가젯" data-en="GadgetCut logo + today's gadget">가젯컷 로고 + 오늘의 가젯</div></div>
+            <span class="switch on"></span>
+          </div>
+          <div class="io-row" style="flex:1">
+            <div class="thumb"><img src="assets/video-laptop.jpg" alt=""><span class="play"><span><svg class="i"><use href="#i-play"/></svg></span></span></div>
+            <div class="grow"><div class="strong" style="font-size:10px" data-ko="아웃트로 · 2.5초" data-en="Outro · 2.5s">아웃트로 · 2.5초</div><div class="hint" data-ko="구독·알림 + 다음 가젯 예고" data-en="Subscribe + next gadget teaser">구독·알림 + 다음 가젯 예고</div></div>
+            <span class="switch on"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </footer>
+<div class="sheet-backdrop" id="sheetBackdrop">
+  <div class="sheet" data-for="ready">
+    <div class="sheet-head">
+      <div class="grow">
+        <div class="ttl" data-ko="Export" data-en="Export">Export</div>
+        <div class="sub" data-ko="33.4초 · 2개 비율 · 1080p30" data-en="33.4s · 2 ratios · 1080p30">33.4초 · 2개 비율 · 1080p30</div>
+      </div>
+      <button class="icon-btn sheet-close" data-close-sheet title="Close"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="sheet-body">
+      <div class="ratio-grid">
+        <div class="ratio-card on">
+          <span class="shape"><span class="box169"></span></span>
+          <div class="grow"><div class="nm">16:9 · YouTube</div><div class="ds">1920×1080 · 30fps</div></div>
+          <span class="check on"></span>
+        </div>
+        <div class="ratio-card on">
+          <span class="shape"><span class="box916"></span></span>
+          <div class="grow"><div class="nm">9:16 · Shorts</div><div class="ds">1080×1920 · 30fps</div></div>
+          <span class="check on"></span>
+        </div>
+      </div>
+
+      <div class="sheet-cols">
+        <div>
+          <div class="label" data-ko="출력" data-en="Output">출력</div>
+          <div class="out-row"><span class="k" data-ko="파일 이름" data-en="File name">파일 이름</span><span class="v">ASOMETECH-140W_20261113</span></div>
+          <div class="out-row"><span class="k" data-ko="폴더" data-en="Folder">폴더</span><span class="v">~/Movies/GadgetCut</span></div>
+          <div class="out-row"><span class="k" data-ko="코덱" data-en="Codec">코덱</span><span class="v">H.264 + AAC</span></div>
+          <div class="out-row"><span class="k" data-ko="음량" data-en="Loudness">음량</span><span class="v">−14 LUFS</span></div>
+          <div class="out-row"><span class="k" data-ko="예상 용량" data-en="Est. size">예상 용량</span><span class="v">46 MB · 18 MB</span></div>
+        </div>
+        <div>
+          <div class="label" data-ko="최종 검사" data-en="Final checks">최종 검사</div>
+          <div class="check-row-s"><svg class="i"><use href="#i-check"/></svg><span data-ko="자막이 Safe Zone 안에 있음" data-en="Subtitles inside safe zone">자막이 Safe Zone 안에 있음</span></div>
+          <div class="check-row-s"><svg class="i"><use href="#i-check"/></svg><span data-ko="TTS 7 / 7 · 캐시 적중" data-en="TTS 7 / 7 · cached">TTS 7 / 7 · 캐시 적중</span></div>
+          <div class="check-row-s"><svg class="i"><use href="#i-check"/></svg><span data-ko="BGM 사용자 파일" data-en="BGM is a user file">BGM 사용자 파일</span></div>
+          <div class="check-row-s warn"><svg class="i"><use href="#i-alert"/></svg><span data-ko="저해상도 5장 · 약간 부드러움" data-en="5 low-res images · slightly soft">저해상도 5장 · 약간 부드러움</span></div>
+          <div class="check-row-s"><svg class="i"><use href="#i-check"/></svg><span data-ko="디스크 18.2 GB 여유" data-en="18.2 GB free">디스크 18.2 GB 여유</span></div>
+        </div>
+      </div>
+
+      <div class="est-bar">
+        <svg class="i"><use href="#i-info"/></svg>
+        <span class="grow" data-ko="미리보기와 Export는 같은 FrameComposer를 사용합니다. 자막 위치·여백이 그대로 렌더됩니다." data-en="Preview and Export share the same FrameComposer. Subtitle position and gap render exactly as seen.">미리보기와 Export는 같은 FrameComposer를 사용합니다. 자막 위치·여백이 그대로 렌더됩니다.</span>
+        <span class="mono">~ 00:34</span>
+      </div>
+    </div>
+    <div class="sheet-foot">
+      <span class="muted-line"><svg class="i"><use href="#i-lock"/></svg><span data-ko="원본 JSON은 수정되지 않습니다" data-en="Source JSON is never modified">원본 JSON은 수정되지 않습니다</span></span>
+      <div class="grow"></div>
+      <button class="btn" data-close-sheet data-ko="취소" data-en="Cancel">취소</button>
+      <button class="btn btn-primary" id="startExport"><svg class="i"><use href="#i-download"/></svg><span data-ko="2개 Export" data-en="Export 2 videos">2개 Export</span></button>
+    </div>
+  </div>
+
+  <div class="sheet" data-for="rendering">
+    <div class="sheet-head">
+      <div class="grow">
+        <div class="ttl" data-ko="Export 중" data-en="Exporting">Export 중</div>
+        <div class="sub" data-ko="16:9 먼저 · 9:16 대기" data-en="16:9 first · 9:16 queued">16:9 먼저 · 9:16 대기</div>
+      </div>
+      <span class="badge badge-accent" data-ko="렌더링" data-en="Rendering">렌더링</span>
+    </div>
+    <div class="sheet-body">
+      <div class="render-head">
+        <div><div class="render-big">62%</div><div class="mono-sm" style="margin-top:2px">621 / 1,002 frames</div></div>
+        <div class="right"><div class="mono-sm" data-ko="남은 시간" data-en="Remaining">남은 시간</div><div class="mono" style="font-size:13px;margin-top:2px">00:18</div></div>
+      </div>
+      <div class="render-progress"><span></span></div>
+      <div class="render-meta"><span data-ko="경과 00:42" data-en="Elapsed 00:42">경과 00:42</span><span>1920×1080 · 30fps · H.264</span></div>
+
+      <div class="preview-frame">
+        <img src="assets/video-frame.jpg" alt="">
+        <span class="badge badge-cyan">16:9</span>
+        <div class="frame-sub">자동으로 <span class="kw">140W</span>, 맥북도 아이폰도 빠르게</div>
+      </div>
+      <div class="frame-strip">
+        <div class="f"><img src="assets/product-hero.jpg" alt=""></div>
+        <div class="f"><img src="assets/video-frame.jpg" alt=""></div>
+        <div class="f now"><img src="assets/video-frame.jpg" alt=""></div>
+        <div class="f"><img src="assets/product-detail.jpg" alt=""></div>
+        <div class="f"><img src="assets/cable.jpg" alt=""></div>
+      </div>
+
+      <div class="sheet-render-list">
+        <div class="render-stage done"><svg class="i"><use href="#i-check"/></svg><span data-ko="오디오 믹스 · −14 LUFS" data-en="Audio mix · −14 LUFS">오디오 믹스 · −14 LUFS</span><span class="r">00:06</span></div>
+        <div class="render-stage now"><span class="spinner" style="width:12px;height:12px;border-width:1.5px"></span><span data-ko="16:9 자막·프레임 렌더" data-en="16:9 subtitle & frames">16:9 자막·프레임 렌더</span><span class="r">621 / 1,002</span></div>
+        <div class="render-stage"><svg class="i"><use href="#i-clock"/></svg><span data-ko="9:16 렌더 (대기)" data-en="9:16 render (queued)">9:16 렌더 (대기)</span><span class="r">—</span></div>
+        <div class="render-stage"><svg class="i"><use href="#i-clock"/></svg><span data-ko="무결성 검사 · LUFS 측정" data-en="Integrity · LUFS check">무결성 검사 · LUFS 측정</span><span class="r">—</span></div>
+      </div>
+      <div class="notice"><svg class="i"><use href="#i-info"/></svg><span data-ko="창을 닫아도 렌더는 계속됩니다. 완료되면 알림으로 알려드립니다." data-en="Rendering continues if you close this window. We'll notify you when it's done.">창을 닫아도 렌더는 계속됩니다. 완료되면 알림으로 알려드립니다.</span></div>
+    </div>
+    <div class="sheet-foot">
+      <span class="muted-line"><span class="dot-status ok"></span><span data-ko="렌더 서버 정상" data-en="Render service OK">렌더 서버 정상</span></span>
+      <div class="grow"></div>
+      <button class="btn btn-danger" id="cancelExport" data-ko="Export 취소" data-en="Cancel export">Export 취소</button>
+      <button class="btn btn-ghost" data-close-sheet data-ko="백그라운드" data-en="Run in background">백그라운드</button>
+    </div>
+  </div>
+
+  <div class="sheet" data-for="complete">
+    <div class="sheet-head">
+      <div class="grow">
+        <div class="ttl" data-ko="Export 완료" data-en="Export complete">Export 완료</div>
+        <div class="sub" data-ko="2개 파일 · 1분 04초 소요" data-en="2 files · 1m 04s">2개 파일 · 1분 04초 소요</div>
+      </div>
+      <button class="icon-btn sheet-close" data-close-sheet title="Close"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="sheet-body">
+      <div class="done-summary">
+        <div class="done-icon"><svg class="i"><use href="#i-check"/></svg></div>
+        <div class="meta"><b data-ko="16:9와 9:16을 모두 내보냈습니다." data-en="Both 16:9 and 9:16 are exported.">16:9와 9:16을 모두 내보냈습니다.</b><br><span data-ko="−14.78 LUFS · 자막 위치 그대로 · 미리보기와 동일" data-en="−14.78 LUFS · subtitle positions preserved · matches preview">−14.78 LUFS · 자막 위치 그대로 · 미리보기와 동일</span></div>
+      </div>
+      <div class="done-files">
+        <div class="file-row">
+          <div class="fic">MP4</div>
+          <div class="grow"><div class="nm">ASOMETECH-140W_20261113_169.mp4</div><div class="mt">1920×1080 · 33.4s · 46.2 MB</div></div>
+          <button class="btn btn-sm"><svg class="i"><use href="#i-folder"/></svg><span data-ko="Finder" data-en="Finder">Finder</span></button>
+        </div>
+        <div class="file-row">
+          <div class="fic">MP4</div>
+          <div class="grow"><div class="nm">ASOMETECH-140W_20261113_916.mp4</div><div class="mt">1080×1920 · 33.4s · 18.4 MB</div></div>
+          <button class="btn btn-sm"><svg class="i"><use href="#i-folder"/></svg><span data-ko="Finder" data-en="Finder">Finder</span></button>
+        </div>
+      </div>
+      <div class="notice"><svg class="i"><use href="#i-info"/></svg><span data-ko="자막·목소리·BGM이 모두 포함되어 있습니다. 원본 JSON과 프로젝트는 그대로 남아 있습니다." data-en="Subtitles, voice and BGM are included. Source JSON and project remain untouched.">자막·목소리·BGM이 모두 포함되어 있습니다. 원본 JSON과 프로젝트는 그대로 남아 있습니다.</span></div>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn" data-close-sheet data-ko="닫기" data-en="Close">닫기</button>
+      <div class="grow"></div>
+      <button class="btn"><svg class="i"><use href="#i-external"/></svg><span data-ko="QuickTime으로 열기" data-en="Open in QuickTime">QuickTime으로 열기</span></button>
+      <button class="btn btn-primary" id="doneBtn" data-ko="완료" data-en="Done">완료</button>
+    </div>
+  </div>
+
+  <div class="sheet" data-for="error">
+    <div class="sheet-head">
+      <div class="grow">
+        <div class="ttl" data-ko="Export 실패" data-en="Export failed">Export 실패</div>
+        <div class="sub" data-ko="16:9 렌더 62%에서 중단" data-en="Stopped at 62% of 16:9">16:9 렌더 62%에서 중단</div>
+      </div>
+      <span class="badge badge-danger" data-ko="디스크" data-en="Disk">디스크</span>
+    </div>
+    <div class="sheet-body">
+      <div class="err-panel" style="max-width:none;box-shadow:none">
+        <div class="top">
+          <div class="ic"><svg class="i"><use href="#i-alert"/></svg></div>
+          <div class="grow">
+            <div class="ttl" data-ko="디스크 공간이 부족합니다" data-en="Not enough disk space">디스크 공간이 부족합니다</div>
+            <div class="code">E-MAC-RENDER-0001</div>
+          </div>
+        </div>
+        <div class="desc" data-ko="임시 프레임을 쓰는 동안 여유 공간이 640MB 아래로 떨어졌습니다. 1.2GB 이상 확보한 뒤 다시 시도하세요." data-en="Free space dropped below 640MB while writing temporary frames. Free at least 1.2GB and try again.">임시 프레임을 쓰는 동안 여유 공간이 640MB 아래로 떨어졌습니다. 1.2GB 이상 확보한 뒤 다시 시도하세요.</div>
+      </div>
+      <div class="error-box">
+        <div class="row-line"><span class="k" data-ko="필요" data-en="Required">필요</span><span class="v">1.2 GB</span></div>
+        <div class="row-line"><span class="k" data-ko="사용 가능" data-en="Available">사용 가능</span><span class="v">640 MB</span></div>
+        <div class="row-line"><span class="k" data-ko="출력 폴더" data-en="Output folder">출력 폴더</span><span class="v">~/Movies/GadgetCut</span></div>
+        <div class="row-line"><span class="k" data-ko="임시 파일" data-en="Temp files">임시 파일</span><span class="v ok" data-ko="자동 정리됨" data-en="Cleaned up">자동 정리됨</span></div>
+      </div>
+      <div class="notice"><svg class="i"><use href="#i-info"/></svg><span data-ko="완료된 TTS·미디어 캐시는 지워지지 않습니다. 공간을 확보하면 62%부터 이어서 렌더할 수 있습니다." data-en="Finished TTS and media caches are kept. After freeing space you can resume from 62%.">완료된 TTS·미디어 캐시는 지워지지 않습니다. 공간을 확보하면 62%부터 이어서 렌더할 수 있습니다.</span></div>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn" data-close-sheet data-ko="닫기" data-en="Close">닫기</button>
+      <div class="grow"></div>
+      <button class="btn"><svg class="i"><use href="#i-folder"/></svg><span data-ko="폴더 변경" data-en="Change folder">폴더 변경</span></button>
+      <button class="btn btn-primary" id="retryExport"><svg class="i"><use href="#i-refresh"/></svg><span data-ko="이어서 렌더" data-en="Resume export">이어서 렌더</span></button>
+    </div>
+  </div>
+</div>
+</div>
+<div class="mockup-bar" id="mockupBar">
+  <span class="live"></span><span class="mb-label">MOCKUP</span>
+  <span class="mb-sep"></span>
+  <button data-lang="ko" class="active">KO</button>
+  <button data-lang="en">EN</button>
+  <span class="mb-sep"></span>
+  <button data-mbar-ratio="169" class="active">16:9</button>
+  <button data-mbar-ratio="916">9:16</button>
+  <span class="mb-sep"></span>
+  <select id="stateSelect" aria-label="Mockup state">
+    <option value="default">default</option>
+    <option value="empty">empty</option>
+    <option value="loading">loading</option>
+    <option value="error">error</option>
+  </select>
+  <select id="sheetSelect" aria-label="Export sheet">
+    <option value="none">sheet: —</option>
+    <option value="ready">sheet: ready</option>
+    <option value="rendering">sheet: render</option>
+    <option value="complete">sheet: done</option>
+    <option value="error">sheet: error</option>
+  </select>
+  <span class="mb-sep"></span>
+  <a href="index.html" style="padding:0 7px;color:var(--text3)">INDEX</a>
+</div>
+
+<div class="toast" id="toast"><svg class="i"><use href="#i-check"/></svg><span id="toastText">복사됨</span></div>
+
+<script>
+(function () {
+  const params = new URLSearchParams(location.search);
+  let lang = params.get('lang') === 'en' ? 'en' : 'ko';
+  let state = params.get('state') || 'default';
+  let sheet = params.get('sheet') || 'none';
+  let ratio = params.get('ratio') === '916' ? '916' : '169';
+  if (params.get('bar') === '0') document.getElementById('mockupBar').classList.add('hidden');
+  let current = 1;
+  let playing = false;
+
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const TOTAL = 33.4;
+  const INTRO = 2.0;
+
+  const KIND = {
+    hook:    { ko: '훅',   en: 'Hook' },
+    feature: { ko: '특징', en: 'Feature' },
+    price:   { ko: '가격', en: 'Price' },
+    cta:     { ko: 'CTA',  en: 'CTA' }
+  };
+
+  const SCENES = [
+    { kind: 'hook', ko: '이게 46달러라고?', en: 'This costs only $46?', kwKo: '46달러', kwEn: '$46', dur: 4.6, media: 'assets/product-hero.jpg' },
+    { kind: 'feature', ko: '자동으로 140W, 맥북도 아이폰도 빠르게', en: '140W automatic power for MacBook and iPhone', kwKo: '140W', kwEn: '140W', dur: 6.1, media: 'assets/video-frame.jpg' },
+    { kind: 'feature', ko: '포트 8개, 케이블 4개가 본체에 들어있어요', en: '8 ports and 4 cables built into the body', kwKo: '8개', kwEn: '8 ports', dur: 4.4, media: 'assets/product-detail.jpg' },
+    { kind: 'price', ko: '46달러면 140W 충전기 중 최저가예요', en: 'At $46, it undercuts every 140W charger', kwKo: '46달러', kwEn: '$46', dur: 4.2, media: 'assets/cable.jpg' },
+    { kind: 'feature', ko: 'TFT 디스플레이로 포트별 출력을 한눈에', en: 'A TFT display shows each port output', kwKo: 'TFT', kwEn: 'TFT', dur: 3.8, media: 'assets/product-hero.jpg' },
+    { kind: 'feature', ko: '작은 크기, 가방에 넣고 다니기 좋아요', en: 'Small enough to live in your bag', kwKo: '작은', kwEn: 'Small', dur: 3.2, media: 'assets/lifestyle.jpg' },
+    { kind: 'cta', ko: '링크는 설명란에, 다음 가젯에서 만나요', en: 'Link in the description. See you next time', kwKo: '링크', kwEn: 'Link', dur: 2.6, media: 'assets/video-frame.jpg' }
+  ];
+
+  const POS = { '169': { x: 50, y: 84 }, '916': { x: 50, y: 76 } };
+  const STYLE = { size: 58, outline: 6, gap: 4, shadow: 8 };
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  }
+  function inlineHtml(text, kw) {
+    const i = text.indexOf(kw);
+    if (i < 0) return esc(text);
+    return esc(text.slice(0, i)) + '<span class="kw">' + esc(kw) + '</span>' + esc(text.slice(i + kw.length));
+  }
+  function timecode(n) {
+    const m = Math.floor(n / 60), s = Math.floor(n % 60), d = Math.floor((n % 1) * 10);
+    return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0') + '.' + d;
+  }
+  function startOf(i) {
+    let t = INTRO;
+    for (let k = 0; k < i; k++) t += SCENES[k].dur;
+    return t;
+  }
+
+  function toast(msg) {
+    $('#toastText').textContent = msg;
+    const t = $('#toast');
+    t.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => t.classList.remove('show'), 1700);
+  }
+
+  function syncUrl() {
+    const u = new URL(location.href);
+    u.searchParams.set('lang', lang);
+    u.searchParams.set('state', state);
+    u.searchParams.set('sheet', sheet);
+    u.searchParams.set('ratio', ratio);
+    history.replaceState(null, '', u);
+  }
+
+  function applyLang(next) {
+    lang = next;
+    document.documentElement.lang = lang;
+    $$('[data-ko]').forEach(el => { el.textContent = el.dataset[lang]; });
+    $$('[data-lang]').forEach(b => b.classList.toggle('active', b.dataset.lang === lang));
+    $$('a[data-link]').forEach(a => {
+      const base = a.dataset.link;
+      const join = base.includes('?') ? '&' : '?';
+      a.href = base + join + 'lang=' + lang;
+    });
+    setRatio(ratio, false);
+    renderScene(current);
+    syncUrl();
+  }
+
+  function updateInspHeader() {
+    const insp = $('#inspSub');
+    if (!insp) return;
+    insp.textContent = state === 'default'
+      ? 'SCENE ' + String(current + 1).padStart(2, '0') + ' · ' + (ratio === '169' ? '16:9' : '9:16')
+      : '—';
+  }
+
+  function applyState(next) {
+    state = next;
+    document.body.dataset.state = state;
+    $('#stateSelect').value = state;
+    ['#openExport', '#exportFoot'].forEach(sel => { const b = $(sel); if (b) b.disabled = state !== 'default'; });
+    updateInspHeader();
+    if (state !== 'default' && sheet !== 'none') setSheet('none');
+    syncUrl();
+  }
+
+  function setSheet(next) {
+    sheet = next;
+    document.body.dataset.sheet = sheet;
+    $('#sheetSelect').value = sheet;
+    syncUrl();
+  }
+
+  function setRatio(next, doRender) {
+    ratio = next;
+    document.body.dataset.ratio = ratio;
+    $$('#ratioSeg button').forEach(b => b.classList.toggle('active', b.dataset.ratio === ratio));
+    $$('[data-mbar-ratio]').forEach(b => b.classList.toggle('active', b.dataset.mbarRatio === ratio));
+    const p = POS[ratio];
+    const xr = $('#posX'), yr = $('#posY');
+    if (xr && yr) {
+      xr.value = p.x; yr.value = p.y;
+      yr.max = ratio === '169' ? 90 : 88;
+      $('#posXVal').textContent = p.x + '%';
+      $('#posYVal').textContent = p.y + '%';
+    }
+    const label = ratio === '169' ? '16:9' : '9:16';
+    const other = ratio === '169' ? '9:16' : '16:9';
+    const ctx = $('#ratioCtx');
+    if (ctx) ctx.textContent = lang === 'ko' ? label + ' 전용' : label + ' only';
+    const posCtx = $('#posCtx');
+    if (posCtx) posCtx.textContent = lang === 'ko' ? label + '에만 적용 중 · ' + other + '은 별도 저장' : 'Applied to ' + label + ' only · ' + other + ' stored separately';
+    const copyText = $('#copyPosText');
+    if (copyText) copyText.textContent = lang === 'ko' ? '이 위치를 ' + other + '에도 복사' : 'Copy this position to ' + other;
+    updateInspHeader();
+    if (doRender !== false) renderScene(current);
+    syncUrl();
+  }
+
+  $$('.tab').forEach(t => t.addEventListener('click', () => {
+    $$('.tab').forEach(x => x.classList.toggle('active', x === t));
+    $$('.tabpanel').forEach(p => p.classList.toggle('active', p.dataset.panel === t.dataset.tab));
+  }));
+
+  $$('[data-lang]').forEach(b => b.addEventListener('click', () => applyLang(b.dataset.lang)));
+  $('#stateSelect').addEventListener('change', e => applyState(e.target.value));
+  $('#sheetSelect').addEventListener('change', e => setSheet(e.target.value));
+  $$('#ratioSeg button').forEach(b => b.addEventListener('click', () => setRatio(b.dataset.ratio)));
+  $$('[data-mbar-ratio]').forEach(b => b.addEventListener('click', () => setRatio(b.dataset.mbarRatio)));
+
+  $('#safeBtn').addEventListener('click', () => {
+    document.body.classList.toggle('safe-off');
+    $('#safeBtn').classList.toggle('active');
+    toast(document.body.classList.contains('safe-off') ? (lang === 'ko' ? '가이드 숨김' : 'Guides hidden') : (lang === 'ko' ? '가이드 표시' : 'Guides shown'));
+  });
+
+  function openSheet() { setSheet('ready'); }
+  $('#openExport').addEventListener('click', openSheet);
+  $('#exportFoot').addEventListener('click', openSheet);
+  $('#startExport').addEventListener('click', () => setSheet('rendering'));
+  $('#retryExport').addEventListener('click', () => setSheet('rendering'));
+  $('#cancelExport').addEventListener('click', () => setSheet('ready'));
+  $('#doneBtn').addEventListener('click', () => setSheet('none'));
+  $$('[data-close-sheet]').forEach(b => b.addEventListener('click', () => setSheet('none')));
+  $('#sheetBackdrop').addEventListener('click', e => { if (e.target === $('#sheetBackdrop')) setSheet('none'); });
+
+  $('#playBtn').addEventListener('click', () => {
+    playing = !playing;
+    $('#playBtn').innerHTML = '<svg class="i"><use href="#' + (playing ? 'i-pause' : 'i-play') + '"/></svg>';
+    toast(playing ? (lang === 'ko' ? '미리보기 재생 (mockup)' : 'Preview playing (mockup)') : (lang === 'ko' ? '일시정지' : 'Paused'));
+  });
+  $('#testPlayback').addEventListener('click', () => toast(lang === 'ko' ? '3초 미리보기를 재생했습니다' : 'Played a 3-second preview'));
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'm' || e.key === 'M') {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      $('#mockupBar').classList.toggle('hidden');
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'e') { e.preventDefault(); openSheet(); }
+    if (e.key === 'Escape') {
+      if (sheet !== 'none') setSheet('none');
+      else location.href = '02-compose.html?lang=' + lang;
+    }
+    if (e.key === 'ArrowDown') { e.preventDefault(); renderScene(Math.min(SCENES.length - 1, current + 1)); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); renderScene(Math.max(0, current - 1)); }
+  });
+
+  $$('.swatches-sm .swatch').forEach(s => s.addEventListener('click', () => {
+    $$('.swatches-sm .swatch').forEach(x => x.classList.remove('active'));
+    s.classList.add('active');
+    const c = s.style.background;
+    $$('.sub-front .kw').forEach(k => k.style.color = c);
+    $$('.mini-sub .l3 .kw').forEach(k => k.style.color = c);
+    toast(lang === 'ko' ? '키워드 색을 변경했습니다' : 'Keyword color updated');
+  }));
+  // ---------- subtitle geometry ----------
+  function applyPos() {
+    ['169', '916'].forEach(r => {
+      const block = $('#sub' + r);
+      if (!block) return;
+      block.style.left = POS[r].x + '%';
+      block.style.top = POS[r].y + '%';
+    });
+    const p = POS[ratio];
+    if ($('#posXVal')) {
+      $('#posXVal').textContent = p.x + '%';
+      $('#posYVal').textContent = p.y + '%';
+      $('#posX').value = p.x;
+      $('#posY').value = p.y;
+    }
+  }
+
+  function applyStyle() {
+    const s169 = $('#sub169'), s916 = $('#sub916');
+    const k169 = 560 / 1920, k916 = 220 / 1080;
+    [ [s169, k169], [s916, k916] ].forEach(([el, k]) => {
+      if (!el) return;
+      el.style.fontSize = (STYLE.size * k).toFixed(1) + 'px';
+      el.style.setProperty('--ov', (STYLE.outline * k).toFixed(2));
+      el.style.setProperty('--gap', (STYLE.gap * k).toFixed(2));
+      el.style.setProperty('--shadow', (STYLE.shadow * k).toFixed(2) + 'px');
+    });
+
+    const mini = $('#miniSub');
+    if (mini) {
+      mini.style.fontSize = Math.round(STYLE.size * 0.30) + 'px';
+      mini.style.setProperty('--mov', (STYLE.outline * 0.6).toFixed(2));
+      mini.style.setProperty('--mgap', (STYLE.gap * 0.6).toFixed(2));
+    }
+    $('#outlineVal').textContent = STYLE.outline + 'px';
+    $('#gapVal').textContent = STYLE.gap + 'px';
+    $('#gapValBottom').textContent = STYLE.gap + 'px';
+    $('#shadowVal').textContent = STYLE.shadow + 'px';
+    $('#sizeVal').textContent = STYLE.size + 'px';
+    $('#miniMeta').textContent = 'OUTLINE ' + STYLE.outline + ' · GAP ' + STYLE.gap;
+    $('#miniSize').textContent = STYLE.size + 'px';
+  }
+
+  function renderScene(i) {
+    current = Math.max(0, Math.min(SCENES.length - 1, i));
+    const s = SCENES[current];
+    const text = lang === 'ko' ? s.ko : s.en;
+    const kw = lang === 'ko' ? s.kwKo : s.kwEn;
+    const html = inlineHtml(text, kw);
+
+    ['169', '916'].forEach(r => {
+      const block = $('#sub' + r);
+      if (!block) return;
+      $('.sub-stack', block).innerHTML =
+        '<span class="sub-layer sub-back" aria-hidden="true">' + html + '</span>' +
+        '<span class="sub-layer sub-mid" aria-hidden="true">' + html + '</span>' +
+        '<span class="sub-layer sub-front">' + html + '</span>';
+    });
+    $('#media169').src = s.media;
+    $('#media916').src = s.media;
+
+    const kind = KIND[s.kind][lang];
+    const label = 'SCENE ' + String(current + 1).padStart(2, '0') + ' · ' + kind.toUpperCase();
+    $('#cue169').textContent = label;
+    $('#cue916').textContent = label;
+    updateInspHeader();
+
+    $$('.cue').forEach(c => c.classList.toggle('active', Number(c.dataset.scene) === current));
+    $$('.tl-item[data-scene]').forEach(b => b.classList.toggle('active', Number(b.dataset.scene) === current));
+
+    const mini = $('#miniSub');
+    if (mini) {
+      const miniHtml = inlineHtml(text, kw);
+      mini.innerHTML =
+        '<span class="l1" aria-hidden="true">' + miniHtml + '</span>' +
+        '<span class="l2" aria-hidden="true">' + miniHtml + '</span>' +
+        '<span class="l3">' + miniHtml + '</span>';
+    }
+
+    const st = startOf(current);
+    $('#tpTime').textContent = timecode(st + s.dur * 0.35);
+    $('#tpTotal').textContent = timecode(TOTAL);
+    $('#tpScrub').style.width = ((st + s.dur * 0.35) / TOTAL * 100).toFixed(1) + '%';
+
+    applyPos();
+    applyStyle();
+  }
+
+  $$('.tl-item[data-scene]').forEach(b => b.addEventListener('click', () => {
+    const i = Number(b.dataset.scene);
+    if (i < 0 || i >= SCENES.length) {
+      toast(lang === 'ko' ? '인트로·아웃트로는 구성에서 편집합니다' : 'Edit intro/outro on the Compose screen');
+      return;
+    }
+    renderScene(i);
+  }));
+  $$('.cue').forEach(b => b.addEventListener('click', () => renderScene(Number(b.dataset.scene))));
+
+  // drag subtitle blocks
+  ['169', '916'].forEach(r => {
+    const block = $('#sub' + r);
+    const canvas = block.closest('.canvas');
+    block.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      block.classList.add('dragging');
+      const move = ev => {
+        const rect = canvas.getBoundingClientRect();
+        let x = (ev.clientX - rect.left) / rect.width * 100;
+        let y = (ev.clientY - rect.top) / rect.height * 100;
+        x = Math.max(12, Math.min(88, x));
+        const maxY = r === '169' ? 90 : 88;
+        y = Math.max(55, Math.min(maxY, y));
+        POS[r].x = Math.round(x);
+        POS[r].y = Math.round(y);
+        applyPos();
+      };
+      const up = () => {
+        block.classList.remove('dragging');
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    });
+  });
+
+  // inspector sliders
+  $('#sizeRange').addEventListener('input', e => { STYLE.size = Number(e.target.value); applyStyle(); });
+  $('#outlineRange').addEventListener('input', e => { STYLE.outline = Number(e.target.value); applyStyle(); });
+  $('#gapRange').addEventListener('input', e => { STYLE.gap = Number(e.target.value); applyStyle(); });
+  $('#gapRangeBottom').addEventListener('input', e => { STYLE.gap = Number(e.target.value); $('#gapRange').value = e.target.value; applyStyle(); });
+  $('#shadowRange').addEventListener('input', e => { STYLE.shadow = Number(e.target.value); applyStyle(); });
+
+  $('#posX').addEventListener('input', e => {
+    POS[ratio].x = Number(e.target.value);
+    applyPos();
+  });
+  $('#posY').addEventListener('input', e => {
+    POS[ratio].y = Number(e.target.value);
+    applyPos();
+  });
+
+  $('#resetPos').addEventListener('click', () => {
+    POS[ratio] = ratio === '169' ? { x: 50, y: 84 } : { x: 50, y: 76 };
+    applyPos();
+    toast(lang === 'ko' ? '기본 위치로 되돌렸습니다' : 'Reset to default position');
+  });
+
+  $('#copyPos').addEventListener('click', () => {
+    const other = ratio === '169' ? '916' : '169';
+    POS[other] = { x: POS[ratio].x, y: POS[ratio].y };
+    toast(lang === 'ko'
+      ? '이 위치를 ' + (other === '169' ? '16:9' : '9:16') + '에 복사했습니다'
+      : 'Copied to ' + (other === '169' ? '16:9' : '9:16'));
+  });
+
+  // presets: keep user position and gap
+  const PRESETS = {
+    price: { size: 58, outline: 6 },
+    clean: { size: 52, outline: 2 },
+    punch: { size: 64, outline: 10 }
+  };
+  function setPreset(name) {
+    const p = PRESETS[name];
+    if (!p) return;
+    STYLE.size = p.size;
+    STYLE.outline = p.outline;
+    applyStyle();
+    $$('#presetMini [data-preset]').forEach(b => b.classList.toggle('active', b.dataset.preset === name));
+    $$('#bigPresets [data-preset]').forEach(b => b.classList.toggle('active', b.dataset.preset === name));
+    toast(lang === 'ko' ? '프리셋 적용 · 위치와 여백은 유지' : 'Preset applied · position and gap kept');
+  }
+  $$('#presetMini [data-preset], #bigPresets [data-preset]').forEach(b => {
+    b.addEventListener('click', () => setPreset(b.dataset.preset));
+  });
+
+  // init
+  $('#totalDur').textContent = TOTAL.toFixed(1);
+  $('#totalMeter').style.width = (TOTAL / 60 * 100).toFixed(1) + '%';
+  applyState(state);
+  setSheet(sheet);
+  setRatio(ratio, false);
+  applyLang(lang);
+  renderScene(current);
+})();
+</script>
+<!-- SPEC
+platform: macOS 26 (SwiftUI 목표)
+viewport: 1280x800
+states: default, empty, loading, error
+sheets: ready, rendering, complete, error
+params: lang=ko|en, state, sheet=none|ready|rendering|complete|error, ratio=169|916, bar=0
+behavior: 자막 드래그 위치 · gap 0–12px · 비율별 저장/복사 · 프리셋 · Export 시트
+i18n: data-ko/data-en 동일 키
+scope: 렌더 실동작 없음. 33.4초 샘플 타임라인.
+-->
+</body>
+</html>
