@@ -1,5 +1,16 @@
 # CHANGELOG — GadgetCut
 
+## 2026-11-13 — P1 v0.1 앱 구현
+- XcodeGen 스캐폴드(`project.yml`), 앱 아이콘, en/ko `Localizable.strings` 420키, DebugPanel(Cmd+Shift+D), `build_and_run.sh`(`~/Applications` 설치).
+- 파이프라인 연결: Pick JSON v2 가져오기 → 검사(차단/경고) → 미디어 다운로드·캐시·프로브 → 대본(LLM/로컬 폴백) → Qwen3-TTS(문장 캐시·`say` 폴백) → 타임라인 → 프리뷰/Export.
+- 장면 편집: 순서·길이(±0.1s/자동 맞춤)·미디어 교체·복제·삭제·종류/모션/전환. 자막 인스펙터: 외곽선 두께·테두리 여백·잉크 경계 정렬·16:9/9:16 위치 독립 저장·Safe Zone 스냅.
+- 인트로/아웃트로 카드, BGM 루프·페이드·내레이션 12dB 덕킹, -14 LUFS/true peak -1.5dBTP.
+- Export: 16:9/9:16 1080p30 H.264/AAC, 진행률·취소·Finder. 실측 49.97초 영상 16:9 64.4초(23.3fps), 9:16 72.5초(20.7fps).
+- 프로젝트 저장/열기, 설정(Keychain API 키·LLM/TTS 연결 테스트·경로 자동 탐색), 에러 코드 `E-MAC-*` + en/ko 메시지.
+- 테스트 36개 / 17.1초 통과. 실제 Export E2E가 양 비율 해상도·길이·비디오/오디오 트랙을 검증.
+- 알려진 한계: 미리보기 영상 장면은 썸네일 고정(트림 미지원) → T-025. Golden 픽셀 diff 미도입 → T-026. TTS RTF 0.6~0.97(목표 0.3 초과, 1.0 미만) → T-027.
+- perf/cache 영향: Export 50초 영상 64~73초, TTS RTF 0.6~0.97, 문장 캐시 적중 시 즉시 재생. 앱 상주 메모리 212MB(예산 300MB 이내).
+
 ## 2026-11-13 — P0.5 목업 승인 (`design-editor-v1`)
 - L2 목업 3화면 + 인덱스 승인: `docs/mockups/editor/{index,01-import,02-compose,03-finish}.html` (1280×800, dark, en/ko, 오프라인).
 - 03 자막 인스펙터를 미리보기·위치·테두리 여백·잉크 규칙으로 정리. 전역 스타일(크기/외곽선/그림자/폭/줄간격)은 하단 패널로 이동해 800 높이 클리핑 제거.

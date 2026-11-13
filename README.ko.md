@@ -6,7 +6,7 @@
 
 [English](README.md)
 
-> **상태: 계획 단계.** 제품 계획은 완료됐고, 다음은 P0 렌더 스파이크입니다. 아직 빌드는 되지 않습니다.
+> **상태: v0.1 진행 중.** 가져오기 → 대본 → 목소리 → 미리보기 → 16:9/9:16 Export까지 전체 파이프라인이 동작합니다. 남은 다듬기는 [TODO](docs/TODO.md)에 있습니다(영상 프레임 프리뷰·트림, golden frames).
 
 ## 만들 것
 
@@ -33,11 +33,12 @@
 
 ## 빌드
 
-아직 없습니다. 예정 명령:
-
 ```sh
-./build_and_run.sh debug macos
+brew install xcodegen   # 최초 1회
+./build_and_run.sh      # 빌드 → ~/Applications 설치 → 실행
 ```
+
+`--no-launch`는 빌드·설치만, `NO_SIGN=1`은 로컬용 무서명 빌드입니다. macOS 26+ Apple Silicon을 대상으로 합니다.
 
 ## 문서
 

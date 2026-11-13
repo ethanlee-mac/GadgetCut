@@ -24,21 +24,46 @@
   - 2026-11-13 사용자 승인. 목업 status `approved`, 태그 `design-editor-v1`.
 
 ## P1 — v0.1
-- [ ] **T-010** Xcode 스캐폴드, 아이콘, String Catalog, DebugPanel, `build_and_run.sh`
-- [ ] **T-011** 모델·프로젝트 패키지·저장/열기
-- [ ] **T-012** Pick JSON 가져오기 + 미디어 다운로드/캐시/프로브
-- [ ] **T-013** ScriptService + 프롬프트 3종 + JSON 검증
-- [ ] **T-014** TTSService + 목소리 프로필 + 캐시 + 폴백
-- [ ] **T-015** TimelineBuilder + 씬 길이/타임코드
-- [ ] **T-016** FrameComposer + PreviewEngine
-- [ ] **T-017** 장면 편집(순서/길이/미디어 교체/트림)
-- [ ] **T-018** 자막 인스펙터 + 프리뷰 드래그 + 비율별 저장
-- [ ] **T-019** 인트로/아웃트로 + BGM + 덕킹/라우드니스
-- [ ] **T-020** ExportService 16:9/9:16 + 진행/취소/Finder
-- [ ] **T-021** 설정 + Keychain + LLM/TTS 연결 테스트
-- [ ] **T-022** i18n en/ko + 에러 메시지 JSON
-- [ ] **T-023** 테스트: unit/golden/smoke
-- [ ] **T-024** 문서·CHANGELOG·session·DoD
+- [x] **T-010** Xcode 스캐폴드, 아이콘, String Catalog, DebugPanel, `build_and_run.sh`
+  - `project.yml`(XcodeGen) → `GadgetCut.xcodeproj`. 앱 아이콘 10종, `en/ko Localizable.strings` 각 420키.
+  - DebugPanel(Cmd+Shift+D, 파일 로그 `~/Library/Logs/GadgetCut/app.log`), `build_and_run.sh`는 `~/Applications` 설치.
+- [x] **T-011** 모델·프로젝트 패키지·저장/열기
+  - `Project`/`Product`/`Scene`/`SubtitleSettings` Codable, `ProjectStore` 저장·열기, Cmd+S/Cmd+Shift+O.
+- [x] **T-012** Pick JSON 가져오기 + 미디어 다운로드/캐시/프로브
+  - v2 검증(차단/경고), 드롭·붙여넣기·파일 열기. 캐시 다운로드, 해상도·영상 길이 프로브, 저해상/타상품 의심 표시.
+- [x] **T-013** ScriptService + 프롬프트 3종 + JSON 검증
+  - OpenAI 호환 호출, 프롬프트 `price-punch`/`informative`/`short-punch`, 코드펜스·계약 검증, 실패 시 로컬 초안 폴백(출처 표시).
+- [x] **T-014** TTSService + 목소리 프로필 + 캐시 + 폴백
+  - Qwen3-TTS 사이드카(앱 소유 venv), 문장별 WAV 캐시, `say` 폴백(사용 시 UI·로그 명시), ref 프로필 부트스트랩.
+- [x] **T-015** TimelineBuilder + 씬 길이/타임코드
+  - 30fps 스냅, 장면 경계 조회, 타임코드, 결정적 타임라인.
+- [x] **T-016** FrameComposer + PreviewEngine
+  - 미리보기 540p와 Export 1080p가 같은 `FrameComposer` 사용. 자막·모션·전환·인트로/아웃트로·카운터.
+  - 미리보기는 성능을 위해 영상 장면을 썸네일로 표시(영상 프레임 재생은 T-025).
+- [x] **T-017** 장면 편집(순서/길이/미디어 교체)
+  - 순서 이동·길이 ±0.1s/자동 맞춤·미디어 교체·복제·삭제·종류/모션/전환 변경.
+  - **트림(소스 시작점)은 T-025로 이관** — 영상 프레임 프리뷰와 함께 구현해야 눈으로 판정 가능.
+- [x] **T-018** 자막 인스펙터 + 프리뷰 드래그 + 비율별 저장
+  - 외곽선 두께·테두리 여백·잉크 경계 정렬, 16:9/9:16 위치 독립 저장, 중앙/Safe Zone 스냅, 프리셋 3종.
+- [x] **T-019** 인트로/아웃트로 + BGM + 덕킹/라우드니스
+  - 인트로/아웃트로 카드, BGM 루프·페이드·내레이션 12dB 덕킹, -14 LUFS/true peak -1.5dBTP.
+- [x] **T-020** ExportService 16:9/9:16 + 진행/취소/Finder
+  - 1080p30 H.264/AAC, 진행률·단계, 취소, 완료 시트·Finder 열기. 실측 50초 영상 16:9 64.4s(23.3fps)·9:16 72.5s(20.7fps).
+- [x] **T-021** 설정 + Keychain + LLM/TTS 연결 테스트
+  - API 키 Keychain, LLM/TTS 연결 테스트, 경로 자동 탐색·수동 지정, 출력 폴더·BGM·언어 설정.
+- [x] **T-022** i18n en/ko + 에러 메시지 JSON
+  - `Localizable.strings` en=ko 420키, `error_message_{en,ko}.json`, 키 누락·중복·영어 복사 테스트.
+- [x] **T-023** 테스트: unit + smoke
+  - 36 tests / 17.1s: Pick 검증·대본 파싱·타임라인·자막 불변식·i18n·실제 Export E2E(양 비율 ffprobe 상당 검증).
+  - Golden 픽셀 diff는 미도입 — 자막 잉크 경계·렌더 불변식 테스트로 대체.
+- [x] **T-024** 문서·CHANGELOG·session·DoD
+  - TODO/CHANGELOG/session 갱신, 빌드·테스트·실행 확인, 스토어 배포 없음 확인.
+
+### P1 후속 (v0.1.1)
+- [ ] **T-025** 영상 장면 프리뷰 프레임 + 트림(소스 시작점)
+  - 미리보기에서 영상 장면이 썸네일로 고정됨. `useVideoFrames` 프리뷰(540p)와 장면별 `mediaStart` 트림 UI를 함께 구현.
+- [ ] **T-026** Golden frame 픽셀 diff (hook/feature/price/cta × 16:9/9:16)
+- [ ] **T-027** TTS 발음 사전(`가젯`→`가제트`) + RTF 0.3 목표 재검토
 
 ## P2 — v0.2
 - [ ] 다중 상품 Top N 조립

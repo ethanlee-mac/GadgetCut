@@ -6,7 +6,7 @@ Turn a product JSON into a narrated gadget video on macOS — with your own clon
 
 [한국어](README.ko.md)
 
-> **Status: planning.** The product plan is complete; the P0 render spike is next. The app does not build yet.
+> **Status: v0.1 in progress.** The full pipeline works end to end on macOS: import → script → voice → preview → 16:9/9:16 export. Remaining polish is tracked in [TODO](docs/TODO.md) (video-frame preview + trim, golden frames).
 
 ## What it will do
 
@@ -33,11 +33,12 @@ Turn a product JSON into a narrated gadget video on macOS — with your own clon
 
 ## Build
 
-Not available yet. Planned command:
-
 ```sh
-./build_and_run.sh debug macos
+brew install xcodegen   # once
+./build_and_run.sh      # build, install to ~/Applications, launch
 ```
+
+`--no-launch` builds and installs only. `NO_SIGN=1` builds unsigned for local development. The app targets macOS 26+ on Apple Silicon.
 
 ## Documentation
 
