@@ -107,10 +107,14 @@
   - SRT는 내레이션 장면만(인트로/아웃트로 제외) 타임코드와 함께 1개. 설명란은 제목·가격·마켓·상품 설명(600자)·구매 링크(어필리에이트 우선)·해시태그. 썸네일은 비율별 훅 장면 1프레임 PNG.
   - 파일은 영상과 같은 폴더에 저장하고 완료 시트에 아이콘·종류와 함께 표시한다. `AppSettings` 커스텀 디코더로 기존 설정을 보존한다.
   - 검증: `ExportExtrasTests` 5 + `AppSettingsTests` 2 + 단일 비율 E2E(sidecar 3개·SRT 타임코드·TXT 링크·PNG 1080×1920) 통과. 실앱 9장면 16:9 Export 완료(96.1s, MP4 54.3MB + SRT 1.1KB + TXT 1.6KB + PNG 803KB).
+- [x] **T-035** 음성 설정 상태·미리듣기 연결
+  - 다듬기 음성 탭의 T-014 플레이스홀더를 제거하고 실제 `resolveModel`/venv/`tts.py`/ref 상태, Qwen/폴백 배지, 모델 폴백 경로를 표시한다.
+  - `목소리 테스트`와 `선택 장면 미리듣기`가 Export와 같은 `AppModel.voiceConfiguration`으로 합성·재생한다. 구성 화면의 `음성` 버튼도 같은 경로를 쓰고, 미리보기용 `TTSService`는 모델을 워밍 상태로 유지한다.
+  - 설정은 `config.json`만이 아니라 weights·`speech_tokenizer`까지 확인하고, venv는 `bin/python` 실행 권한을 검사한다. 오래된 RTF 0.3 문구를 ≤0.8로 갱신.
+  - 검증: `TTSServiceTests` 3 + 전체 77개 중 76 통과(1 skip, 29.0s). 실앱 AX 확인 — 다듬기 음성 탭 `Qwen3-TTS 준비됨`·모델 `폴백` 배지, 목소리 테스트 `2.2s qwen`, 구성 장면 미리듣기 `10.2s qwen` 로그·재생 확인.
 - [ ] 다중 상품 Top N 조립
 - [ ] 스타일 프리셋 저장/공유
 - [ ] 단어 단위 자막
-- [ ] SRT/썸네일/설명란(어필 고지 포함) Export
 - [ ] 배치 큐
 - [ ] 상품 영상 자동 B-roll
 

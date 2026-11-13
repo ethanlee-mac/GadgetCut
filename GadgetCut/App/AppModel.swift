@@ -83,6 +83,8 @@ final class AppModel: ObservableObject {
     private var playbackBase: Double = 0
     private var cancellables = Set<AnyCancellable>()
     private var exportTask: Task<Void, Never>?
+    private let previewTTS = TTSService()
+    private var voicePreviewSound: NSSound?
 
     convenience init() {
         self.init(
@@ -146,6 +148,36 @@ final class AppModel: ObservableObject {
 
     func localizedError(_ error: AppError) -> String {
         t(error.messageKey)
+    }
+
+    // MARK: Voice
+
+    /// The same configuration Export uses, so a successful preview really
+    /// means the film will use this voice.
+    var voiceConfiguration: TTSService.Configuration {
+        let settings = settingsStore.settings
+        return TTSService.Configuration(
+            modelPath: settings.ttsModelPath,
+            venvPath: settings.ttsVenvPath,
+            refAudioPath: settings.voiceRefPath,
+            refTextPath: settings.voiceRefTextPath,
+            language: settingsStore.language.resolvedCode == "ko" ? "Korean" : "English",
+            speed: settings.ttsSpeed,
+            applyDictionary: settings.ttsNormalizationEnabled,
+            allowFallback: settings.ttsFallbackEnabled
+        )
+    }
+
+    /// Reuses one service so the Qwen model stays warm between scene previews.
+    /// Export still owns a separate service and shuts it down when it finishes.
+    func synthesizeVoicePreview(text: String) async throws -> TTSService.Result {
+        let result = try await previewTTS.synthesize(text: text, configuration: voiceConfiguration)
+        voicePreviewSound?.stop()
+        if let sound = NSSound(contentsOf: result.url, byReference: true) {
+            voicePreviewSound = sound
+            sound.play()
+        }
+        return result
     }
 
     // MARK: Derived

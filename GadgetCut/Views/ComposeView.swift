@@ -6,6 +6,7 @@ import SwiftUI
 struct ComposeView: View {
     @EnvironmentObject private var model: AppModel
     @State private var showPresets = true
+    @State private var previewingSceneID: UUID?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -441,8 +442,15 @@ struct ComposeView: View {
                     .font(.system(size: 8.5, design: .monospaced))
                     .foregroundStyle(Theme.text3)
                 Spacer()
-                AppButton(title: model.t("compose.ttsPreview"), systemName: "mic", compact: true, disabled: true) {}
-                    .help(model.t("compose.ttsPreview.help"))
+                AppButton(
+                    title: previewingSceneID == scene.id ? model.t("compose.ttsPreviewing") : model.t("compose.ttsPreview"),
+                    systemName: previewingSceneID == scene.id ? "hourglass" : "mic",
+                    compact: true,
+                    disabled: previewingSceneID != nil || scene.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ) {
+                    previewVoice(scene)
+                }
+                .help(model.t("compose.ttsPreview.help"))
                 AppButton(title: model.t("compose.regenerate"), systemName: "sparkles", compact: true, disabled: true) {}
                     .help(model.t("compose.regenerate.help"))
             }
@@ -487,6 +495,29 @@ struct ComposeView: View {
         }
         .background(RoundedRectangle(cornerRadius: 10).fill(Theme.surface))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.stroke, lineWidth: 1))
+    }
+
+    private func previewVoice(_ scene: Scene) {
+        let text = scene.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, previewingSceneID == nil else { return }
+        previewingSceneID = scene.id
+        Task { @MainActor in
+            let started = Date()
+            do {
+                let result = try await model.synthesizeVoicePreview(text: text)
+                let wall = Date().timeIntervalSince(started)
+                model.logger.info(
+                    "Voice",
+                    String(format: "compose preview %@ · %.1fs audio · %.1fs wall · fallback=%@",
+                           result.engine.rawValue, result.duration, wall, result.usedFallback ? "yes" : "no")
+                )
+            } catch {
+                model.banner = (error as? AppError)
+                    ?? AppError(.audio, 99, messageKey: "error.audio.tts", detail: error.localizedDescription)
+                model.logger.warn("Voice", "compose preview failed: \(error.localizedDescription)")
+            }
+            previewingSceneID = nil
+        }
     }
 
     // MARK: Inspector

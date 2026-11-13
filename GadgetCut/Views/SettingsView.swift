@@ -192,19 +192,32 @@ struct SettingsView: View {
     // MARK: Voice / TTS
 
     private var voiceTab: some View {
-        Form {
+        let report = TTSService().setupReport(configuration: model.voiceConfiguration)
+        return Form {
             Section(model.t("settings.voice.model")) {
                 pathRow(
                     title: model.t("settings.voice.modelPath"),
                     path: binding(\.ttsModelPath),
                     chooseDirectory: true,
-                    exists: FileManager.default.fileExists(atPath: model.settingsStore.settings.ttsModelPath)
+                    exists: report.resolvedModelPath != nil
                 )
+                if let resolved = report.resolvedModelPath, report.usesFallbackModel {
+                    Label(
+                        model.t("settings.voice.modelFallback").replacingOccurrences(of: "{path}", with: resolved),
+                        systemImage: "arrow.triangle.branch"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                } else if report.resolvedModelPath == nil {
+                    Label(model.t("settings.voice.modelMissing"), systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
                 pathRow(
                     title: model.t("settings.voice.venvPath"),
                     path: binding(\.ttsVenvPath),
                     chooseDirectory: true,
-                    exists: FileManager.default.fileExists(atPath: model.settingsStore.settings.ttsVenvPath)
+                    exists: report.pythonPath != nil
                 )
                 Text(model.t("settings.voice.modelHint"))
                     .font(.caption)
@@ -216,13 +229,13 @@ struct SettingsView: View {
                     title: model.t("settings.voice.refAudio"),
                     path: binding(\.voiceRefPath),
                     chooseDirectory: false,
-                    exists: FileManager.default.fileExists(atPath: model.settingsStore.settings.voiceRefPath)
+                    exists: report.refAudioExists
                 )
                 pathRow(
                     title: model.t("settings.voice.refText"),
                     path: binding(\.voiceRefTextPath),
                     chooseDirectory: false,
-                    exists: FileManager.default.fileExists(atPath: model.settingsStore.settings.voiceRefTextPath)
+                    exists: report.refTextExists
                 )
                 HStack {
                     Button(model.t("settings.voice.copyRef")) {

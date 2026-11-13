@@ -36,6 +36,39 @@ actor TTSService {
         let usedFallback: Bool
     }
 
+    /// What the UI should show before synthesis runs. The model path is the one
+    /// actually resolved (including the GadgetMaker fallback), not merely the
+    /// path typed into Settings.
+    struct SetupReport {
+        var configuredModelPath: String
+        var resolvedModelPath: String?
+        var pythonPath: String?
+        var scriptPath: String?
+        var refAudioPath: String
+        var refTextPath: String
+        var refAudioExists: Bool
+        var refTextExists: Bool
+
+        var isReady: Bool {
+            resolvedModelPath != nil && pythonPath != nil && scriptPath != nil && refAudioExists && refTextExists
+        }
+
+        var usesFallbackModel: Bool {
+            guard let resolvedModelPath else { return false }
+            return resolvedModelPath != configuredModelPath
+        }
+
+        var missingKeys: [String] {
+            var keys: [String] = []
+            if resolvedModelPath == nil { keys.append("model") }
+            if pythonPath == nil { keys.append("venv") }
+            if scriptPath == nil { keys.append("script") }
+            if !refAudioExists { keys.append("refAudio") }
+            if !refTextExists { keys.append("refText") }
+            return keys
+        }
+    }
+
     private var client: TTSClient?
     private var clientKey = ""
     private var firstRequest = true
@@ -110,14 +143,17 @@ actor TTSService {
         await stopClient()
     }
 
-    func setupStatus(configuration: Configuration) -> [String: Bool] {
-        [
-            "model": resolveModel(configured: configuration.modelPath) != nil,
-            "venv": resolvePython(configured: configuration.venvPath) != nil,
-            "refAudio": FileManager.default.fileExists(atPath: configuration.refAudioPath),
-            "refText": FileManager.default.fileExists(atPath: configuration.refTextPath),
-            "script": sidecarScript() != nil
-        ]
+    nonisolated func setupReport(configuration: Configuration) -> SetupReport {
+        SetupReport(
+            configuredModelPath: configuration.modelPath,
+            resolvedModelPath: resolveModel(configured: configuration.modelPath),
+            pythonPath: resolvePython(configured: configuration.venvPath),
+            scriptPath: sidecarScript(),
+            refAudioPath: configuration.refAudioPath,
+            refTextPath: configuration.refTextPath,
+            refAudioExists: FileManager.default.fileExists(atPath: configuration.refAudioPath),
+            refTextExists: FileManager.default.fileExists(atPath: configuration.refTextPath)
+        )
     }
 
     // MARK: Qwen
@@ -252,17 +288,17 @@ actor TTSService {
         }
     }
 
-    private func sidecarScript() -> String? {
+    private nonisolated func sidecarScript() -> String? {
         Bundle.main.url(forResource: "tts", withExtension: "py", subdirectory: "tts")?.path
             ?? Bundle.main.url(forResource: "tts", withExtension: "py")?.path
     }
 
-    private func resolvePython(configured: String) -> String? {
+    private nonisolated func resolvePython(configured: String) -> String? {
         let candidate = URL(fileURLWithPath: configured).appendingPathComponent("bin/python")
         return FileManager.default.isExecutableFile(atPath: candidate.path) ? candidate.path : nil
     }
 
-    private func resolveModel(configured: String) -> String? {
+    private nonisolated func resolveModel(configured: String) -> String? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let candidates = [
             configured,
@@ -270,11 +306,22 @@ actor TTSService {
             "\(home)/Library/Application Support/GadgetCut/tts/models/mlx-community__Qwen3-TTS-12Hz-1.7B-Base-bf16"
         ]
         for path in candidates where !path.isEmpty {
-            if FileManager.default.fileExists(atPath: path + "/config.json") {
+            if isUsableModel(at: path) {
                 return path
             }
         }
         return nil
+    }
+
+    /// config.json alone is not enough to load Qwen3-TTS: the MLX loader also
+    /// needs weights and the speech tokenizer directory.
+    private nonisolated func isUsableModel(at path: String) -> Bool {
+        let manager = FileManager.default
+        let hasConfig = manager.fileExists(atPath: path + "/config.json")
+        let hasWeights = manager.fileExists(atPath: path + "/model.safetensors")
+            || manager.fileExists(atPath: path + "/model.safetensors.index.json")
+        let hasSpeechTokenizer = manager.fileExists(atPath: path + "/speech_tokenizer")
+        return hasConfig && hasWeights && hasSpeechTokenizer
     }
 
     private func cacheKey(text: String, configuration: Configuration) -> String {

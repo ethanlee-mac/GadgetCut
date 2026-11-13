@@ -10,6 +10,19 @@ struct FinishView: View {
     @State private var tab: FinishTab = .style
     @State private var showGuides = false
     @State private var showBGMVolume = true
+    @State private var voiceStatus: VoiceStatus = .idle
+
+    private enum VoiceStatus: Equatable {
+        case idle
+        case working(String)
+        case ok(String)
+        case failed(String)
+
+        var isWorking: Bool {
+            if case .working = self { return true }
+            return false
+        }
+    }
 
     private enum FinishTab: String, CaseIterable, Identifiable {
         case style, script, voice, bgm, io
@@ -715,34 +728,184 @@ struct FinishView: View {
     }
 
     private var voicePanel: some View {
-        HStack(alignment: .top, spacing: 14) {
+        let report = voiceReport
+        let canTest = report.isReady || model.settingsStore.settings.ttsFallbackEnabled
+        let modelResolved = report.resolvedModelPath != nil
+        return HStack(alignment: .top, spacing: 14) {
             informationCard(
                 title: model.t("finish.voice.model"),
-                value: URL(fileURLWithPath: model.settingsStore.settings.ttsModelPath).lastPathComponent,
-                detail: model.settingsStore.settings.ttsModelPath,
-                badge: FileManager.default.fileExists(atPath: model.settingsStore.settings.ttsModelPath) ? model.t("finish.voice.found") : model.t("finish.voice.missing"),
-                ok: FileManager.default.fileExists(atPath: model.settingsStore.settings.ttsModelPath)
+                value: URL(fileURLWithPath: report.resolvedModelPath ?? report.configuredModelPath).lastPathComponent,
+                detail: report.resolvedModelPath ?? report.configuredModelPath,
+                badge: !modelResolved
+                    ? model.t("finish.voice.missing")
+                    : (report.usesFallbackModel ? model.t("finish.voice.fallbackBadge") : model.t("finish.voice.found")),
+                ok: modelResolved && !report.usesFallbackModel
             )
+            .help(model.t("finish.voice.configuredPath").replacingOccurrences(of: "{path}", with: report.configuredModelPath))
+
             informationCard(
                 title: model.t("finish.voice.ref"),
-                value: URL(fileURLWithPath: model.settingsStore.settings.voiceRefPath).lastPathComponent,
-                detail: model.settingsStore.settings.voiceRefPath,
-                badge: FileManager.default.fileExists(atPath: model.settingsStore.settings.voiceRefPath) ? model.t("finish.voice.found") : model.t("finish.voice.missing"),
-                ok: FileManager.default.fileExists(atPath: model.settingsStore.settings.voiceRefPath)
+                value: URL(fileURLWithPath: report.refAudioPath).lastPathComponent,
+                detail: report.refAudioPath,
+                badge: report.refAudioExists ? model.t("finish.voice.found") : model.t("finish.voice.missing"),
+                ok: report.refAudioExists
             )
+            .help(report.refAudioPath)
+
             VStack(alignment: .leading, spacing: 6) {
-                SectionLabel(text: model.t("finish.voice.playback"))
-                Text(model.t("finish.voice.pending"))
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.text2)
-                Text(model.t("finish.voice.pendingDetail"))
+                HStack(spacing: 6) {
+                    SectionLabel(text: model.t("finish.voice.playback"))
+                    Spacer()
+                    Badge(
+                        text: report.isReady
+                            ? model.t("finish.voice.ready")
+                            : (model.settingsStore.settings.ttsFallbackEnabled ? model.t("finish.voice.fallbackBadge") : model.t("finish.voice.setupNeeded")),
+                        color: report.isReady ? Theme.success : Theme.warning
+                    )
+                }
+                HStack(spacing: 5) {
+                    statusChip(model.t("finish.voice.venv"), ok: report.pythonPath != nil)
+                    statusChip(model.t("finish.voice.script"), ok: report.scriptPath != nil)
+                    statusChip(model.t("finish.voice.refText"), ok: report.refTextExists)
+                }
+                Text(voiceTitle(report))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(voiceStatus.isWorking ? Theme.accent : Theme.text2)
+                    .lineLimit(1)
+                Text(voiceDetail(report))
                     .font(.system(size: 8.5))
                     .foregroundStyle(Theme.text3)
-                Spacer()
-                AppButton(title: model.t("finish.voice.test"), systemName: "waveform", kind: .primary, compact: true, disabled: true) {}
-                    .help(model.t("finish.voice.test.help"))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                HStack(spacing: 6) {
+                    AppButton(
+                        title: model.t("finish.voice.test"),
+                        systemName: "waveform",
+                        kind: .primary,
+                        compact: true,
+                        disabled: voiceStatus.isWorking || !canTest
+                    ) {
+                        synthesizePreview(text: model.t("settings.voice.testSentence"))
+                    }
+                    .help(canTest ? model.t("finish.voice.test.help") : model.t("finish.voice.test.helpMissing"))
+
+                    if let scene = model.selectedScene, !scene.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        AppButton(
+                            title: model.t("finish.voice.scenePreview"),
+                            systemName: "play.circle",
+                            kind: .ghost,
+                            compact: true,
+                            disabled: voiceStatus.isWorking || !canTest
+                        ) {
+                            synthesizePreview(text: scene.text)
+                        }
+                        .help(model.t("finish.voice.scenePreview.help"))
+                    }
+                    if voiceStatus.isWorking {
+                        ProgressView().controlSize(.small).scaleEffect(0.7)
+                    }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var voiceReport: TTSService.SetupReport {
+        TTSService().setupReport(configuration: model.voiceConfiguration)
+    }
+
+    private func voiceTitle(_ report: TTSService.SetupReport) -> String {
+        switch voiceStatus {
+        case .working:
+            return model.t("finish.voice.testing")
+        case .ok:
+            return report.isReady ? "Qwen3-TTS" : model.t("finish.voice.fallbackBadge")
+        case .failed:
+            return model.t("finish.voice.failed")
+        case .idle:
+            if report.isReady { return "Qwen3-TTS" }
+            return model.settingsStore.settings.ttsFallbackEnabled
+                ? model.t("finish.voice.fallbackBadge")
+                : model.t("finish.voice.setupNeeded")
+        }
+    }
+
+    private func voiceDetail(_ report: TTSService.SetupReport) -> String {
+        switch voiceStatus {
+        case .working:
+            return model.t("finish.voice.testingDetail")
+        case .ok(let text), .failed(let text):
+            return text
+        case .idle:
+            if report.isReady { return model.t("finish.voice.readyDetail") }
+            if !report.missingKeys.isEmpty {
+                let missing = report.missingKeys.map(missingLabel).joined(separator: ", ")
+                return model.t("finish.voice.missingDetail").replacingOccurrences(of: "{items}", with: missing)
+            }
+            return model.settingsStore.settings.ttsFallbackEnabled
+                ? model.t("finish.voice.fallbackDetail")
+                : model.t("finish.voice.setupDetail")
+        }
+    }
+
+    private func missingLabel(_ key: String) -> String {
+        switch key {
+        case "model": return model.t("finish.voice.model")
+        case "venv": return model.t("finish.voice.venv")
+        case "script": return model.t("finish.voice.script")
+        case "refAudio": return model.t("finish.voice.ref")
+        case "refText": return model.t("finish.voice.refText")
+        default: return key
+        }
+    }
+
+    private func statusChip(_ title: String, ok: Bool) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: ok ? "checkmark" : "exclamationmark")
+                .font(.system(size: 7, weight: .bold))
+            Text(title).font(.system(size: 8, weight: .medium))
+        }
+        .foregroundStyle(ok ? Theme.success : Theme.warning)
+        .padding(.horizontal, 5)
+        .frame(height: 16)
+        .background(RoundedRectangle(cornerRadius: 4).fill((ok ? Theme.success : Theme.warning).opacity(0.10)))
+    }
+
+    private func synthesizePreview(text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            voiceStatus = .failed(model.t("finish.voice.emptyScene"))
+            return
+        }
+        voiceStatus = .working(model.t("finish.voice.testing"))
+        Task { @MainActor in
+            let started = Date()
+            do {
+                let result = try await model.synthesizeVoicePreview(text: trimmed)
+                let wall = Date().timeIntervalSince(started)
+                let duration = String(format: "%.1fs", result.duration)
+                let message: String
+                if result.engine == .qwen {
+                    message = String(
+                        format: model.t("finish.voice.status.qwen"),
+                        duration,
+                        String(format: "%.1fs", wall)
+                    )
+                } else {
+                    message = String(format: model.t("finish.voice.status.say"), duration)
+                }
+                voiceStatus = .ok(message)
+                model.logger.info(
+                    "Voice",
+                    String(format: "preview %@ · %.1fs audio · %.1fs wall · fallback=%@",
+                           result.engine.rawValue, result.duration, wall, result.usedFallback ? "yes" : "no")
+                )
+            } catch {
+                let message = (error as? AppError).map(model.localizedError) ?? error.localizedDescription
+                voiceStatus = .failed(model.t("finish.voice.failedDetail").replacingOccurrences(of: "{error}", with: message))
+                model.logger.warn("Voice", "preview failed: \(error.localizedDescription)")
+            }
         }
     }
 
