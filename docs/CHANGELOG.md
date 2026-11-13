@@ -5,6 +5,7 @@
 - `RenderGate`(NSRecursiveLock)로 `FrameComposer.render`·`SubtitleRenderer.render`를 직렬화. Export 시작 시 재생 정지, Export 중 프리뷰 비활성, 프리뷰 프레임 캐시로 불필요한 재렌더 제거.
 - 검증: 20초 타임라인 Export + 프리뷰 557프레임 동시 실행 → 16:9/9:16 2개 완료, 크래시 없음. `GADGETCUT_STRESS=1` opt-in 테스트로 재현 경로 유지.
 - **Golden frame 픽셀 diff 도입(T-026)**: hook/feature/price/cta × 16:9/9:16 8장을 540p로 고정. MAE < 1.0, 변경 픽셀 < 0.5% 허용. 골든 없으면 생성 후 1회 실패하는 워크플로.
+- 정적 텍스트(브랜드·배지·가격 필·타이틀 피트·카운터) 레이아웃을 프레임 간 캐시. 1,500프레임 Export에서 같은 폰트/줄바꿈 계산을 반복하지 않으며, Golden 8장으로 시각 불변 확인.
 - 테스트 51개(1 skip) / 21.7초 통과. 신규: RenderGate 직렬화·재진입, Golden 8장, Export+프리뷰 동시성 스트레스(opt-in).
 - perf/cache 영향: Export 중 프리뷰 렌더 제거로 메인 스레드 경합 없음. 프리뷰는 동일 프레임 재사용. Export 속도 변화 없음(16:9 23.3fps, 9:16 20.7fps).
 

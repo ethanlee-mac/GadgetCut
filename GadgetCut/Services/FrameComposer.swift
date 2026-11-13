@@ -33,6 +33,14 @@ final class FrameComposer {
 
     private var videoSources: [VideoKey: VideoSource] = [:]
 
+    // Text layout is static for a given project/aspect. Export renders thousands
+    // of frames, so resolve fonts and line sizes once instead of every frame.
+    private var brandCache: NSAttributedString?
+    private var badgeCache: (text: NSAttributedString, size: CGSize)?
+    private var priceCache: (text: NSAttributedString, size: CGSize)?
+    private var counterCache: (text: NSAttributedString, size: CGSize)?
+    private var fittedFontCache: [String: (size: CGFloat, fits: Bool)] = [:]
+
     private let bg = NSColor(hexString: "#0B0B10") ?? .black
     private let elevated = NSColor(hexString: "#1C1C26") ?? .darkGray
     private let accent = NSColor(hexString: "#6D5EF8") ?? .systemIndigo
@@ -69,6 +77,13 @@ final class FrameComposer {
     /// Updates editable inputs without discarding decoded video readers.
     /// Preview uses this for caption/position edits while paused.
     func update(project: Project, timeline: Timeline) {
+        if project != self.project {
+            brandCache = nil
+            badgeCache = nil
+            priceCache = nil
+            counterCache = nil
+            fittedFontCache.removeAll()
+        }
         self.project = project
         self.timeline = timeline
     }
@@ -212,22 +227,36 @@ final class FrameComposer {
     }
 
     private func drawBrandRow() {
-        let brand = NSAttributedString(string: "GADGETCUT", attributes: [
-            .font: NSFont.systemFont(ofSize: 20 * scale, weight: .heavy),
-            .foregroundColor: accent.withAlphaComponent(0.95),
-            .kern: 3 * scale
-        ])
-        brand.draw(at: NSPoint(x: margin, y: (isPortrait ? 62 : 46) * scale))
-        let market = project.product?.source.resolvedMarketplace ?? "PICK"
-        var line = market
-        if let rating = project.product?.source.rating, !rating.isEmpty {
-            line += " · ★ \(rating)"
+        let brand: NSAttributedString
+        if let cached = brandCache {
+            brand = cached
+        } else {
+            brand = NSAttributedString(string: "GADGETCUT", attributes: [
+                .font: NSFont.systemFont(ofSize: 20 * scale, weight: .heavy),
+                .foregroundColor: accent.withAlphaComponent(0.95),
+                .kern: 3 * scale
+            ])
+            brandCache = brand
         }
-        let badge = NSAttributedString(string: line, attributes: [
-            .font: NSFont.systemFont(ofSize: 16 * scale, weight: .medium),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.55)
-        ])
-        badge.draw(at: NSPoint(x: width - margin - badge.size().width, y: (isPortrait ? 64 : 48) * scale))
+        brand.draw(at: NSPoint(x: margin, y: (isPortrait ? 62 : 46) * scale))
+
+        let badge: (text: NSAttributedString, size: CGSize)
+        if let cached = badgeCache {
+            badge = cached
+        } else {
+            let market = project.product?.source.resolvedMarketplace ?? "PICK"
+            var line = market
+            if let rating = project.product?.source.rating, !rating.isEmpty {
+                line += " · ★ \(rating)"
+            }
+            let attributed = NSAttributedString(string: line, attributes: [
+                .font: NSFont.systemFont(ofSize: 16 * scale, weight: .medium),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.55)
+            ])
+            badge = (attributed, attributed.size())
+            badgeCache = badge
+        }
+        badge.text.draw(at: NSPoint(x: width - margin - badge.size.width, y: (isPortrait ? 64 : 48) * scale))
     }
 
     private func drawTitle() {
@@ -252,13 +281,19 @@ final class FrameComposer {
     }
 
     private func drawPricePill() {
-        let text = project.product?.source.resolvedPrice ?? "—"
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: (isPortrait ? 24 : 22) * scale, weight: .bold),
-            .foregroundColor: yellow
-        ]
-        let size = (text as NSString).size(withAttributes: attributes)
-        let pillWidth = min(size.width + 32 * scale, width - margin * 2)
+        let price: (text: NSAttributedString, size: CGSize)
+        if let cached = priceCache {
+            price = cached
+        } else {
+            let text = project.product?.source.resolvedPrice ?? "—"
+            let attributed = NSAttributedString(string: text, attributes: [
+                .font: NSFont.monospacedSystemFont(ofSize: (isPortrait ? 24 : 22) * scale, weight: .bold),
+                .foregroundColor: yellow
+            ])
+            price = (attributed, attributed.size())
+            priceCache = price
+        }
+        let pillWidth = min(price.size.width + 32 * scale, width - margin * 2)
         let pillHeight = (isPortrait ? 46 : 40) * scale
         let originX = isPortrait ? margin : width - margin - max(pillWidth, 320 * scale)
         let rect = CGRect(x: originX, y: (isPortrait ? 306 : 80) * scale, width: max(pillWidth, 1), height: pillHeight)
@@ -268,10 +303,8 @@ final class FrameComposer {
         yellow.withAlphaComponent(0.55).setStroke()
         path.lineWidth = max(1, scale)
         path.stroke()
-        let textSize = (text as NSString).size(withAttributes: attributes)
-        (text as NSString).draw(
-            at: NSPoint(x: rect.midX - textSize.width / 2, y: rect.midY - textSize.height / 2),
-            withAttributes: attributes
+        price.text.draw(
+            at: NSPoint(x: rect.midX - price.size.width / 2, y: rect.midY - price.size.height / 2)
         )
     }
 
@@ -342,15 +375,21 @@ final class FrameComposer {
     }
 
     private func drawCounter(index: Int, count: Int) {
-        let text = String(format: "%02d / %02d", index + 1, max(count, 1))
-        let attributed = NSAttributedString(string: text, attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: 15 * scale, weight: .medium),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.42),
-            .kern: 1 * scale
-        ])
-        let size = attributed.size()
+        let counter: (text: NSAttributedString, size: CGSize)
+        if let cached = counterCache {
+            counter = cached
+        } else {
+            let text = String(format: "%02d / %02d", index + 1, max(count, 1))
+            let attributed = NSAttributedString(string: text, attributes: [
+                .font: NSFont.monospacedSystemFont(ofSize: 15 * scale, weight: .medium),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.42),
+                .kern: 1 * scale
+            ])
+            counter = (attributed, attributed.size())
+            counterCache = counter
+        }
         let center = CGPoint(x: width - margin - 40 * scale, y: height - (isPortrait ? 300 : 52) * scale)
-        attributed.draw(at: NSPoint(x: center.x - size.width / 2, y: center.y - size.height / 2))
+        counter.text.draw(at: NSPoint(x: center.x - counter.size.width / 2, y: center.y - counter.size.height / 2))
     }
 
     private func drawProgress(overall: Double) {
@@ -546,22 +585,62 @@ final class FrameComposer {
         maxLines: Int,
         shadow: Bool
     ) {
+        let fitted = fittedFont(
+            text: text,
+            in: rect,
+            maxFont: maxFont,
+            minFont: minFont,
+            weight: weight,
+            alignment: alignment,
+            shadow: shadow
+        )
+        let attributed = textAttributes(text, size: fitted.size, weight: weight, color: color, alignment: alignment, shadow: shadow)
+        var options: NSString.DrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
+        if !fitted.fits {
+            options.insert(.truncatesLastVisibleLine)
+        }
+        attributed.draw(with: rect, options: options)
+        _ = maxLines
+    }
+
+    private func fittedFont(
+        text: String,
+        in rect: CGRect,
+        maxFont: CGFloat,
+        minFont: CGFloat,
+        weight: NSFont.Weight,
+        alignment: NSTextAlignment,
+        shadow: Bool
+    ) -> (size: CGFloat, fits: Bool) {
+        let key = [
+            text,
+            String(Int(rect.width.rounded())),
+            String(Int(rect.height.rounded())),
+            String(format: "%.1f", maxFont),
+            String(format: "%.1f", minFont),
+            String(format: "%.1f", weight.rawValue),
+            String(alignment.rawValue),
+            shadow ? "1" : "0"
+        ].joined(separator: "|")
+        if let cached = fittedFontCache[key] { return cached }
+
         var size = maxFont
         while size >= minFont {
-            let attributed = textAttributes(text, size: size, weight: weight, color: color, alignment: alignment, shadow: shadow)
+            let attributed = textAttributes(text, size: size, weight: weight, color: .white, alignment: alignment, shadow: shadow)
             let height = attributed.boundingRect(
                 with: CGSize(width: rect.width, height: .greatestFiniteMagnitude),
                 options: [.usesLineFragmentOrigin, .usesFontLeading]
             ).height
             if height <= rect.height {
-                attributed.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading])
-                return
+                let result = (size, true)
+                fittedFontCache[key] = result
+                return result
             }
             size -= 2 * scale
         }
-        let attributed = textAttributes(text, size: minFont, weight: weight, color: color, alignment: alignment, shadow: shadow)
-        attributed.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine])
-        _ = maxLines
+        let result = (minFont, false)
+        fittedFontCache[key] = result
+        return result
     }
 
     private func textAttributes(
