@@ -71,6 +71,8 @@ final class AppModel: ObservableObject {
     /// Non-nil while a single scene is being rewritten. The compose editor uses
     /// it to disable the button and show progress without blocking other edits.
     @Published var rewritingSceneID: UUID?
+    /// User-saved subtitle styles, loaded from Application Support.
+    @Published var subtitlePresets: [SubtitlePreset] = []
 
     // MARK: Dependencies
 
@@ -79,6 +81,7 @@ final class AppModel: ObservableObject {
     let scriptService: ScriptService
     let projectStore: ProjectStore
     let autosaveStore: AutosaveStore
+    let subtitlePresetStore: SubtitlePresetStore
     let logger = DebugLogger.shared
 
     private var playbackTimer: Timer?
@@ -103,12 +106,14 @@ final class AppModel: ObservableObject {
          mediaLibrary: MediaLibrary,
          scriptService: ScriptService,
          projectStore: ProjectStore,
-         autosaveStore: AutosaveStore = AutosaveStore()) {
+         autosaveStore: AutosaveStore = AutosaveStore(),
+         subtitlePresetStore: SubtitlePresetStore = SubtitlePresetStore()) {
         self.settingsStore = settingsStore
         self.mediaLibrary = mediaLibrary
         self.scriptService = scriptService
         self.projectStore = projectStore
         self.autosaveStore = autosaveStore
+        self.subtitlePresetStore = subtitlePresetStore
         // Settings is a nested observable object. Forward its changes so screens
         // observing AppModel refresh when the language, paths, or toggles change.
         settingsStore.objectWillChange
@@ -122,6 +127,8 @@ final class AppModel: ObservableObject {
         if !seeded.isEmpty {
             logger.info("Voice", "seeded reference profile: \(seeded.joined(separator: ", "))")
         }
+        subtitlePresets = subtitlePresetStore.load()
+        logger.info("Preset", "subtitle presets loaded · \(subtitlePresets.count)")
 
         // Restore the last in-progress project after a crash or relaunch.
         if let restored = autosaveStore.load(), !restored.scenes.isEmpty {
@@ -728,6 +735,114 @@ final class AppModel: ObservableObject {
         project.touch()
         self.project = project
         settingsStore.settings.stylePresetID = id
+    }
+
+    // MARK: Subtitle style presets
+
+    /// Saves the current look for both ratios. Re-saving with the same name
+    /// updates that style instead of creating a duplicate.
+    @discardableResult
+    func saveCurrentSubtitlePreset(named name: String) -> SubtitlePreset? {
+        guard let project else { return nil }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        var preset = SubtitlePreset(name: trimmed, subtitle: project.subtitle)
+        if let index = subtitlePresets.firstIndex(where: {
+            $0.name.caseInsensitiveCompare(trimmed) == .orderedSame
+        }) {
+            preset.id = subtitlePresets[index].id
+            preset.createdAt = subtitlePresets[index].createdAt
+            subtitlePresets[index] = preset
+        } else {
+            subtitlePresets.append(preset)
+        }
+        guard persistSubtitlePresets() else { return nil }
+        logger.info("Preset", "saved subtitle style · \(trimmed)")
+        return preset
+    }
+
+    func applySubtitlePreset(_ id: String) {
+        guard var project, let preset = subtitlePresets.first(where: { $0.id == id }) else { return }
+        for aspect in Aspect.allCases {
+            project.subtitle.setStyle(preset.style(for: aspect), for: aspect)
+            project.subtitle.setPosition(preset.position(for: aspect), for: aspect)
+        }
+        project.touch()
+        self.project = project
+        logger.info("Preset", "applied subtitle style · \(preset.name)")
+    }
+
+    func deleteSubtitlePreset(_ id: String) {
+        guard let index = subtitlePresets.firstIndex(where: { $0.id == id }) else { return }
+        let removed = subtitlePresets.remove(at: index)
+        guard persistSubtitlePresets() else {
+            subtitlePresets.insert(removed, at: index)
+            return
+        }
+        logger.info("Preset", "deleted subtitle style · \(removed.name)")
+    }
+
+    func exportSubtitlePreset(_ id: String) {
+        guard let preset = subtitlePresets.first(where: { $0.id == id }) else { return }
+        let panel = NSSavePanel()
+        panel.title = t("finish.style.sharePresetTitle")
+        let safeName = preset.name
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+        panel.nameFieldStringValue = "\(safeName).gadgetcut-preset.json"
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try SubtitlePresetStore.encodeShared(preset).write(to: url, options: .atomic)
+            logger.info("Preset", "exported subtitle style · \(preset.name) → \(url.lastPathComponent)")
+        } catch {
+            let appError = AppError(.store, 2, messageKey: "error.store.preset", detail: error.localizedDescription)
+            banner = appError
+            logger.error("Preset", "\(appError.code) \(error.localizedDescription)")
+        }
+    }
+
+    @discardableResult
+    func importSubtitlePresetPanel() -> SubtitlePreset? {
+        let panel = NSOpenPanel()
+        panel.title = t("finish.style.importPresetTitle")
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        do {
+            let imported = try SubtitlePresetStore.decodeShared(Data(contentsOf: url))
+            var preset = imported
+            if let index = subtitlePresets.firstIndex(where: {
+                $0.name.caseInsensitiveCompare(imported.name) == .orderedSame
+            }) {
+                preset.id = subtitlePresets[index].id
+                preset.createdAt = subtitlePresets[index].createdAt
+                subtitlePresets[index] = preset
+            } else {
+                subtitlePresets.append(preset)
+            }
+            guard persistSubtitlePresets() else { return nil }
+            logger.info("Preset", "imported subtitle style · \(imported.name) ← \(url.lastPathComponent)")
+            return preset
+        } catch {
+            let appError = AppError(.store, 2, messageKey: "error.store.preset", detail: error.localizedDescription)
+            banner = appError
+            logger.error("Preset", "\(appError.code) \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    private func persistSubtitlePresets() -> Bool {
+        do {
+            try subtitlePresetStore.save(subtitlePresets)
+            return true
+        } catch {
+            let appError = AppError(.store, 2, messageKey: "error.store.preset", detail: error.localizedDescription)
+            banner = appError
+            logger.error("Preset", "\(appError.code) \(error.localizedDescription)")
+            return false
+        }
     }
 
     // MARK: Audio / intro / outro

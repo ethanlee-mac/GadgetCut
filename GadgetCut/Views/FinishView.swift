@@ -11,6 +11,9 @@ struct FinishView: View {
     @State private var showGuides = false
     @State private var showBGMVolume = true
     @State private var voiceStatus: VoiceStatus = .idle
+    @State private var showPresetSaveAlert = false
+    @State private var presetName = ""
+    @State private var presetNotice: String?
 
     private enum VoiceStatus: Equatable {
         case idle
@@ -50,6 +53,28 @@ struct FinishView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        .alert(model.t("finish.style.savePresetTitle"), isPresented: $showPresetSaveAlert) {
+            TextField(model.t("finish.style.presetNamePlaceholder"), text: $presetName)
+            Button(model.t("common.cancel"), role: .cancel) {
+                presetName = ""
+            }
+            Button(model.t("common.save")) {
+                if let preset = model.saveCurrentSubtitlePreset(named: presetName) {
+                    flashPresetNotice(model.t("finish.style.saved").replacingOccurrences(of: "{name}", with: preset.name))
+                }
+                presetName = ""
+            }
+        } message: {
+            Text(model.t("finish.style.savePresetMessage"))
+        }
+    }
+
+    private func flashPresetNotice(_ text: String) {
+        presetNotice = text
+        Task {
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if presetNotice == text { presetNotice = nil }
+        }
     }
 
     // MARK: Timeline
@@ -582,6 +607,42 @@ struct FinishView: View {
                         .font(.system(size: 8))
                         .foregroundStyle(Theme.text3)
                 }
+
+                HStack(spacing: 6) {
+                    SectionLabel(text: model.t("finish.style.myPresets"))
+                    Spacer()
+                    if let notice = presetNotice {
+                        Text(notice)
+                            .font(.system(size: 8))
+                            .foregroundStyle(Theme.success)
+                            .lineLimit(1)
+                    }
+                    AppButton(title: model.t("finish.style.savePreset"), systemName: "square.and.arrow.down", kind: .ghost, compact: true) {
+                        presetName = ""
+                        showPresetSaveAlert = true
+                    }
+                    .help(model.t("finish.style.savePresetHelp"))
+                    AppButton(title: model.t("finish.style.importPreset"), systemName: "square.and.arrow.down.on.square", kind: .ghost, compact: true) {
+                        if let preset = model.importSubtitlePresetPanel() {
+                            flashPresetNotice(model.t("finish.style.imported").replacingOccurrences(of: "{name}", with: preset.name))
+                        }
+                    }
+                    .help(model.t("finish.style.importPresetHelp"))
+                }
+
+                if model.subtitlePresets.isEmpty {
+                    Text(model.t("finish.style.noPresets"))
+                        .font(.system(size: 8))
+                        .foregroundStyle(Theme.text3)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(model.subtitlePresets) { preset in
+                                customPresetChip(preset)
+                            }
+                        }
+                    }
+                }
             }
             .frame(width: 400)
 
@@ -630,6 +691,35 @@ struct FinishView: View {
             }
             .frame(width: 210)
         }
+    }
+
+    private func customPresetChip(_ preset: SubtitlePreset) -> some View {
+        HStack(spacing: 2) {
+            Button {
+                model.applySubtitlePreset(preset.id)
+                flashPresetNotice(model.t("finish.style.appliedPreset").replacingOccurrences(of: "{name}", with: preset.name))
+            } label: {
+                Text(preset.name)
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .padding(.leading, 7)
+            }
+            .buttonStyle(.plain)
+            .help(model.t("finish.style.applyPresetHelp"))
+
+            IconButton(systemName: "square.and.arrow.up", help: model.t("finish.style.sharePreset")) {
+                model.exportSubtitlePreset(preset.id)
+            }
+            IconButton(systemName: "xmark", help: model.t("finish.style.deletePreset")) {
+                model.deleteSubtitlePreset(preset.id)
+                flashPresetNotice(model.t("finish.style.deleted").replacingOccurrences(of: "{name}", with: preset.name))
+            }
+        }
+        .padding(.trailing, 2)
+        .frame(height: 24)
+        .background(Capsule().fill(Theme.elevated))
+        .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
     }
 
     private func presetCard(_ preset: StylePreset) -> some View {

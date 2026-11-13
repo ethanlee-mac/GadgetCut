@@ -8,6 +8,7 @@
 "common.next" = "Next";
 "common.previous" = "Previous";
 "common.remove" = "Remove";
+"common.save" = "Save";
 
 /* Menus */
 "menu.openJSON" = "Open Pick JSON…";
@@ -262,6 +263,24 @@
 "finish.style.pronunciation" = "Pronunciation";
 "finish.style.applied" = "Applied";
 "finish.style.pronunciationNote" = "Dictionary is applied to TTS input, never to the visible caption.";
+"finish.style.myPresets" = "My styles";
+"finish.style.savePreset" = "Save current";
+"finish.style.savePresetHelp" = "Saves the size, outline, colors and position for both ratios under a name.";
+"finish.style.importPreset" = "Import";
+"finish.style.importPresetHelp" = "Imports a shared .gadgetcut-preset.json style file.";
+"finish.style.noPresets" = "No saved styles yet. Adjust the sliders, then save the current look.";
+"finish.style.applyPresetHelp" = "Applies this style to both ratios.";
+"finish.style.sharePreset" = "Share…";
+"finish.style.deletePreset" = "Delete";
+"finish.style.savePresetTitle" = "Save subtitle style";
+"finish.style.savePresetMessage" = "The caption style and position for both ratios are saved. Saving the same name updates it.";
+"finish.style.presetNamePlaceholder" = "Style name";
+"finish.style.sharePresetTitle" = "Share subtitle style";
+"finish.style.importPresetTitle" = "Import subtitle style";
+"finish.style.saved" = "Saved “{name}”.";
+"finish.style.appliedPreset" = "Applied “{name}”.";
+"finish.style.deleted" = "Deleted “{name}”.";
+"finish.style.imported" = "Imported “{name}”.";
 "finish.voice.model" = "Voice model";
 "finish.voice.ref" = "Reference clip";
 "finish.voice.found" = "Found";
@@ -467,4 +486,5 @@
 "error.render.export" = "Video export failed. Check the output folder and available disk space.";
 "error.render.notReady" = "Export is not available yet. The render service is still being wired.";
 "error.store.project" = "The project could not be saved or opened. Check the file and permissions.";
+"error.store.preset" = "The subtitle style could not be saved, imported or exported. Check the file and permissions.";
 "error.perm.access" = "GadgetCut does not have permission to access that location.";

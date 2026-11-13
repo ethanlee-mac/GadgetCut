@@ -8,6 +8,7 @@
 "common.next" = "다음";
 "common.previous" = "이전";
 "common.remove" = "제거";
+"common.save" = "저장";
 
 /* Menus */
 "menu.openJSON" = "Pick JSON 열기…";
@@ -262,6 +263,24 @@
 "finish.style.pronunciation" = "발음";
 "finish.style.applied" = "적용됨";
 "finish.style.pronunciationNote" = "사전은 TTS 입력에만 적용되고 화면 자막은 바꾸지 않습니다.";
+"finish.style.myPresets" = "내 스타일";
+"finish.style.savePreset" = "현재 저장";
+"finish.style.savePresetHelp" = "두 비율의 크기·외곽선·색·위치를 이름으로 저장합니다.";
+"finish.style.importPreset" = "가져오기";
+"finish.style.importPresetHelp" = "공유받은 .gadgetcut-preset.json 스타일 파일을 가져옵니다.";
+"finish.style.noPresets" = "저장된 스타일이 없습니다. 슬라이더를 조정한 뒤 현재 모습을 저장하세요.";
+"finish.style.applyPresetHelp" = "이 스타일을 두 비율에 모두 적용합니다.";
+"finish.style.sharePreset" = "공유…";
+"finish.style.deletePreset" = "삭제";
+"finish.style.savePresetTitle" = "자막 스타일 저장";
+"finish.style.savePresetMessage" = "두 비율의 자막 스타일과 위치를 저장합니다. 같은 이름으로 저장하면 기존 스타일을 갱신합니다.";
+"finish.style.presetNamePlaceholder" = "스타일 이름";
+"finish.style.sharePresetTitle" = "자막 스타일 공유";
+"finish.style.importPresetTitle" = "자막 스타일 가져오기";
+"finish.style.saved" = "“{name}” 저장됨.";
+"finish.style.appliedPreset" = "“{name}” 적용됨.";
+"finish.style.deleted" = "“{name}” 삭제됨.";
+"finish.style.imported" = "“{name}” 가져옴.";
 "finish.voice.model" = "목소리 모델";
 "finish.voice.ref" = "레퍼런스 클립";
 "finish.voice.found" = "있음";
@@ -467,4 +486,5 @@
 "error.render.export" = "영상 내보내기에 실패했습니다. 출력 폴더와 디스크 공간을 확인해 주세요.";
 "error.render.notReady" = "아직 내보낼 수 없습니다. 렌더 서비스를 연결하는 중입니다.";
 "error.store.project" = "프로젝트를 저장하거나 열지 못했습니다. 파일과 권한을 확인해 주세요.";
+"error.store.preset" = "자막 스타일을 저장·가져오기·내보내지 못했습니다. 파일과 권한을 확인해 주세요.";
 "error.perm.access" = "해당 위치에 접근할 권한이 없습니다.";

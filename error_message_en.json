@@ -6,5 +6,6 @@
   "E-MAC-NET-0001": "The script provider did not respond. Check the endpoint, model, and API key.",
   "E-MAC-NET-0002": "The generated script was not valid JSON. Regenerate or edit it manually.",
   "E-MAC-RENDER-0001": "Video export failed. Check the output folder and available disk space.",
-  "E-MAC-STORE-0001": "The project could not be saved or opened. Check the file and permissions."
+  "E-MAC-STORE-0001": "The project could not be saved or opened. Check the file and permissions.",
+  "E-MAC-STORE-0002": "The subtitle style could not be saved, imported or exported. Check the file and permissions."
 }
