@@ -189,6 +189,11 @@
 "compose.inspector.kind" = "장면 종류";
 "compose.inspector.media" = "미디어";
 "compose.inspector.mediaHint" = "준비된 자산 처음 4개";
+"compose.broll.auto" = "B-roll 자동";
+"compose.broll.help" = "상품 영상을 특징 장면 최대 3개에 배치하고, 장면마다 영상의 시작점을 다르게 잡습니다.";
+"compose.broll.applied" = "{count}개 장면에 영상을 배치했습니다.";
+"compose.broll.upToDate" = "이미 영상이 배치되어 있습니다.";
+"compose.broll.noVideo" = "이 상품에는 사용 가능한 영상이 없습니다.";
 "compose.inspector.motion" = "모션";
 "compose.inspector.duration" = "길이";
 "compose.inspector.durationHint" = "문장에서 추정한 값: {t}. TTS가 이 값을 대체합니다.";

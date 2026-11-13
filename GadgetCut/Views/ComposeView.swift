@@ -7,6 +7,7 @@ struct ComposeView: View {
     @EnvironmentObject private var model: AppModel
     @State private var showPresets = true
     @State private var previewingSceneID: UUID?
+    @State private var brollNotice: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -708,6 +709,19 @@ struct ComposeView: View {
             HStack {
                 SectionLabel(text: model.t("compose.inspector.media"))
                 Spacer()
+                AppButton(title: model.t("compose.broll.auto"), systemName: "film.stack", kind: .ghost, compact: true) {
+                    applyAutoBroll()
+                }
+                .disabled(model.product == nil)
+                .help(model.t("compose.broll.help"))
+            }
+            if let brollNotice {
+                Text(brollNotice)
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(Theme.success)
+                    .lineLimit(2)
+                    .transition(.opacity)
+            } else {
                 Text(model.t("compose.inspector.mediaHint"))
                     .font(.system(size: 8.5))
                     .foregroundStyle(Theme.text3)
@@ -746,6 +760,27 @@ struct ComposeView: View {
                     }
                     .buttonStyle(.plain)
                 }
+            }
+        }
+    }
+
+    private func applyAutoBroll() {
+        let hasVideo = model.product.map { !BrollPlanner.videos(in: $0).isEmpty } ?? false
+        let changed = model.applyAutoBroll()
+        let text: String
+        if !hasVideo {
+            text = model.t("compose.broll.noVideo")
+        } else if changed == 0 {
+            text = model.t("compose.broll.upToDate")
+        } else {
+            text = model.t("compose.broll.applied")
+                .replacingOccurrences(of: "{count}", with: "\(changed)")
+        }
+        withAnimation(.easeInOut(duration: 0.15)) { brollNotice = text }
+        Task {
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if brollNotice == text {
+                withAnimation { brollNotice = nil }
             }
         }
     }

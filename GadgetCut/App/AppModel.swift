@@ -620,6 +620,23 @@ final class AppModel: ObservableObject {
         self.project = project
     }
 
+    /// Fills up to three feature scenes with the product's own video and spreads
+    /// each cut's start point across the clip. Returns the number of scenes
+    /// whose media or offset changed so the UI can report a real result.
+    @discardableResult
+    func applyAutoBroll() -> Int {
+        guard var project, let product = project.product else { return 0 }
+        let changed = BrollPlanner.apply(to: &project.scenes, product: product)
+        guard changed > 0 else {
+            logger.info("Compose", "auto B-roll · no change")
+            return 0
+        }
+        project.touch()
+        self.project = project
+        logger.info("Compose", "auto B-roll · \(changed) scene(s)")
+        return changed
+    }
+
     func updateSceneMediaStart(_ id: UUID, start: Double) {
         guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
         let scene = project.scenes[index]

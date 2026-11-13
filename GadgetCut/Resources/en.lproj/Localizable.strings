@@ -189,6 +189,11 @@
 "compose.inspector.kind" = "Scene kind";
 "compose.inspector.media" = "Media";
 "compose.inspector.mediaHint" = "First 4 ready assets";
+"compose.broll.auto" = "Auto B-roll";
+"compose.broll.help" = "Uses the product video in up to three feature scenes and starts each cut at a different point in the clip.";
+"compose.broll.applied" = "{count} scenes now use video.";
+"compose.broll.upToDate" = "Video is already placed in those scenes.";
+"compose.broll.noVideo" = "This product has no ready video.";
 "compose.inspector.motion" = "Motion";
 "compose.inspector.duration" = "Duration";
 "compose.inspector.durationHint" = "Estimated from the sentence: {t}. TTS will replace this.";

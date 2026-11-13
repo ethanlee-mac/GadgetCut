@@ -62,6 +62,7 @@ enum SceneFactory {
             scene.transition = .crossDissolve
             scenes.append(scene)
         }
+        BrollPlanner.apply(to: &scenes, product: product)
         return scenes
     }
 
