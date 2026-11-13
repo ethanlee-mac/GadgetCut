@@ -73,6 +73,10 @@
   - 원인: 프리뷰(메인)와 Export(백그라운드)가 동시에 AppKit/CoreText 텍스트를 그림. 1080p 2스레드 스트레스로 재현(1초 내), 단일 스레드는 12,000프레임 안정.
   - 수정: `RenderGate`(NSRecursiveLock)로 `FrameComposer.render`·`SubtitleRenderer.render` 직렬화, Export 시작 시 재생 정지, Export 중 프리뷰 비활성, 프리뷰 프레임 캐시.
   - 검증: 20초 타임라인 Export와 프리뷰 557프레임 동시 실행 → 양 비율 2개 완료·크래시 없음(`GADGETCUT_STRESS=1` opt-in 테스트).
+- [x] **T-029** 자동 저장·복구 (크래시 대비)
+  - `AutosaveStore`: `~/Library/Application Support/GadgetCut/autosave/project.json` 단일 JSON. 미디어는 공유 캐시를 참조하므로 패키지 복사 없음.
+  - `AppModel`: 프로젝트 변경 1.5초 디바운스 후 저장, 실행 시 복원(`step=compose`, 첫 장면 선택, 비율 유지), `resetToEmpty`에서 삭제.
+  - 검증: `AutosaveStoreTests` 4 + `AppModelAutosaveTests` 2(디바운스 저장·재실행 복원·빈 프로젝트 미저장). 실앱에서 샘플 → 대본 6장면 → 1.5초 후 14KB 저장 → 재실행 시 6장면 복원 로그 확인.
 - [~] **T-027** TTS 발음 사전 + RTF 0.3 목표 재검토
   - 발음 사전 완료: `가젯`→`가제트`, `USB-C`→`유에스비 씨`, `140W`→`백사십 와트` 등 12항목. 자막 원문은 유지.
   - RTF 재검토(2026-11-13): 워밍업 이후 0.59~0.81, 첫 문장 2.76~3.77(모델 로드). 데몬은 문장 사이 모델을 유지하므로 추가 이득은 모델 교체·양자화·병렬 합성뿐.

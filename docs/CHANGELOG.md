@@ -1,5 +1,12 @@
 # CHANGELOG — GadgetCut
 
+## 2026-11-13 — P1.3 자동 저장·복구
+- **자동 저장(T-029)**: 프로젝트 편집 후 1.5초 디바운스로 `~/Library/Application Support/GadgetCut/autosave/project.json`에 스냅샷 저장. 미디어는 공유 캐시를 참조해 패키지를 복사하지 않는다.
+- **복구**: 앱 실행 시 마지막 스냅샷이 있으면 `compose` 단계로 복원하고 첫 장면·비율을 되살린다. `닫기`(resetToEmpty)는 스냅샷도 삭제한다.
+- 장면이 없는 가져오기 직후 상태는 저장하지 않는다(빈 프로젝트로 정상 스냅샷을 덮어쓰지 않기 위해). 대본 생성 후 6장면부터 저장.
+- 검증: `AutosaveStoreTests` 4 + `AppModelAutosaveTests` 2. 실앱에서 샘플 → 대본 6장면 → 14KB 저장 → 종료/재실행 → 6장면 복원 로그 확인.
+- 테스트 57개(1 skip) / 25.8초 통과.
+
 ## 2026-11-13 — P1.2 크래시 수정 · Golden frames
 - **macOS 26 CoreText 동시 그리기 크래시 수정**: 긴 Export 중 프리뷰와 Export가 동시에 AppKit 텍스트를 그리면 `TAttributes::ApplyFont`에서 "attempt to insert nil object"로 SIGABRT. 1080p 2스레드 스트레스로 재현(1초 내), 단일 스레드는 12,000프레임 안정.
 - `RenderGate`(NSRecursiveLock)로 `FrameComposer.render`·`SubtitleRenderer.render`를 직렬화. Export 시작 시 재생 정지, Export 중 프리뷰 비활성, 프리뷰 프레임 캐시로 불필요한 재렌더 제거.

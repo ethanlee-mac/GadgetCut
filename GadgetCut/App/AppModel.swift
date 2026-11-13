@@ -70,6 +70,7 @@ final class AppModel: ObservableObject {
     let mediaLibrary: MediaLibrary
     let scriptService: ScriptService
     let projectStore: ProjectStore
+    let autosaveStore: AutosaveStore
     let logger = DebugLogger.shared
 
     private var playbackTimer: Timer?
@@ -83,18 +84,21 @@ final class AppModel: ObservableObject {
             settingsStore: SettingsStore(),
             mediaLibrary: MediaLibrary(),
             scriptService: ScriptService(),
-            projectStore: ProjectStore()
+            projectStore: ProjectStore(),
+            autosaveStore: AutosaveStore()
         )
     }
 
     init(settingsStore: SettingsStore,
          mediaLibrary: MediaLibrary,
          scriptService: ScriptService,
-         projectStore: ProjectStore) {
+         projectStore: ProjectStore,
+         autosaveStore: AutosaveStore = AutosaveStore()) {
         self.settingsStore = settingsStore
         self.mediaLibrary = mediaLibrary
         self.scriptService = scriptService
         self.projectStore = projectStore
+        self.autosaveStore = autosaveStore
         // Settings is a nested observable object. Forward its changes so screens
         // observing AppModel refresh when the language, paths, or toggles change.
         settingsStore.objectWillChange
@@ -108,6 +112,25 @@ final class AppModel: ObservableObject {
         if !seeded.isEmpty {
             logger.info("Voice", "seeded reference profile: \(seeded.joined(separator: ", "))")
         }
+
+        // Restore the last in-progress project after a crash or relaunch.
+        if let restored = autosaveStore.load(), !restored.scenes.isEmpty {
+            project = restored
+            step = .compose
+            selectedSceneID = restored.scenes.first?.id
+            aspect = restored.aspect
+            logger.info("Store", "autosave restored · \(restored.scenes.count) scenes")
+        }
+
+        $project
+            .dropFirst()
+            .debounce(for: .seconds(1.5), scheduler: RunLoop.main)
+            .sink { [weak self] project in
+                guard let self, let project, !project.scenes.isEmpty else { return }
+                self.autosaveStore.save(project)
+                self.logger.info("Store", "autosave saved · \(project.scenes.count) scenes")
+            }
+            .store(in: &cancellables)
     }
 
     // MARK: Localization
@@ -812,6 +835,7 @@ final class AppModel: ObservableObject {
     func resetToEmpty() {
         pause()
         project = nil
+        autosaveStore.clear()
         report = nil
         importPhase = .empty
         scriptPhase = .idle
