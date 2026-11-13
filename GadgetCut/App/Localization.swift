@@ -34,6 +34,9 @@ enum L10n {
     /// Loads a key from the requested language bundle, falling back to English.
     /// Keep every user-facing string in `Resources/{en,ko}.lproj/Localizable.strings`.
     static func string(_ key: String, language: AppLanguage) -> String {
+        // Callers use "" as "no message" (e.g. the export HUD during its
+        // fade-out). An empty key is not a localization bug.
+        guard !key.isEmpty else { return "" }
         let code = language.resolvedCode
         if let value = lookup(key, code: code) {
             return value

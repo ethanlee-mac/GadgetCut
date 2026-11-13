@@ -91,6 +91,11 @@ final class LocalizationTests: XCTestCase {
         }
     }
 
+    func testEmptyKeyIsNotAnAssertion() {
+        XCTAssertEqual(L10n.string("", language: .ko), "")
+        XCTAssertEqual(L10n.string("", language: .en), "")
+    }
+
     func testKoreanIsNotEnglishCopy() throws {
         let en = NSDictionary(contentsOfFile: enURL.path) as? [String: String] ?? [:]
         let ko = NSDictionary(contentsOfFile: koURL.path) as? [String: String] ?? [:]

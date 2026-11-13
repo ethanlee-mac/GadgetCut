@@ -6,7 +6,8 @@
 - 장면이 없는 가져오기 직후 상태는 저장하지 않는다(빈 프로젝트로 정상 스냅샷을 덮어쓰지 않기 위해). 대본 생성 후 6장면부터 저장.
 - 검증: `AutosaveStoreTests` 4 + `AppModelAutosaveTests` 2. 실앱에서 샘플 → 대본 6장면 → 14KB 저장 → 종료/재실행 → 6장면 복원 로그 확인.
 - **Export HUD 진행 표시(T-030)**: 현재 비율(`16:9 (1/2)` / `9:16 (2/2)`)과 순차 순서(`16:9 → 9:16`)를 표시하고, 프레임 단계에서 남은 시간을 추정한다. 103초 타임라인 16:9 3,102프레임 128.6초(24.1fps) 기준 HUD 50%에서 약 4:50 표시, 취소 정상.
-- 테스트 57개(1 skip) / 25.8초 통과.
+- **Export 취소 크래시 수정(T-031)**: 취소 직후 `exportPhase = .idle`이 되면 HUD 페이드아웃 중 빈 키(`""`)로 `L10n.string`이 assertionFailure(SIGTRAP)를 일으켰다. `L10n.string`이 빈 키를 "메시지 없음"으로 반환하도록 수정. Export 시작 → 취소 → 프로세스 유지·크래시 리포트 없음 확인.
+- 테스트 58개(1 skip) / 25.1초 통과.
 
 ## 2026-11-13 — P1.2 크래시 수정 · Golden frames
 - **macOS 26 CoreText 동시 그리기 크래시 수정**: 긴 Export 중 프리뷰와 Export가 동시에 AppKit 텍스트를 그리면 `TAttributes::ApplyFont`에서 "attempt to insert nil object"로 SIGABRT. 1080p 2스레드 스트레스로 재현(1초 내), 단일 스레드는 12,000프레임 안정.
