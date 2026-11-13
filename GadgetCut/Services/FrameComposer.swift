@@ -11,9 +11,9 @@ import Foundation
 /// `size`; every dimension is expressed relative to the 1080p canvas, so layout,
 /// caption position, and safe-zone math cannot drift between preview and export.
 final class FrameComposer {
-    let project: Project
+    private(set) var project: Project
+    private(set) var timeline: Timeline
     let aspect: Aspect
-    let timeline: Timeline
     let language: AppLanguage
     let useVideoFrames: Bool
     let drawsSubtitles: Bool
@@ -25,7 +25,13 @@ final class FrameComposer {
     private let width: CGFloat
     private let height: CGFloat
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
-    private var videoSources: [UUID: VideoSource] = [:]
+
+    private struct VideoKey: Hashable {
+        let assetID: UUID
+        let start: Double
+    }
+
+    private var videoSources: [VideoKey: VideoSource] = [:]
 
     private let bg = NSColor(hexString: "#0B0B10") ?? .black
     private let elevated = NSColor(hexString: "#1C1C26") ?? .darkGray
@@ -59,6 +65,13 @@ final class FrameComposer {
     }
 
     // MARK: Public
+
+    /// Updates editable inputs without discarding decoded video readers.
+    /// Preview uses this for caption/position edits while paused.
+    func update(project: Project, timeline: Timeline) {
+        self.project = project
+        self.timeline = timeline
+    }
 
     func render(at time: Double) -> CGImage? {
         guard let timed = timeline.scene(at: time) else { return nil }
@@ -170,7 +183,8 @@ final class FrameComposer {
         guard let asset else { return nil }
         if asset.kind == .video {
             guard useVideoFrames else { return ImageStore.videoThumbnail(path: asset.localPath) }
-            return videoSource(for: asset)?.image(at: localTime)
+            let start = scene.clampedMediaStart(for: asset)
+            return videoSource(for: asset, start: start)?.image(at: localTime)
         }
         return ImageStore.image(path: asset.localPath)
     }
@@ -465,24 +479,27 @@ final class FrameComposer {
         }
     }
 
-    private func videoSource(for asset: MediaAsset) -> VideoSource? {
-        if let existing = videoSources[asset.id] { return existing }
+    private func videoSource(for asset: MediaAsset, start: Double) -> VideoSource? {
+        let key = VideoKey(assetID: asset.id, start: start)
+        if let existing = videoSources[key] { return existing }
         guard let path = asset.localPath,
-              let source = VideoSource(path: path, start: 0, ciContext: ciContext) else { return nil }
-        videoSources[asset.id] = source
+              let source = VideoSource(path: path, start: start, ciContext: ciContext) else { return nil }
+        videoSources[key] = source
         return source
     }
 
     private func pruneVideoSources(keep sceneIndex: Int, previous: Bool) {
         guard useVideoFrames else { return }
         var keepIDs = Set<UUID>()
-        if timeline.scenes.indices.contains(sceneIndex) {
-            if let id = timeline.scenes[sceneIndex].scene.mediaID { keepIDs.insert(id) }
-        }
-        if previous, sceneIndex > 0, let id = timeline.scenes[sceneIndex - 1].scene.mediaID {
+        if timeline.scenes.indices.contains(sceneIndex),
+           let id = mediaAsset(for: timeline.scenes[sceneIndex].scene)?.id {
             keepIDs.insert(id)
         }
-        for key in videoSources.keys where !keepIDs.contains(key) {
+        if previous, sceneIndex > 0,
+           let id = mediaAsset(for: timeline.scenes[sceneIndex - 1].scene)?.id {
+            keepIDs.insert(id)
+        }
+        for key in Array(videoSources.keys) where !keepIDs.contains(key.assetID) {
             videoSources.removeValue(forKey: key)
         }
     }
@@ -630,45 +647,42 @@ enum ImageStore {
 /// Sequential frame supplier for export. Video scenes advance monotonically;
 /// the last frame is cached so a transition can redraw the previous scene.
 final class VideoSource {
-    private let output: AVAssetReaderTrackOutput
-    private let reader: AVAssetReader
+    private let asset: AVURLAsset
+    private let track: AVAssetTrack
     private let ciContext: CIContext
     private let start: Double
+    private let duration: Double
+    private var reader: AVAssetReader?
+    private var output: AVAssetReaderTrackOutput?
     private var lastImage: CGImage?
     private var lastTime: Double = -.greatestFiniteMagnitude
     private var finished = false
 
     init?(path: String, start: Double, ciContext: CIContext) {
         let asset = AVURLAsset(url: URL(fileURLWithPath: path))
-        guard let track = asset.tracks(withMediaType: .video).first,
-              let reader = try? AVAssetReader(asset: asset) else { return nil }
+        guard let track = asset.tracks(withMediaType: .video).first else { return nil }
         let duration = asset.duration
         guard duration.seconds.isFinite, duration.seconds > start else { return nil }
-        reader.timeRange = CMTimeRange(
-            start: CMTime(seconds: start, preferredTimescale: 600),
-            end: duration
-        )
-        let settings: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
-        ]
-        let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
-        output.alwaysCopiesSampleData = false
-        guard reader.canAdd(output) else { return nil }
-        reader.add(output)
-        guard reader.startReading() else { return nil }
-        self.reader = reader
-        self.output = output
+        self.asset = asset
+        self.track = track
         self.ciContext = ciContext
         self.start = start
+        self.duration = duration.seconds
+        guard restart(at: 0) else { return nil }
     }
 
     deinit {
-        if reader.status == .reading { reader.cancelReading() }
+        reader?.cancelReading()
     }
 
     func image(at localTime: Double) -> NSImage? {
+        // Preview scrubbing jumps around; restarting is cheaper than decoding
+        // every intermediate frame. Normal 30fps playback stays on the fast path.
+        if localTime + 0.05 < lastTime || localTime > lastTime + 0.75 {
+            restart(at: max(0, localTime))
+        }
         while lastTime < localTime && !finished {
-            guard let sample = output.copyNextSampleBuffer() else {
+            guard let sample = output?.copyNextSampleBuffer() else {
                 finished = true
                 break
             }
@@ -682,5 +696,37 @@ final class VideoSource {
         }
         guard let cg = lastImage else { return nil }
         return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+
+    @discardableResult
+    private func restart(at localTime: Double) -> Bool {
+        reader?.cancelReading()
+        reader = nil
+        output = nil
+        lastImage = nil
+        lastTime = -.greatestFiniteMagnitude
+        finished = false
+
+        let begin = start + max(0, localTime)
+        guard begin < duration else {
+            finished = true
+            return false
+        }
+        guard let reader = try? AVAssetReader(asset: asset) else { return false }
+        reader.timeRange = CMTimeRange(
+            start: CMTime(seconds: begin, preferredTimescale: 600),
+            end: CMTime(seconds: duration, preferredTimescale: 600)
+        )
+        let settings: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+        ]
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else { return false }
+        reader.add(output)
+        guard reader.startReading() else { return false }
+        self.reader = reader
+        self.output = output
+        return true
     }
 }

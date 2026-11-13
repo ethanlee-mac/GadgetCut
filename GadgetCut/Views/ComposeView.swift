@@ -491,6 +491,18 @@ struct ComposeView: View {
 
     // MARK: Inspector
 
+    private func mediaAsset(for scene: Scene) -> MediaAsset? {
+        switch scene.kind {
+        case .intro:
+            return model.project?.intro
+        case .outro:
+            return model.project?.outro
+        default:
+            guard let id = scene.mediaID else { return nil }
+            return model.project?.product?.media.first { $0.id == id }
+        }
+    }
+
     private var inspector: some View {
         Panel(width: Metrics.rightPanel) {
             PanelHeader(
@@ -565,6 +577,36 @@ struct ComposeView: View {
                                 }
                             }
                             Hint(text: model.t("compose.inspector.durationHint").replacingOccurrences(of: "{t}", with: String(format: "%.2fs", scene.estimatedDuration)), size: 9)
+                        }
+
+                        if let asset = mediaAsset(for: scene), asset.kind == .video, asset.duration > 0 {
+                            VStack(alignment: .leading, spacing: 6) {
+                                SectionLabel(text: model.t("compose.inspector.trim"))
+                                HStack(spacing: 6) {
+                                    HStack(spacing: 0) {
+                                        Button { model.updateSceneMediaStart(scene.id, start: scene.mediaStartValue - 0.1) } label: {
+                                            Image(systemName: "minus").font(.system(size: 9)).frame(width: 24, height: 26)
+                                        }
+                                        .buttonStyle(.plain)
+                                        Text(String(format: "%.1fs", scene.mediaStartValue))
+                                            .font(.system(size: 10, design: .monospaced))
+                                            .foregroundStyle(Theme.text)
+                                            .frame(maxWidth: .infinity)
+                                        Button { model.updateSceneMediaStart(scene.id, start: scene.mediaStartValue + 0.1) } label: {
+                                            Image(systemName: "plus").font(.system(size: 9)).frame(width: 24, height: 26)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                    .background(RoundedRectangle(cornerRadius: 6).fill(Theme.bg))
+                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.stroke, lineWidth: 1))
+                                    AppButton(title: model.t("compose.inspector.trimReset"), compact: true) {
+                                        model.updateSceneMediaStart(scene.id, start: 0)
+                                    }
+                                }
+                                Hint(text: model.t("compose.inspector.trimHint")
+                                    .replacingOccurrences(of: "{total}", with: String(format: "%.1fs", asset.duration))
+                                    .replacingOccurrences(of: "{start}", with: String(format: "%.1fs", scene.mediaStartValue)), size: 9)
+                            }
                         }
 
                         VStack(alignment: .leading, spacing: 6) {

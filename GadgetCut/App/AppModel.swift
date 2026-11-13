@@ -481,8 +481,31 @@ final class AppModel: ObservableObject {
     func updateSceneMedia(_ id: UUID, mediaID: UUID) {
         guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
         project.scenes[index].mediaID = mediaID
+        project.scenes[index].mediaStart = nil
         project.touch()
         self.project = project
+    }
+
+    func updateSceneMediaStart(_ id: UUID, start: Double) {
+        guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
+        let scene = project.scenes[index]
+        let asset = mediaAsset(for: scene, in: project)
+        let available = max(0, (asset?.duration ?? 0) - 0.1)
+        project.scenes[index].mediaStart = min(max(start, 0), available)
+        project.touch()
+        self.project = project
+    }
+
+    private func mediaAsset(for scene: Scene, in project: Project) -> MediaAsset? {
+        switch scene.kind {
+        case .intro:
+            return project.intro
+        case .outro:
+            return project.outro
+        default:
+            guard let id = scene.mediaID else { return nil }
+            return project.product?.media.first(where: { $0.id == id })
+        }
     }
 
     func updateSceneMotion(_ id: UUID, motion: MotionKind) {

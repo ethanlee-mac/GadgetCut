@@ -22,6 +22,7 @@ struct PreviewCanvas: View {
     var onSubtitleMove: ((SubtitlePosition) -> Void)? = nil
 
     @State private var dragOrigin: SubtitlePosition?
+    @State private var renderer = PreviewRenderer()
 
     private var style: SubtitleStyle { project.subtitle.style(for: aspect) }
     private var position: SubtitlePosition { project.subtitle.position(for: aspect) }
@@ -63,22 +64,15 @@ struct PreviewCanvas: View {
     }
 
     private var composedImage: NSImage? {
-        let timeline = TimelineBuilder.build(scenes: [scene])
-        guard let timed = timeline.scenes.first else { return nil }
-        let composer = FrameComposer(
+        renderer.image(
             project: project,
+            scene: scene,
             aspect: aspect,
-            timeline: timeline,
-            size: aspect.previewSize,
-            useVideoFrames: false,
             language: language,
-            drawsSubtitles: true,
-            counterIndex: sceneIndex,
-            counterCount: sceneCount
+            sceneIndex: sceneIndex,
+            sceneCount: sceneCount,
+            progress: localProgress
         )
-        let progress = min(max(localProgress, 0), 1)
-        guard let cg = composer.render(at: timed.duration * progress) else { return nil }
-        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 
     // MARK: Subtitle interaction
@@ -159,6 +153,79 @@ struct PreviewCanvas: View {
                 y: stageSize.height * (safe.minY + safe.height / 2)
             )
             .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Preview renderer
+
+/// Keeps one `FrameComposer` (and its video readers) alive across SwiftUI body
+/// updates. Rebuilding per playback tick would restart decoding from the trim
+/// start every frame; structural changes still rebuild, caption edits only update.
+@MainActor
+final class PreviewRenderer {
+    private var composer: FrameComposer?
+    private var signature = ""
+
+    func image(
+        project: Project,
+        scene: Scene,
+        aspect: Aspect,
+        language: AppLanguage,
+        sceneIndex: Int,
+        sceneCount: Int,
+        progress: Double
+    ) -> NSImage? {
+        let timeline = TimelineBuilder.build(scenes: [scene])
+        guard let timed = timeline.scenes.first else { return nil }
+        let asset = mediaAsset(for: scene, project: project)
+        let key = [
+            scene.id.uuidString,
+            scene.kind.rawValue,
+            scene.mediaID?.uuidString ?? "-",
+            String(format: "%.3f", scene.mediaStartValue),
+            asset?.localPath ?? "-",
+            aspect.rawValue,
+            language.rawValue,
+            String(sceneIndex),
+            String(sceneCount)
+        ].joined(separator: "|")
+
+        if composer == nil || key != signature {
+            composer = FrameComposer(
+                project: project,
+                aspect: aspect,
+                timeline: timeline,
+                size: aspect.previewSize,
+                useVideoFrames: true,
+                language: language,
+                drawsSubtitles: true,
+                counterIndex: sceneIndex,
+                counterCount: sceneCount
+            )
+            signature = key
+        } else {
+            composer?.update(project: project, timeline: timeline)
+        }
+
+        let clamped = min(max(progress, 0), 1)
+        guard let composer = composer,
+              let cg = composer.render(at: timed.duration * clamped) else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+
+    private func mediaAsset(for scene: Scene, project: Project) -> MediaAsset? {
+        switch scene.kind {
+        case .intro:
+            return project.intro
+        case .outro:
+            return project.outro
+        default:
+            if let id = scene.mediaID,
+               let asset = project.product?.media.first(where: { $0.id == id }) {
+                return asset
+            }
+            return project.product?.primaryImage
+        }
     }
 }
 

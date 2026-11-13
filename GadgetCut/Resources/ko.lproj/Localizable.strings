@@ -190,6 +190,9 @@
 "compose.inspector.duration" = "길이";
 "compose.inspector.durationHint" = "문장에서 추정한 값: {t}. TTS가 이 값을 대체합니다.";
 "compose.inspector.fit" = "맞추기";
+"compose.inspector.trim" = "영상 시작점";
+"compose.inspector.trimReset" = "처음";
+"compose.inspector.trimHint" = "원본 {total} · {start}부터 사용.";
 "compose.inspector.ttsMatched" = "TTS 일치";
 "compose.inspector.transition" = "전환";
 "compose.inspector.duplicate" = "복제";

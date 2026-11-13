@@ -190,6 +190,9 @@
 "compose.inspector.duration" = "Duration";
 "compose.inspector.durationHint" = "Estimated from the sentence: {t}. TTS will replace this.";
 "compose.inspector.fit" = "Fit";
+"compose.inspector.trim" = "Video start";
+"compose.inspector.trimReset" = "Start";
+"compose.inspector.trimHint" = "Source {total} · using from {start}.";
 "compose.inspector.ttsMatched" = "TTS-matched";
 "compose.inspector.transition" = "Transition";
 "compose.inspector.duplicate" = "Duplicate";

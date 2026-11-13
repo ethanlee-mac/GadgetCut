@@ -146,3 +146,34 @@ final class SubtitleTests: XCTestCase {
         XCTAssertNil(SubtitleRenderer.shared.render(text: "   ", keyword: nil, style: SubtitleStyle(), aspect: .landscape))
     }
 }
+
+// MARK: - Scene trim
+
+final class SceneTrimTests: XCTestCase {
+    func testLegacySceneWithoutMediaStartDecodes() throws {
+        let scene = Scene(kind: .feature, text: "Trim me", duration: 3)
+        let data = try JSONEncoder().encode(scene)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object.removeValue(forKey: "mediaStart")
+        let legacy = try JSONSerialization.data(withJSONObject: object)
+        let decoded = try JSONDecoder().decode(Scene.self, from: legacy)
+        XCTAssertEqual(decoded.mediaStartValue, 0)
+        XCTAssertNil(decoded.mediaStart)
+    }
+
+    func testMediaStartClampsToSourceDuration() {
+        var asset = MediaAsset(kind: .video)
+        asset.duration = 10
+        var scene = Scene(kind: .feature, text: "Trim me", duration: 3)
+        scene.mediaStart = 12
+        XCTAssertEqual(scene.clampedMediaStart(for: asset), 9.9, accuracy: 0.001)
+        scene.mediaStart = -2
+        XCTAssertEqual(scene.clampedMediaStart(for: asset), 0, accuracy: 0.001)
+    }
+
+    func testMediaStartWithoutDurationFallsBackToZero() {
+        var scene = Scene(kind: .feature, text: "Trim me", duration: 3)
+        scene.mediaStart = 4
+        XCTAssertEqual(scene.clampedMediaStart(for: nil), 0, accuracy: 0.001)
+    }
+}

@@ -401,10 +401,20 @@ struct Scene: Identifiable, Codable, Equatable {
     var text: String
     var keyword: String?
     var mediaID: UUID?
+    /// Offset into a video source in seconds. Optional so older project files
+    /// (written before trim support) still decode.
+    var mediaStart: Double?
     var duration: Double
     var motion: MotionKind = .kenBurns
     var transition: TransitionKind = .crossDissolve
     var isMuted: Bool = false
+
+    var mediaStartValue: Double { max(0, mediaStart ?? 0) }
+
+    func clampedMediaStart(for asset: MediaAsset?) -> Double {
+        let available = max(0, (asset?.duration ?? 0) - 0.1)
+        return min(max(mediaStartValue, 0), available)
+    }
 
     var estimatedDuration: Double {
         let characters = Double(text.count)
