@@ -390,6 +390,8 @@
 "export.stage.frames" = "Rendering frames…";
 "export.stage.frames.169" = "Rendering 16:9… (1/2)";
 "export.stage.frames.916" = "Rendering 9:16… (2/2)";
+"export.stage.frames.169.single" = "Rendering 16:9…";
+"export.stage.frames.916.single" = "Rendering 9:16…";
 "export.stage.mux" = "Writing the MP4…";
 "export.stage.done" = "Done";
 "export.intro.kicker" = "TODAY'S GADGET";
@@ -399,8 +401,15 @@
 "export.hud.cancel" = "Cancel export";
 "export.hud.aspect" = "{r} · 1080p30";
 "export.hud.eta" = "About {t} left";
+"export.aspect.label" = "Export aspect";
+"export.aspect.hint" = "Render only the selected ratio";
+"export.aspect.current" = "Current";
+"export.aspect.landscape" = "16:9";
+"export.aspect.portrait" = "9:16";
+"export.aspect.both" = "Both";
 "export.sheet.title" = "Export complete";
 "export.sheet.message" = "Both 16:9 and 9:16 files are ready.";
+"export.sheet.message.single" = "Your {r} file is ready.";
 "export.sheet.fallback" = "Some lines used the macOS system voice because the local Qwen voice was not available.";
 "export.sheet.reveal" = "Reveal in Finder";
 "export.sheet.close" = "Close";

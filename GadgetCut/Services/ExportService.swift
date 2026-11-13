@@ -37,10 +37,14 @@ final class ExportService {
         project: Project,
         settings: AppSettings,
         language: AppLanguage,
+        aspects: [Aspect] = Aspect.allCases,
         progress: @escaping @Sendable (Double, String) -> Void
     ) async throws -> Result {
         guard !project.scenes.isEmpty else {
             throw AppError(.render, 2, messageKey: "error.render.export", detail: "no scenes")
+        }
+        guard !aspects.isEmpty else {
+            throw AppError(.render, 2, messageKey: "error.render.export", detail: "no aspects")
         }
         let outputFolder = URL(fileURLWithPath: settings.outputFolder.isEmpty ? project.outputFolder : settings.outputFolder)
         do {
@@ -109,14 +113,22 @@ final class ExportService {
         )
         progress(0.45, "export.stage.audioReady")
 
-        // 4. Frames + mux for each aspect
+        // 4. Frames + mux for each requested aspect
         var outputs: [URL] = []
-        let aspects = Aspect.allCases
         for (aspectIndex, aspect) in aspects.enumerated() {
             try Task.checkCancellation()
             let base = 0.45 + 0.50 * (Double(aspectIndex) / Double(aspects.count))
             let span = 0.50 / Double(aspects.count)
-            let frameKey = aspect == .landscape ? "export.stage.frames.169" : "export.stage.frames.916"
+            let frameKey: String
+            if aspects.count == 1 {
+                frameKey = aspect == .landscape
+                    ? "export.stage.frames.169.single"
+                    : "export.stage.frames.916.single"
+            } else {
+                frameKey = aspect == .landscape
+                    ? "export.stage.frames.169"
+                    : "export.stage.frames.916"
+            }
             let videoURL = try renderVideo(
                 project: project,
                 aspect: aspect,

@@ -54,6 +54,31 @@ enum Aspect: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+// MARK: - Export aspect
+
+/// What the user asked to render. `.current` follows the preview aspect so the
+/// common case (export what you see) is one click, while `.both` keeps the
+/// original 16:9 + 9:16 batch behavior available.
+enum ExportAspectChoice: String, Codable, CaseIterable, Identifiable, Hashable {
+    case current
+    case landscape
+    case portrait
+    case both
+
+    var id: String { rawValue }
+
+    var localizationKey: String { "export.aspect.\(rawValue)" }
+
+    func aspects(current: Aspect) -> [Aspect] {
+        switch self {
+        case .current: return [current]
+        case .landscape: return [.landscape]
+        case .portrait: return [.portrait]
+        case .both: return Aspect.allCases
+        }
+    }
+}
+
 // MARK: - Subtitle
 
 struct SubtitlePosition: Codable, Equatable {

@@ -107,7 +107,7 @@ struct ExportHUD: View {
                 }
                 .padding(.top, 10)
                 HStack(spacing: 6) {
-                    Text(model.t("export.hud.aspect").replacingOccurrences(of: "{r}", with: "16:9 → 9:16"))
+                    Text(model.t("export.hud.aspect").replacingOccurrences(of: "{r}", with: model.exportAspectSummary))
                         .font(.system(size: 9, design: .monospaced))
                         .foregroundStyle(Theme.text3)
                     Spacer()
@@ -160,7 +160,7 @@ struct ExportCompleteSheet: View {
                     Text(model.t("export.sheet.title"))
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Theme.text)
-                    Text(model.t("export.sheet.message"))
+                    Text(model.exportSheetMessage)
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.text2)
                 }

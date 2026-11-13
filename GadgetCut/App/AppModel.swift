@@ -57,6 +57,8 @@ final class AppModel: ObservableObject {
     @Published var playhead: Double = 0
     @Published var isPlaying = false
     @Published var exportPhase: ExportPhase = .idle
+    @Published var exportAspectChoice: ExportAspectChoice = .current
+    @Published private(set) var lastExportAspects: [Aspect] = []
     @Published var exportStartedAt: Date?
     @Published var exportRenderStartedAt: Date?
     @Published var showExportSheet = false
@@ -217,6 +219,29 @@ final class AppModel: ObservableObject {
         case .failed: return "error.render.export"
         case .idle: return ""
         }
+    }
+
+    /// Aspects resolved from the picker. `.current` follows the preview so
+    /// exporting what the user is looking at stays the default.
+    var exportAspects: [Aspect] {
+        exportAspectChoice.aspects(current: aspect)
+    }
+
+    /// The aspects actually rendered by the last export. Used by the HUD and
+    /// completion sheet so a single-aspect run does not claim both files exist.
+    var renderedAspects: [Aspect] {
+        lastExportAspects.isEmpty ? exportAspects : lastExportAspects
+    }
+
+    var exportAspectSummary: String {
+        renderedAspects.map(\.label).joined(separator: renderedAspects.count > 1 ? " → " : "")
+    }
+
+    var exportSheetMessage: String {
+        guard renderedAspects.count == 1, let only = renderedAspects.first else {
+            return t("export.sheet.message")
+        }
+        return t("export.sheet.message.single").replacingOccurrences(of: "{r}", with: only.label)
     }
 
     var exportURLs: [URL] {
@@ -750,16 +775,19 @@ final class AppModel: ObservableObject {
 
     func startExport() {
         guard canExport, let project else { return }
+        let aspects = exportAspects
+        guard !aspects.isEmpty else { return }
         // The preview and the exporter both draw with CoreText; letting the
         // preview timer run during export races the background renderer.
         pause()
         exportTask?.cancel()
         exportUsedFallbackVoice = false
         showExportSheet = false
+        lastExportAspects = aspects
         exportStartedAt = Date()
         exportRenderStartedAt = nil
         exportPhase = .preparing
-        logger.info("Export", "[FEATURE] start · \(project.scenes.count) scenes · \(project.title)")
+        logger.info("Export", "[FEATURE] start · \(project.scenes.count) scenes · \(project.title) · \(aspects.map(\.label).joined(separator: "+"))")
 
         let settings = settingsStore.settings
         let language = settingsStore.language
@@ -769,7 +797,8 @@ final class AppModel: ObservableObject {
                 let result = try await exporter.export(
                     project: project,
                     settings: settings,
-                    language: language
+                    language: language,
+                    aspects: aspects
                 ) { fraction, message in
                     Task { @MainActor [weak self] in
                         guard let self, self.isExporting else { return }

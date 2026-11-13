@@ -2,6 +2,19 @@ import AVFoundation
 import XCTest
 @testable import GadgetCut
 
+final class ExportAspectChoiceTests: XCTestCase {
+    func testCurrentFollowsPreviewAspect() {
+        XCTAssertEqual(ExportAspectChoice.current.aspects(current: .landscape), [.landscape])
+        XCTAssertEqual(ExportAspectChoice.current.aspects(current: .portrait), [.portrait])
+    }
+
+    func testExplicitChoices() {
+        XCTAssertEqual(ExportAspectChoice.landscape.aspects(current: .portrait), [.landscape])
+        XCTAssertEqual(ExportAspectChoice.portrait.aspects(current: .landscape), [.portrait])
+        XCTAssertEqual(ExportAspectChoice.both.aspects(current: .portrait), [.landscape, .portrait])
+    }
+}
+
 /// End-to-end export smoke test: one product scene plus intro/outro cards,
 /// rendered to both aspect ratios through the real TTS → mix → frames → mux path.
 /// The local Qwen model is not required; the macOS `say` fallback is accepted.
@@ -92,5 +105,68 @@ final class ExportPipelineTests: XCTestCase {
             XCTAssertEqual(abs(size.width), expected.width, accuracy: 1)
             XCTAssertEqual(abs(size.height), expected.height, accuracy: 1)
         }
+    }
+
+    func testSingleAspectExportRendersOnlyRequestedRatio() async throws {
+        let heroURL = try XCTUnwrap(
+            Bundle.main.url(forResource: "product-hero", withExtension: "jpg", subdirectory: "SampleMedia")
+                ?? Bundle.main.url(forResource: "product-hero", withExtension: "jpg"),
+            "bundled sample media missing"
+        )
+        var hero = MediaAsset(localPath: heroURL.path, kind: .image)
+        hero.status = .ready
+        hero.pixelWidth = 1200
+        hero.pixelHeight = 1200
+        hero.fileName = "product-hero.jpg"
+
+        let product = Product(source: SampleLibrary.payload, media: [hero])
+        let scene = Scene(
+            productID: product.id,
+            kind: .hook,
+            text: "세로 영상만 빠르게 내보내는 테스트입니다.",
+            keyword: "세로",
+            mediaID: hero.id,
+            duration: 1.2
+        )
+        var project = Project(title: "Single aspect", products: [product], scenes: [scene])
+
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GadgetCutSingleAspectTests", isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        var settings = AppSettings()
+        settings.outputFolder = folder.path
+        settings.useIntroOutro = false
+        settings.ttsFallbackEnabled = true
+        settings.ttsVenvPath = folder.appendingPathComponent("missing-venv").path
+        project.outputFolder = folder.path
+
+        let exporter = ExportService()
+        let messages = MessageLog()
+        let result = try await exporter.export(
+            project: project,
+            settings: settings,
+            language: .ko,
+            aspects: [.portrait]
+        ) { _, message in
+            messages.append(message)
+        }
+
+        XCTAssertEqual(result.urls.count, 1, "only the requested aspect should be rendered")
+        let output = try XCTUnwrap(result.urls.first)
+        XCTAssertTrue(output.lastPathComponent.contains(Aspect.portrait.rawValue))
+        XCTAssertFalse(output.lastPathComponent.contains(Aspect.landscape.rawValue))
+        XCTAssertTrue(messages.snapshot.contains("export.stage.frames.916.single"))
+
+        let asset = AVURLAsset(url: output)
+        let videoTracks = try await asset.loadTracks(withMediaType: .video)
+        XCTAssertEqual(videoTracks.count, 1)
+        let size = try await videoTracks[0].load(.naturalSize)
+        XCTAssertEqual(abs(size.width), Aspect.portrait.pixelSize.width, accuracy: 1)
+        XCTAssertEqual(abs(size.height), Aspect.portrait.pixelSize.height, accuracy: 1)
+
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        XCTAssertFalse(files.contains { $0.contains(Aspect.landscape.rawValue) })
     }
 }

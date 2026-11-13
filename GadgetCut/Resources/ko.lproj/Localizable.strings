@@ -390,6 +390,8 @@
 "export.stage.frames" = "프레임 렌더링 중…";
 "export.stage.frames.169" = "16:9 렌더링 중… (1/2)";
 "export.stage.frames.916" = "9:16 렌더링 중… (2/2)";
+"export.stage.frames.169.single" = "16:9 렌더링 중…";
+"export.stage.frames.916.single" = "9:16 렌더링 중…";
 "export.stage.mux" = "MP4 작성 중…";
 "export.stage.done" = "완료";
 "export.intro.kicker" = "오늘의 가젯";
@@ -399,8 +401,15 @@
 "export.hud.cancel" = "내보내기 취소";
 "export.hud.aspect" = "{r} · 1080p30";
 "export.hud.eta" = "남은 시간 약 {t}";
+"export.aspect.label" = "내보내기 비율";
+"export.aspect.hint" = "선택한 비율만 렌더";
+"export.aspect.current" = "현재";
+"export.aspect.landscape" = "16:9";
+"export.aspect.portrait" = "9:16";
+"export.aspect.both" = "둘 다";
 "export.sheet.title" = "내보내기 완료";
 "export.sheet.message" = "16:9와 9:16 파일이 모두 준비되었습니다.";
+"export.sheet.message.single" = "{r} 파일이 준비되었습니다.";
 "export.sheet.fallback" = "로컬 Qwen 음성을 사용할 수 없어 일부 문장은 macOS 시스템 음성으로 합성했습니다.";
 "export.sheet.reveal" = "Finder에서 보기";
 "export.sheet.close" = "닫기";

@@ -450,6 +450,26 @@ struct FinishView: View {
 
             PanelDivider()
             VStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        SectionLabel(text: model.t("export.aspect.label"))
+                        Spacer()
+                        Text(model.t("export.aspect.hint"))
+                            .font(.system(size: 8))
+                            .foregroundStyle(Theme.text3)
+                    }
+                    SegmentedControl(
+                        items: ExportAspectChoice.allCases,
+                        title: { choice in
+                            if choice == .current {
+                                return "\(model.t(choice.localizationKey)) \(model.aspect.label)"
+                            }
+                            return model.t(choice.localizationKey)
+                        },
+                        selection: $model.exportAspectChoice,
+                        compact: true
+                    )
+                }
                 HStack(spacing: 6) {
                     AppButton(title: model.t("finish.testPlayback"), systemName: "play", compact: true, wide: true) {
                         model.togglePlayback()

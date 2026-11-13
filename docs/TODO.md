@@ -85,6 +85,11 @@
   - 증상: 취소 직후 `exportPhase = .idle` → HUD 페이드아웃 중 `exportMessageKey == ""` → `L10n.string("")` assertionFailure(SIGTRAP).
   - 수정: `L10n.string`이 빈 키를 "메시지 없음"으로 처리하도록 가드. `LocalizationTests.testEmptyKeyIsNotAnAssertion` 추가.
   - 검증: Export 시작 → 취소 → `cancelled by user` 로그, 프로세스 유지, 새 크래시 리포트 없음.
+- [x] **T-032** 단일 비율 Export 선택
+  - `ExportAspectChoice`(현재/16:9/9:16/둘 다) 추가. 기본 `현재`는 미리보기 비율만 렌더해 Export 시간을 절반으로 줄인다.
+  - `ExportService.export(aspects:)`가 요청 비율만 순차 렌더. HUD는 단일 비율에서 `16:9 · 1080p30`, 완료 시트는 `16:9 파일이 준비되었습니다.`로 표시.
+  - 다듬기 우측 인스펙터 하단에 비율 선택 추가. ⌘E/메뉴 Export도 같은 선택을 사용.
+  - 검증: `ExportAspectChoiceTests` 2 + `testSingleAspectExportRendersOnlyRequestedRatio`(9:16 1개만 생성·169 파일 없음·프레임 메시지 확인) 통과.
 - [~] **T-027** TTS 발음 사전 + RTF 0.3 목표 재검토
   - 발음 사전 완료: `가젯`→`가제트`, `USB-C`→`유에스비 씨`, `140W`→`백사십 와트` 등 12항목. 자막 원문은 유지.
   - RTF 재검토(2026-11-13): 워밍업 이후 0.59~0.81, 첫 문장 2.76~3.77(모델 로드). 데몬은 문장 사이 모델을 유지하므로 추가 이득은 모델 교체·양자화·병렬 합성뿐.
