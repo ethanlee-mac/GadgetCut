@@ -12,6 +12,7 @@ import Foundation
 final class ExportService {
     struct Result {
         let urls: [URL]
+        let sidecars: [URL]
         let sceneDurations: [UUID: Double]
         let usedFallbackVoice: Bool
         let totalDuration: Double
@@ -115,10 +116,12 @@ final class ExportService {
 
         // 4. Frames + mux for each requested aspect
         var outputs: [URL] = []
+        let framesBase = 0.45
+        let framesSpan = 0.48
         for (aspectIndex, aspect) in aspects.enumerated() {
             try Task.checkCancellation()
-            let base = 0.45 + 0.50 * (Double(aspectIndex) / Double(aspects.count))
-            let span = 0.50 / Double(aspects.count)
+            let base = framesBase + framesSpan * (Double(aspectIndex) / Double(aspects.count))
+            let span = framesSpan / Double(aspects.count)
             let frameKey: String
             if aspects.count == 1 {
                 frameKey = aspect == .landscape
@@ -144,14 +147,64 @@ final class ExportService {
             try await mux(videoURL: videoURL, audioURL: audioURL, to: outputURL)
             try? fileManager.removeItem(at: videoURL)
             outputs.append(outputURL)
-            progress(base + span * 1.0, "export.stage.done")
             DebugLogger.shared.perf("Export", "\(aspect.label) → \(outputURL.lastPathComponent)")
         }
 
+        // 5. Sidecars: SRT, description, per-aspect thumbnail
+        var sidecars: [URL] = []
+        let wantsSidecars = settings.exportSRT || settings.exportDescription || settings.exportThumbnail
+        if wantsSidecars {
+            try Task.checkCancellation()
+            progress(0.94, "export.stage.sidecars")
+            let runBase = uniqueRunBase(folder: outputFolder, title: project.title)
+            var step = 0
+            let totalSteps = (settings.exportSRT ? 1 : 0)
+                + (settings.exportDescription ? 1 : 0)
+                + (settings.exportThumbnail ? aspects.count : 0)
+            func nextProgress() {
+                step += 1
+                progress(0.94 + 0.05 * (Double(step) / Double(max(totalSteps, 1))), "export.stage.sidecars")
+            }
+
+            if settings.exportSRT {
+                let url = outputFolder.appendingPathComponent("\(runBase).srt")
+                try ExportExtras.srt(timeline: timeline).write(to: url, atomically: true, encoding: .utf8)
+                sidecars.append(url)
+                DebugLogger.shared.info("Export", "SRT → \(url.lastPathComponent)")
+                nextProgress()
+            }
+            if settings.exportDescription {
+                let url = outputFolder.appendingPathComponent("\(runBase).txt")
+                try ExportExtras.description(project: project, language: language)
+                    .write(to: url, atomically: true, encoding: .utf8)
+                sidecars.append(url)
+                DebugLogger.shared.info("Export", "description → \(url.lastPathComponent)")
+                nextProgress()
+            }
+            if settings.exportThumbnail {
+                for aspect in aspects {
+                    try Task.checkCancellation()
+                    let url = outputFolder.appendingPathComponent("\(runBase)-thumb-\(aspect.rawValue).png")
+                    try writeThumbnail(
+                        project: project,
+                        aspect: aspect,
+                        timeline: timeline,
+                        language: language,
+                        to: url
+                    )
+                    sidecars.append(url)
+                    DebugLogger.shared.info("Export", "thumbnail \(aspect.label) → \(url.lastPathComponent)")
+                    nextProgress()
+                }
+            }
+        }
+
+        progress(1.0, "export.stage.done")
         try? fileManager.removeItem(at: audioURL)
         await tts.shutdown()
         return Result(
             urls: outputs,
+            sidecars: sidecars,
             sceneDurations: sceneDurations,
             usedFallbackVoice: fallbackUsed,
             totalDuration: timeline.totalDuration
@@ -512,6 +565,59 @@ final class ExportService {
     }
 
     // MARK: Output naming
+
+    // MARK: Sidecars
+
+    /// Renders the hook scene as a still. The composition is the same one used
+    /// for the preview and the video, so the thumbnail matches the film's look.
+    private func writeThumbnail(
+        project: Project,
+        aspect: Aspect,
+        timeline: Timeline,
+        language: AppLanguage,
+        to url: URL
+    ) throws {
+        let composer = FrameComposer(
+            project: project,
+            aspect: aspect,
+            timeline: timeline,
+            size: aspect.pixelSize,
+            useVideoFrames: false,
+            language: language
+        )
+        let hook = timeline.scenes.first { $0.scene.kind == .hook }
+            ?? timeline.scenes.first { $0.scene.kind != .intro && $0.scene.kind != .outro }
+            ?? timeline.scenes.first
+        guard let hook else {
+            throw AppError(.render, 1, messageKey: "error.render.export", detail: "no thumbnail scene")
+        }
+        let local = min(max(hook.duration * 0.35, 0.5), max(hook.duration - 0.05, 0.5))
+        guard let image = composer.render(at: hook.start + local) else {
+            throw AppError(.render, 1, messageKey: "error.render.export", detail: "thumbnail frame")
+        }
+        let representation = NSBitmapImageRep(cgImage: image)
+        guard let data = representation.representation(using: .png, properties: [:]) else {
+            throw AppError(.render, 1, messageKey: "error.render.export", detail: "thumbnail png")
+        }
+        try data.write(to: url, options: .atomic)
+    }
+
+    /// Sidecars from the same run share a base name. If a previous export in
+    /// the same minute used it, append a counter so nothing is overwritten.
+    private func uniqueRunBase(folder: URL, title: String) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmm"
+        let slug = Self.slug(title)
+        let stamp = formatter.string(from: Date())
+        let existing = Set((try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? [])
+        var base = "\(slug)-\(stamp)"
+        var counter = 2
+        while existing.contains(where: { $0.hasPrefix(base) }) {
+            base = "\(slug)-\(stamp)-\(counter)"
+            counter += 1
+        }
+        return base
+    }
 
     private func uniqueOutputURL(folder: URL, title: String, aspect: Aspect) -> URL {
         let slug = Self.slug(title)

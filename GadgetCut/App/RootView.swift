@@ -169,13 +169,13 @@ struct ExportCompleteSheet: View {
             .padding(.bottom, 16)
 
             VStack(spacing: 6) {
-                ForEach(model.exportURLs, id: \.self) { url in
+                ForEach(model.exportFileURLs, id: \.self) { url in
                     HStack(spacing: 10) {
-                        Image(systemName: "film")
+                        Image(systemName: icon(for: url))
                             .font(.system(size: 12))
-                            .foregroundStyle(Theme.cyan)
+                            .foregroundStyle(tint(for: url))
                             .frame(width: 26, height: 26)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.cyan.opacity(0.08)))
+                            .background(RoundedRectangle(cornerRadius: 6).fill(tint(for: url).opacity(0.08)))
                         VStack(alignment: .leading, spacing: 1) {
                             Text(url.lastPathComponent)
                                 .font(.system(size: 10.5, weight: .medium))
@@ -228,11 +228,38 @@ struct ExportCompleteSheet: View {
         .background(Theme.bg)
     }
 
+    private func icon(for url: URL) -> String {
+        switch url.pathExtension.lowercased() {
+        case "srt": return "captions.bubble"
+        case "txt": return "doc.text"
+        case "png": return "photo"
+        default: return "film"
+        }
+    }
+
+    private func tint(for url: URL) -> Color {
+        switch url.pathExtension.lowercased() {
+        case "srt": return Theme.cyan
+        case "txt": return Theme.success
+        case "png": return Theme.warning
+        default: return Theme.cyan
+        }
+    }
+
     private func detail(for url: URL) -> String {
-        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
-        let size = (attributes?[.size] as? NSNumber)?.doubleValue ?? 0
-        let megabytes = size / 1_048_576
-        return String(format: "MP4 · H.264/AAC · %.1f MB", megabytes)
+        switch url.pathExtension.lowercased() {
+        case "srt":
+            return model.t("export.sheet.srt")
+        case "txt":
+            return model.t("export.sheet.description")
+        case "png":
+            return model.t("export.sheet.thumbnail")
+        default:
+            let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+            let size = (attributes?[.size] as? NSNumber)?.doubleValue ?? 0
+            let megabytes = size / 1_048_576
+            return String(format: "MP4 · H.264/AAC · %.1f MB", megabytes)
+        }
     }
 }
 

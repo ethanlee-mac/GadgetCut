@@ -277,6 +277,11 @@
 "finish.io.length" = "Intro and outro";
 "finish.io.enabled" = "Include intro and outro";
 "finish.io.note" = "Default 2.0s intro and 2.5s outro. Brand colors come from the preset.";
+"finish.io.extras" = "Export extras";
+"finish.io.srt" = "Subtitle SRT";
+"finish.io.description" = "Description text";
+"finish.io.thumbnail" = "Thumbnail PNG";
+"finish.io.extras.note" = "Saved next to the video";
 "finish.tab.style" = "Caption style";
 "finish.tab.script" = "Script";
 "finish.tab.voice" = "Voice";
@@ -392,6 +397,7 @@
 "export.stage.frames.916" = "Rendering 9:16… (2/2)";
 "export.stage.frames.169.single" = "Rendering 16:9…";
 "export.stage.frames.916.single" = "Rendering 9:16…";
+"export.stage.sidecars" = "Writing subtitles and extras…";
 "export.stage.mux" = "Writing the MP4…";
 "export.stage.done" = "Done";
 "export.intro.kicker" = "TODAY'S GADGET";
@@ -407,9 +413,15 @@
 "export.aspect.landscape" = "16:9";
 "export.aspect.portrait" = "9:16";
 "export.aspect.both" = "Both";
+"export.description.price" = "Price";
+"export.description.market" = "Marketplace";
+"export.description.link" = "Product link";
 "export.sheet.title" = "Export complete";
 "export.sheet.message" = "Both 16:9 and 9:16 files are ready.";
 "export.sheet.message.single" = "Your {r} file is ready.";
+"export.sheet.srt" = "SRT · subtitles";
+"export.sheet.description" = "TXT · description";
+"export.sheet.thumbnail" = "PNG · thumbnail";
 "export.sheet.fallback" = "Some lines used the macOS system voice because the local Qwen voice was not available.";
 "export.sheet.reveal" = "Reveal in Finder";
 "export.sheet.close" = "Close";

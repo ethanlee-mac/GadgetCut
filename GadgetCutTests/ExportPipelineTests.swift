@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import XCTest
 @testable import GadgetCut
@@ -165,6 +166,24 @@ final class ExportPipelineTests: XCTestCase {
         let size = try await videoTracks[0].load(.naturalSize)
         XCTAssertEqual(abs(size.width), Aspect.portrait.pixelSize.width, accuracy: 1)
         XCTAssertEqual(abs(size.height), Aspect.portrait.pixelSize.height, accuracy: 1)
+
+        XCTAssertEqual(result.sidecars.count, 3, "SRT + description + portrait thumbnail")
+        let srtURL = try XCTUnwrap(result.sidecars.first { $0.pathExtension == "srt" })
+        let srt = try String(contentsOf: srtURL, encoding: .utf8)
+        XCTAssertTrue(srt.hasPrefix("1\n00:00:00,000 --> 00:00:01,200\n세로 영상만 빠르게 내보내는 테스트입니다."))
+
+        let descriptionURL = try XCTUnwrap(result.sidecars.first { $0.pathExtension == "txt" })
+        let description = try String(contentsOf: descriptionURL, encoding: .utf8)
+        XCTAssertTrue(description.hasPrefix("Single aspect"))
+        XCTAssertTrue(description.contains("가격: USD 46.10"))
+        XCTAssertTrue(description.contains("마켓: ALIEXPRESS"))
+        XCTAssertTrue(description.contains("https://www.aliexpress.com/item/1005006842.html"))
+
+        let thumbnailURL = try XCTUnwrap(result.sidecars.first { $0.pathExtension == "png" })
+        XCTAssertTrue(thumbnailURL.lastPathComponent.contains("thumb-\(Aspect.portrait.rawValue)"))
+        let thumbnail = try XCTUnwrap(NSBitmapImageRep(data: try Data(contentsOf: thumbnailURL)))
+        XCTAssertEqual(thumbnail.pixelsWide, Int(Aspect.portrait.pixelSize.width))
+        XCTAssertEqual(thumbnail.pixelsHigh, Int(Aspect.portrait.pixelSize.height))
 
         let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         XCTAssertFalse(files.contains { $0.contains(Aspect.landscape.rawValue) })

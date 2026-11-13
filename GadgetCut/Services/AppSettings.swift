@@ -24,8 +24,45 @@ struct AppSettings: Codable, Equatable {
     var ttsFallbackEnabled: Bool = true
     var ttsNormalizationEnabled: Bool = true
     var ttsSpeed: Double = 1.0
+    var exportSRT: Bool = true
+    var exportDescription: Bool = true
+    var exportThumbnail: Bool = true
 
     static let defaultsKey = "GadgetCut.settings.v1"
+
+    init() {}
+
+    /// Decodes with defaults for keys added after the first release. Without
+    /// this, a new non-optional setting would make `load()` fall back to the
+    /// whole defaults object and silently discard the user's configuration.
+    init(from decoder: Decoder) throws {
+        self.init()
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        language = try container.decodeIfPresent(AppLanguage.self, forKey: .language) ?? language
+        llmBaseURL = try container.decodeIfPresent(String.self, forKey: .llmBaseURL) ?? llmBaseURL
+        llmModel = try container.decodeIfPresent(String.self, forKey: .llmModel) ?? llmModel
+        llmTemperature = try container.decodeIfPresent(Double.self, forKey: .llmTemperature) ?? llmTemperature
+        ttsModelPath = try container.decodeIfPresent(String.self, forKey: .ttsModelPath) ?? ttsModelPath
+        ttsVenvPath = try container.decodeIfPresent(String.self, forKey: .ttsVenvPath) ?? ttsVenvPath
+        voiceRefPath = try container.decodeIfPresent(String.self, forKey: .voiceRefPath) ?? voiceRefPath
+        voiceRefTextPath = try container.decodeIfPresent(String.self, forKey: .voiceRefTextPath) ?? voiceRefTextPath
+        outputFolder = try container.decodeIfPresent(String.self, forKey: .outputFolder) ?? outputFolder
+        stylePresetID = try container.decodeIfPresent(String.self, forKey: .stylePresetID) ?? stylePresetID
+        safeZoneInset = try container.decodeIfPresent(Double.self, forKey: .safeZoneInset) ?? safeZoneInset
+        bgmPath = try container.decodeIfPresent(String.self, forKey: .bgmPath) ?? bgmPath
+        bgmVolumeDB = try container.decodeIfPresent(Double.self, forKey: .bgmVolumeDB) ?? bgmVolumeDB
+        bgmDucking = try container.decodeIfPresent(Bool.self, forKey: .bgmDucking) ?? bgmDucking
+        useIntroOutro = try container.decodeIfPresent(Bool.self, forKey: .useIntroOutro) ?? useIntroOutro
+        autoDownloadMedia = try container.decodeIfPresent(Bool.self, forKey: .autoDownloadMedia) ?? autoDownloadMedia
+        includeProductVideo = try container.decodeIfPresent(Bool.self, forKey: .includeProductVideo) ?? includeProductVideo
+        skipLowResolution = try container.decodeIfPresent(Bool.self, forKey: .skipLowResolution) ?? skipLowResolution
+        ttsFallbackEnabled = try container.decodeIfPresent(Bool.self, forKey: .ttsFallbackEnabled) ?? ttsFallbackEnabled
+        ttsNormalizationEnabled = try container.decodeIfPresent(Bool.self, forKey: .ttsNormalizationEnabled) ?? ttsNormalizationEnabled
+        ttsSpeed = try container.decodeIfPresent(Double.self, forKey: .ttsSpeed) ?? ttsSpeed
+        exportSRT = try container.decodeIfPresent(Bool.self, forKey: .exportSRT) ?? exportSRT
+        exportDescription = try container.decodeIfPresent(Bool.self, forKey: .exportDescription) ?? exportDescription
+        exportThumbnail = try container.decodeIfPresent(Bool.self, forKey: .exportThumbnail) ?? exportThumbnail
+    }
 
     static func load() -> AppSettings {
         guard let data = UserDefaults.standard.data(forKey: defaultsKey),

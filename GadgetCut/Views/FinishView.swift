@@ -839,6 +839,24 @@ struct FinishView: View {
                 Spacer()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 5) {
+                SectionLabel(text: model.t("finish.io.extras"))
+                Toggle(model.t("finish.io.srt"), isOn: Binding(get: { model.settingsStore.settings.exportSRT }, set: { model.settingsStore.settings.exportSRT = $0 }))
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.text2)
+                Toggle(model.t("finish.io.description"), isOn: Binding(get: { model.settingsStore.settings.exportDescription }, set: { model.settingsStore.settings.exportDescription = $0 }))
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.text2)
+                Toggle(model.t("finish.io.thumbnail"), isOn: Binding(get: { model.settingsStore.settings.exportThumbnail }, set: { model.settingsStore.settings.exportThumbnail = $0 }))
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.text2)
+                Hint(text: model.t("finish.io.extras.note"), size: 8.5)
+                Spacer()
+            }
+            .frame(width: 190, alignment: .leading)
         }
     }
 

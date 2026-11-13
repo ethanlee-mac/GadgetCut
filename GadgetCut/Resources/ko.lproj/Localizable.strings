@@ -277,6 +277,11 @@
 "finish.io.length" = "인트로·아웃트로";
 "finish.io.enabled" = "인트로·아웃트로 포함";
 "finish.io.note" = "기본 인트로 2.0초, 아웃트로 2.5초. 브랜드 색은 프리셋을 따릅니다.";
+"finish.io.extras" = "함께 내보내기";
+"finish.io.srt" = "자막 SRT";
+"finish.io.description" = "설명란 텍스트";
+"finish.io.thumbnail" = "썸네일 PNG";
+"finish.io.extras.note" = "영상과 같은 폴더에 저장";
 "finish.tab.style" = "자막 스타일";
 "finish.tab.script" = "대본";
 "finish.tab.voice" = "음성";
@@ -392,6 +397,7 @@
 "export.stage.frames.916" = "9:16 렌더링 중… (2/2)";
 "export.stage.frames.169.single" = "16:9 렌더링 중…";
 "export.stage.frames.916.single" = "9:16 렌더링 중…";
+"export.stage.sidecars" = "자막·설명란·썸네일 준비 중…";
 "export.stage.mux" = "MP4 작성 중…";
 "export.stage.done" = "완료";
 "export.intro.kicker" = "오늘의 가젯";
@@ -407,9 +413,15 @@
 "export.aspect.landscape" = "16:9";
 "export.aspect.portrait" = "9:16";
 "export.aspect.both" = "둘 다";
+"export.description.price" = "가격";
+"export.description.market" = "마켓";
+"export.description.link" = "구매 링크";
 "export.sheet.title" = "내보내기 완료";
 "export.sheet.message" = "16:9와 9:16 파일이 모두 준비되었습니다.";
 "export.sheet.message.single" = "{r} 파일이 준비되었습니다.";
+"export.sheet.srt" = "SRT · 자막";
+"export.sheet.description" = "TXT · 설명란";
+"export.sheet.thumbnail" = "PNG · 썸네일";
 "export.sheet.fallback" = "로컬 Qwen 음성을 사용할 수 없어 일부 문장은 macOS 시스템 음성으로 합성했습니다.";
 "export.sheet.reveal" = "Finder에서 보기";
 "export.sheet.close" = "닫기";

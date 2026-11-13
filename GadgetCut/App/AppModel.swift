@@ -59,6 +59,7 @@ final class AppModel: ObservableObject {
     @Published var exportPhase: ExportPhase = .idle
     @Published var exportAspectChoice: ExportAspectChoice = .current
     @Published private(set) var lastExportAspects: [Aspect] = []
+    @Published private(set) var exportSidecarURLs: [URL] = []
     @Published var exportStartedAt: Date?
     @Published var exportRenderStartedAt: Date?
     @Published var showExportSheet = false
@@ -247,6 +248,12 @@ final class AppModel: ObservableObject {
     var exportURLs: [URL] {
         if case .finished(let urls) = exportPhase { return urls }
         return []
+    }
+
+    /// Video first, then SRT/TXT/PNG extras. The completion sheet and Reveal
+    /// in Finder show the whole set.
+    var exportFileURLs: [URL] {
+        exportURLs + exportSidecarURLs
     }
 
     // MARK: Import
@@ -784,6 +791,7 @@ final class AppModel: ObservableObject {
         exportUsedFallbackVoice = false
         showExportSheet = false
         lastExportAspects = aspects
+        exportSidecarURLs = []
         exportStartedAt = Date()
         exportRenderStartedAt = nil
         exportPhase = .preparing
@@ -843,6 +851,7 @@ final class AppModel: ObservableObject {
             self.project = project
         }
         exportUsedFallbackVoice = result.usedFallbackVoice
+        exportSidecarURLs = result.sidecars
         exportPhase = .finished(urls: result.urls)
         exportStartedAt = nil
         exportRenderStartedAt = nil
@@ -862,7 +871,7 @@ final class AppModel: ObservableObject {
     }
 
     func revealExport() {
-        let urls = exportURLs
+        let urls = exportFileURLs
         guard !urls.isEmpty else { return }
         NSWorkspace.shared.activateFileViewerSelecting(urls)
     }
