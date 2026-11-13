@@ -451,8 +451,15 @@ struct ComposeView: View {
                     previewVoice(scene)
                 }
                 .help(model.t("compose.ttsPreview.help"))
-                AppButton(title: model.t("compose.regenerate"), systemName: "sparkles", compact: true, disabled: true) {}
-                    .help(model.t("compose.regenerate.help"))
+                AppButton(
+                    title: model.rewritingSceneID == scene.id ? model.t("compose.rewriting") : model.t("compose.regenerate"),
+                    systemName: model.rewritingSceneID == scene.id ? "hourglass" : "sparkles",
+                    compact: true,
+                    disabled: model.rewritingSceneID != nil || scene.kind == .intro || scene.kind == .outro
+                ) {
+                    Task { await model.rewriteScene(scene.id) }
+                }
+                .help(model.t("compose.regenerate.help"))
             }
             .padding(.horizontal, 10)
             .padding(.top, 8)

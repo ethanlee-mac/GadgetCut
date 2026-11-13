@@ -180,7 +180,8 @@
 "compose.ttsPreviewing" = "합성 중…";
 "compose.ttsPreview.help" = "현재 장면을 Export와 같은 목소리로 미리듣습니다. 첫 요청은 모델 로딩으로 오래 걸릴 수 있습니다.";
 "compose.regenerate" = "다시 쓰기";
-"compose.regenerate.help" = "장면 단위 재작성은 다음 단계에서 제공됩니다.";
+"compose.rewriting" = "다시 쓰는 중…";
+"compose.regenerate.help" = "이 장면만 다시 씁니다. API 키가 있으면 LLM을, 없으면 로컬 대안을 사용하며 나머지 장면은 그대로 둡니다.";
 "compose.keyword.hint" = "자막 안에서 강조됩니다";
 "compose.inspector.title" = "인스펙터";
 "compose.inspector.subtitleEmpty" = "선택된 장면 없음";

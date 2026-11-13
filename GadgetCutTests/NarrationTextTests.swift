@@ -74,4 +74,85 @@ final class NarrationTextTests: XCTestCase {
         XCTAssertTrue(draft.scenes.contains { $0.kind == .feature && $0.text.hasPrefix("140W PD3.1") })
         XCTAssertTrue(draft.scenes.contains { $0.kind == .price && $0.text == "ASOMETECH 충전 스테이션, 지금 USD 46.10예요" })
     }
+
+    func testCapRespectsLimitAtWordBoundary() {
+        let text = "This is a deliberately long narration sentence that should be shortened before it becomes a subtitle line"
+        let capped = NarrationText.cap(text, limit: 40)
+        XCTAssertLessThanOrEqual(capped.count, 40)
+        XCTAssertFalse(capped.hasSuffix(" "))
+        XCTAssertFalse(capped.hasSuffix("sub"), "must not cut mid-word: \(capped)")
+    }
+
+    func testFirstKeywordSkipsNumbersAndUnits() {
+        XCTAssertEqual(NarrationText.firstKeyword("140W PD3.1 charging is supported."), "charging")
+        XCTAssertNil(NarrationText.firstKeyword("140W 3.1"))
+    }
+
+    @MainActor
+    func testLocalRewriteIsDeterministicAndChangesTheScene() {
+        let product = PickImportService.makeProduct(from: PickPayload(
+            v: 2,
+            title: "ASOMETECH 충전 스테이션, 4개의 자동 감김식 USB-C 케이블, TFT 디스플레이",
+            priceText: "USD 46.10",
+            images: ["https://example.com/1.jpg"],
+            features: garbledFeatures,
+            description: productDescription
+        ))
+        let service = ScriptService()
+        let draft = service.localDraft(product: product, language: .ko)
+        let scenes = SceneFactory.scenes(from: draft, product: product)
+        guard let hook = scenes.first(where: { $0.kind == .hook }) else {
+            return XCTFail("local draft must contain a hook scene")
+        }
+
+        let first = service.localRewrite(product: product, scene: hook, allScenes: scenes, language: .ko)
+        let second = service.localRewrite(product: product, scene: hook, allScenes: scenes, language: .ko)
+
+        XCTAssertEqual(first, second)
+        XCTAssertNotEqual(first.text, hook.text)
+        XCTAssertLessThanOrEqual(first.text.count, 80)
+        guard let keyword = first.keyword else {
+            return XCTFail("rewritten hook should highlight the price")
+        }
+        XCTAssertTrue(first.text.contains(keyword), "keyword must appear in the sentence: \(keyword) / \(first.text)")
+    }
+
+    @MainActor
+    func testLocalRewriteFeatureAvoidsRepeatingSiblingScenes() {
+        let product = PickImportService.makeProduct(from: PickPayload(
+            v: 2,
+            title: "ASOMETECH 충전 스테이션, 4개의 자동 감김식 USB-C 케이블, TFT 디스플레이",
+            priceText: "USD 46.10",
+            images: ["https://example.com/1.jpg"],
+            features: ["140W output", "8-port hub", "TFT display"],
+            description: nil
+        ))
+        let service = ScriptService()
+        let draft = service.localDraft(product: product, language: .en)
+        let scenes = SceneFactory.scenes(from: draft, product: product)
+        guard let feature = scenes.first(where: { $0.kind == .feature }) else {
+            return XCTFail("local draft must contain a feature scene")
+        }
+
+        let rewrite = service.localRewrite(product: product, scene: feature, allScenes: scenes, language: .en)
+        XCTAssertNotEqual(rewrite.text, feature.text)
+        XCTAssertFalse(scenes.filter { $0.id != feature.id }.map(\.text).contains(rewrite.text))
+        XCTAssertLessThanOrEqual(rewrite.text.count, 80)
+    }
+
+    func testDecodeRewriteAcceptsFencedJSONAndFixesStaleKeyword() throws {
+        let raw = """
+        ```json
+        {"text": "This 140W charger is smaller than it looks", "keyword": "nonexistent"}
+        ```
+        """
+        let rewrite = try PromptLibrary.decodeRewrite(raw)
+        XCTAssertEqual(rewrite.text, "This 140W charger is smaller than it looks")
+        XCTAssertEqual(rewrite.keyword, "This")
+    }
+
+    func testDecodeRewriteRejectsEmptyOrTooShortText() {
+        XCTAssertThrowsError(try PromptLibrary.decodeRewrite(#"{"text":"short"}"#))
+        XCTAssertThrowsError(try PromptLibrary.decodeRewrite("not json"))
+    }
 }

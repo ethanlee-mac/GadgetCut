@@ -68,6 +68,9 @@ final class AppModel: ObservableObject {
     @Published var showDebugPanel = false
     @Published var lastTokenUsage: ScriptService.TokenUsage?
     @Published var isGeneratingPreview = false
+    /// Non-nil while a single scene is being rewritten. The compose editor uses
+    /// it to disable the button and show progress without blocking other edits.
+    @Published var rewritingSceneID: UUID?
 
     // MARK: Dependencies
 
@@ -535,6 +538,41 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: Scene editing
+
+    /// Rewrites a single scene without touching the rest of the timeline.
+    /// The service falls back to a deterministic local alternative when no API
+    /// key is configured or both LLM attempts fail, so this never dead-ends.
+    func rewriteScene(_ id: UUID) async {
+        guard rewritingSceneID == nil,
+              let product,
+              let current = project,
+              let index = current.scenes.firstIndex(where: { $0.id == id }) else { return }
+        let scene = current.scenes[index]
+        rewritingSceneID = id
+        defer { rewritingSceneID = nil }
+        logger.info("Script", "[FEATURE] rewrite scene · \(scene.kind.rawValue)")
+
+        let result = await scriptService.rewriteScene(
+            product: product,
+            scene: scene,
+            allScenes: current.scenes,
+            settings: settingsStore.settings,
+            apiKey: settingsStore.apiKey,
+            language: settingsStore.language
+        )
+
+        // Re-read the project after the await: the user may have edited another
+        // scene while the request was in flight.
+        guard var live = self.project,
+              let liveIndex = live.scenes.firstIndex(where: { $0.id == id }) else { return }
+        live.scenes[liveIndex].text = result.rewrite.text
+        live.scenes[liveIndex].keyword = result.rewrite.keyword
+        live.scenes[liveIndex].duration = live.scenes[liveIndex].estimatedDuration
+        live.touch()
+        self.project = live
+        lastTokenUsage = result.usage ?? lastTokenUsage
+        logger.info("Script", "rewrote scene \(id.uuidString.prefix(8)) · source=\(result.source.rawValue) · \(result.rewrite.text.count) chars")
+    }
 
     func selectScene(_ id: UUID) {
         selectedSceneID = id

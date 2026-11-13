@@ -58,6 +58,27 @@ enum NarrationText {
         return cut
     }
 
+    /// Caps arbitrary narration text (used by the per-scene rewrite) at the
+    /// same 80-character subtitle budget, keeping word and clause boundaries.
+    static func cap(_ text: String, limit: Int = 80) -> String {
+        shorten(clean(text), maxLength: limit)
+    }
+
+    /// Picks a short, non-numeric token to highlight in the rewritten sentence.
+    /// Numbers, prices and units are skipped because the price scene already
+    /// highlights the price itself.
+    static func firstKeyword(_ text: String) -> String? {
+        let tokens = text.split(whereSeparator: { $0 == " " || $0 == "," || $0 == "." || $0 == "!" || $0 == "?" })
+        for token in tokens {
+            let word = String(token).trimmingCharacters(in: CharacterSet(charactersIn: "\"'()[]·…"))
+            guard (2...14).contains(word.count) else { continue }
+            guard word.rangeOfCharacter(from: .letters) != nil else { continue }
+            guard word.rangeOfCharacter(from: .decimalDigits) == nil else { continue }
+            return word
+        }
+        return nil
+    }
+
     // MARK: Helpers
 
     /// Cuts over-long text at a comma (clause) boundary first, then at a word

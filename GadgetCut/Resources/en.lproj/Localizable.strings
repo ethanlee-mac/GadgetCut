@@ -180,7 +180,8 @@
 "compose.ttsPreviewing" = "Synthesizing…";
 "compose.ttsPreview.help" = "Previews this scene with the same voice Export uses. The first request can take a while while the model loads.";
 "compose.regenerate" = "Rewrite";
-"compose.regenerate.help" = "Scene-level rewrite is planned for a later pass.";
+"compose.rewriting" = "Rewriting…";
+"compose.regenerate.help" = "Rewrites only this scene with the configured LLM, or with a local alternative when no key is set. The other scenes stay as they are.";
 "compose.keyword.hint" = "Highlighted inside the caption";
 "compose.inspector.title" = "Inspector";
 "compose.inspector.subtitleEmpty" = "No scene selected";

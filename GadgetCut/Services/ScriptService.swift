@@ -21,6 +21,17 @@ final class ScriptService {
         var total: Int
     }
 
+    struct SceneRewrite: Equatable {
+        var text: String
+        var keyword: String?
+    }
+
+    struct SceneRewriteResult {
+        var rewrite: SceneRewrite
+        var source: Source
+        var usage: TokenUsage?
+    }
+
     private let session: URLSession
 
     init() {
@@ -61,6 +72,125 @@ final class ScriptService {
             }
         }
         throw AppError(.net, 2, messageKey: "error.net.script", detail: lastError.localizedDescription)
+    }
+
+    // MARK: Scene rewrite
+
+    /// Rewrites exactly one scene and keeps the rest of the script untouched.
+    /// Without an API key (or after two failed attempts) the deterministic local
+    /// alternative is returned instead, so the button always does something.
+    func rewriteScene(
+        product: Product,
+        scene: Scene,
+        allScenes: [Scene],
+        settings: AppSettings,
+        apiKey: String,
+        language: AppLanguage
+    ) async -> SceneRewriteResult {
+        let fallback = localRewrite(product: product, scene: scene, allScenes: allScenes, language: language)
+        guard !apiKey.trimmingCharacters(in: .whitespaces).isEmpty else {
+            DebugLogger.shared.info("Script", "scene rewrite · local draft (no API key)")
+            return SceneRewriteResult(rewrite: fallback, source: .local, usage: nil)
+        }
+
+        let prompt = PromptLibrary.rewritePrompt(language: language)
+        let user = PromptLibrary.rewriteMessage(
+            product: product,
+            scene: scene,
+            allScenes: allScenes,
+            language: language
+        )
+        var lastError: Error = AppError.llmFailed
+        for attempt in 1...2 {
+            do {
+                let response = try await request(prompt: prompt, user: user, settings: settings, apiKey: apiKey)
+                let rewrite = try PromptLibrary.decodeRewrite(response.content)
+                DebugLogger.shared.info("Script", "scene rewrite ok · attempt \(attempt) · tokens \(response.usage?.total ?? 0)")
+                return SceneRewriteResult(rewrite: rewrite, source: .llm, usage: response.usage)
+            } catch {
+                lastError = error
+                DebugLogger.shared.warn("Script", "scene rewrite attempt \(attempt) failed: \(error.localizedDescription)")
+                if attempt == 1 {
+                    try? await Task.sleep(nanoseconds: 700_000_000)
+                }
+            }
+        }
+        DebugLogger.shared.warn("Script", "scene rewrite falling back to local alternative: \(lastError.localizedDescription)")
+        return SceneRewriteResult(rewrite: fallback, source: .local, usage: nil)
+    }
+
+    /// Deterministic alternate phrasing used when the LLM is unavailable.
+    func localRewrite(product: Product, scene: Scene, allScenes: [Scene], language: AppLanguage) -> SceneRewrite {
+        let source = product.source
+        let ko = language.resolvedCode == "ko"
+        let price = source.resolvedPrice
+        let keywordPrice = price.replacingOccurrences(of: "USD ", with: "$")
+        let shortTitle = NarrationText.shortTitle(source.resolvedTitle)
+        let used = Set(allScenes.filter { $0.id != scene.id }.map { $0.text })
+        let featureCandidates = NarrationText.lines(features: source.features, description: source.description, limit: 4)
+            .filter { !used.contains($0) }
+        let nextFeature = featureCandidates.first ?? NarrationText.lines(
+            features: source.features,
+            description: source.description,
+            limit: 4
+        ).first
+
+        let text: String
+        let keyword: String?
+        switch scene.kind {
+        case .hook:
+            if ko {
+                let options = [
+                    "\(shortTitle), \(keywordPrice)면 살 만한가?",
+                    "이 가격에 이 구성이라고? \(shortTitle)",
+                    "\(keywordPrice)짜리 \(shortTitle), 진짜 쓸 만할까?"
+                ]
+                let pick = options.first { $0 != scene.text } ?? options[0]
+                text = pick
+                keyword = keywordPrice
+            } else {
+                let options = [
+                    "\(shortTitle) for \(keywordPrice)? Is it worth it?",
+                    "This \(shortTitle) costs only \(keywordPrice)?",
+                    "\(keywordPrice) for this \(shortTitle)? Let's check."
+                ]
+                let pick = options.first { $0 != scene.text } ?? options[0]
+                text = pick
+                keyword = keywordPrice
+            }
+        case .feature:
+            if let line = nextFeature, line != scene.text {
+                text = line
+                keyword = NarrationText.firstKeyword(line)
+            } else if ko {
+                text = "쓸수록 편한 디테일까지 잘 챙긴 \(shortTitle)입니다"
+                keyword = "디테일"
+            } else {
+                text = "The details make this \(shortTitle) feel more polished"
+                keyword = "details"
+            }
+        case .price:
+            if ko {
+                text = "\(shortTitle), 지금 \(keywordPrice)에 만나볼 수 있어요"
+                keyword = keywordPrice
+            } else {
+                text = "\(shortTitle) is available now for \(keywordPrice)"
+                keyword = keywordPrice
+            }
+        case .cta:
+            if ko {
+                text = "자세한 정보와 구매 링크는 설명란에서 확인하세요"
+                keyword = "설명란"
+            } else {
+                text = "Check the description for details and the purchase link"
+                keyword = "description"
+            }
+        case .intro, .outro:
+            text = scene.text
+            keyword = scene.keyword
+        }
+        let capped = NarrationText.cap(text, limit: 80)
+        return SceneRewrite(text: capped, keyword: keyword)
     }
 
     // MARK: HTTP
@@ -240,6 +370,89 @@ enum PromptLibrary {
         ]
         let data = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         return String(data: data, encoding: .utf8) ?? "{}"
+    }
+
+    // MARK: Scene rewrite prompt
+
+    static func rewritePrompt(language: AppLanguage) -> String {
+        let languageLine = language.resolvedCode == "ko"
+            ? "Write the new narration in natural Korean. Keep product and unit names in their original form."
+            : "Write the new narration in natural English."
+        return """
+        You rewrite exactly one scene of a short product video script.
+        Rules:
+        - Keep the same scene intent (hook, feature, price or call to action).
+        - 8 to 24 words; it is spoken in one breath and also shown as one subtitle.
+        - Never exceed 80 characters.
+        - Do not repeat any of the sibling scenes verbatim.
+        - Do not invent specs, prices, discounts or claims that are not in the product data.
+        - Return JSON only: {"text": "...", "keyword": "..."}.
+        - "keyword" is one short token that already appears in "text"; use "" if none fits.
+        """ + "\n" + languageLine
+    }
+
+    static func rewriteMessage(
+        product: Product,
+        scene: Scene,
+        allScenes: [Scene],
+        language: AppLanguage
+    ) -> String {
+        let source = product.source
+        let siblings: [[String: Any]] = allScenes
+            .filter { $0.id != scene.id }
+            .map { ["kind": $0.kind.rawValue, "text": $0.text] }
+        let payload: [String: Any] = [
+            "title": source.resolvedTitle,
+            "price": source.resolvedPrice,
+            "marketplace": source.resolvedMarketplace,
+            "features": source.features,
+            "description": source.description ?? "",
+            "language": language.resolvedCode,
+            "scene": [
+                "kind": scene.kind.rawValue,
+                "text": scene.text,
+                "keyword": scene.keyword ?? ""
+            ],
+            "siblingScenes": siblings
+        ]
+        guard let data = try? JSONSerialization.data(
+            withJSONObject: payload,
+            options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        ) else { return "{}" }
+        return String(data: data, encoding: .utf8) ?? "{}"
+    }
+
+    static func decodeRewrite(_ raw: String) throws -> ScriptService.SceneRewrite {
+        let cleaned = stripFences(raw)
+        guard let start = cleaned.firstIndex(of: "{"),
+              let end = cleaned.lastIndex(of: "}"),
+              start <= end else {
+            throw AppError(.net, 2, messageKey: "error.net.script", detail: "No JSON object in rewrite completion")
+        }
+        let json = String(cleaned[start...end])
+        struct Payload: Decodable {
+            let text: String
+            let keyword: String?
+        }
+        guard let data = json.data(using: .utf8) else {
+            throw AppError(.net, 2, messageKey: "error.net.script", detail: "Not UTF-8")
+        }
+        let payload: Payload
+        do {
+            payload = try JSONDecoder().decode(Payload.self, from: data)
+        } catch {
+            throw AppError(.net, 2, messageKey: "error.net.script", detail: "Rewrite decode failed: \(error)")
+        }
+        let text = NarrationText.cap(payload.text, limit: 80)
+        guard (8...80).contains(text.count) else {
+            throw AppError(.net, 2, messageKey: "error.net.script", detail: "Rewrite length \(text.count) outside 8...80")
+        }
+        var keyword = payload.keyword?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let value = keyword, !value.isEmpty, !text.localizedCaseInsensitiveContains(value) {
+            keyword = NarrationText.firstKeyword(text)
+        }
+        if keyword?.isEmpty == true { keyword = nil }
+        return ScriptService.SceneRewrite(text: text, keyword: keyword)
     }
 
     static func decodeDraft(_ raw: String) throws -> ScriptDraft {
