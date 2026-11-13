@@ -64,7 +64,15 @@
   - `PreviewRenderer`가 `FrameComposer`/`VideoSource`를 유지해 재생 중 재디코딩 제거. 후진 스크럽·점프는 리더 재시작.
   - 장면별 `mediaStart` 트림(0.1s 스텝·처음으로·소스 길이 클램프), 기존 프로젝트는 `mediaStart` 없이 디코드.
   - 검증: VideoSource 2 + PreviewRenderer 3 테스트, 540p 60프레임 0.47초(128.8fps debug).
-- [ ] **T-026** Golden frame 픽셀 diff (hook/feature/price/cta × 16:9/9:16)
+- [x] **T-026** Golden frame 픽셀 diff (hook/feature/price/cta × 16:9/9:16)
+  - `GoldenFrameTests`: 4종 × 2비율 = 8장을 540p로 렌더, `GadgetCutTests/Golden/*.png`와 비교. MAE < 1.0, 변경 픽셀 < 0.5%.
+  - 골든이 없으면 소스 옆에 생성 후 1회 실패 → 검토·커밋·재실행. 의도된 시각 변경은 해당 PNG 삭제 후 재생성.
+  - 기준 이미지: 샘플 상품 히어로(1200×1200), ko, motion none/cut, 3초 장면의 40% 지점.
+- [x] **T-028** macOS 26 CoreText 동시 그리기 크래시 수정
+  - 증상: 긴 Export 중 `drawPricePill`의 `size(withAttributes:)`에서 `TAttributes::ApplyFont` → "attempt to insert nil object" SIGABRT.
+  - 원인: 프리뷰(메인)와 Export(백그라운드)가 동시에 AppKit/CoreText 텍스트를 그림. 1080p 2스레드 스트레스로 재현(1초 내), 단일 스레드는 12,000프레임 안정.
+  - 수정: `RenderGate`(NSRecursiveLock)로 `FrameComposer.render`·`SubtitleRenderer.render` 직렬화, Export 시작 시 재생 정지, Export 중 프리뷰 비활성, 프리뷰 프레임 캐시.
+  - 검증: 20초 타임라인 Export와 프리뷰 557프레임 동시 실행 → 양 비율 2개 완료·크래시 없음(`GADGETCUT_STRESS=1` opt-in 테스트).
 - [~] **T-027** TTS 발음 사전 + RTF 0.3 목표 재검토
   - 발음 사전 완료: `가젯`→`가제트`, `USB-C`→`유에스비 씨`, `140W`→`백사십 와트` 등 12항목. 자막 원문은 유지.
   - 남은 일: RTF 0.3 목표 달성 여부 재검토(현재 0.6~0.97, 1.0 미만). 모델·문장 분할·캐시 튜닝은 별도 스파이크.

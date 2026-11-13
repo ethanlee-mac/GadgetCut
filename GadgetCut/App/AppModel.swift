@@ -635,7 +635,7 @@ final class AppModel: ObservableObject {
     }
 
     func play() {
-        guard !scenes.isEmpty else { return }
+        guard !isExporting, !scenes.isEmpty else { return }
         if playhead >= timeline.totalDuration - 0.05 { playhead = 0 }
         playbackBase = playhead
         playbackStartedAt = Date()
@@ -725,6 +725,9 @@ final class AppModel: ObservableObject {
 
     func startExport() {
         guard canExport, let project else { return }
+        // The preview and the exporter both draw with CoreText; letting the
+        // preview timer run during export races the background renderer.
+        pause()
         exportTask?.cancel()
         exportUsedFallbackVoice = false
         showExportSheet = false

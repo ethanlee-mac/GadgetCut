@@ -19,6 +19,7 @@ struct PreviewCanvas: View {
     var isSubtitleSelected: Bool = false
     var isEditable: Bool = true
     var language: AppLanguage = .system
+    var isActive: Bool = true
     var onSubtitleMove: ((SubtitlePosition) -> Void)? = nil
 
     @State private var dragOrigin: SubtitlePosition?
@@ -64,7 +65,8 @@ struct PreviewCanvas: View {
     }
 
     private var composedImage: NSImage? {
-        renderer.image(
+        guard isActive else { return nil }
+        return renderer.image(
             project: project,
             scene: scene,
             aspect: aspect,
@@ -79,7 +81,7 @@ struct PreviewCanvas: View {
 
     @ViewBuilder
     private func subtitleOverlay(scale: CGFloat, stageSize: CGSize) -> some View {
-        if scene.kind != .intro, scene.kind != .outro,
+        if isActive, scene.kind != .intro, scene.kind != .outro,
            let output = SubtitleRenderer.shared.render(
                text: scene.text,
                keyword: scene.keyword,
@@ -165,6 +167,9 @@ struct PreviewCanvas: View {
 final class PreviewRenderer {
     private var composer: FrameComposer?
     private var signature = ""
+    private var lastKey = ""
+    private var lastProject: Project?
+    private var lastImage: NSImage?
 
     func image(
         project: Project,
@@ -208,9 +213,20 @@ final class PreviewRenderer {
         }
 
         let clamped = min(max(progress, 0), 1)
+        // SwiftUI re-evaluates this body for unrelated state (e.g. export
+        // progress). Reuse the last frame unless the picture actually changed.
+        let frameKey = key + "|" + String(Int((clamped * 240).rounded()))
+        if frameKey == lastKey, project == lastProject, let lastImage {
+            return lastImage
+        }
+
         guard let composer = composer,
               let cg = composer.render(at: timed.duration * clamped) else { return nil }
-        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        lastKey = frameKey
+        lastProject = project
+        lastImage = image
+        return image
     }
 
     private func mediaAsset(for scene: Scene, project: Project) -> MediaAsset? {

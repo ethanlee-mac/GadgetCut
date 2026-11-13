@@ -80,30 +80,32 @@ final class FrameComposer {
     }
 
     func render(timed: TimedScene, localTime: Double, overall: Double) -> CGImage? {
-        guard width > 1, height > 1 else { return nil }
-        guard let context = CGContext(
-            data: nil,
-            width: Int(width.rounded()),
-            height: Int(height.rounded()),
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-        ) else { return nil }
+        RenderGate.synchronized {
+            guard width > 1, height > 1 else { return nil }
+            guard let context = CGContext(
+                data: nil,
+                width: Int(width.rounded()),
+                height: Int(height.rounded()),
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+            ) else { return nil }
 
-        context.setShouldAntialias(true)
-        context.setFillColor(bg.cgColor)
-        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        context.translateBy(x: 0, y: height)
-        context.scaleBy(x: 1, y: -1)
+            context.setShouldAntialias(true)
+            context.setFillColor(bg.cgColor)
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            context.translateBy(x: 0, y: height)
+            context.scaleBy(x: 1, y: -1)
 
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
 
-        draw(timed: timed, localTime: localTime, overall: overall, context: context)
+            draw(timed: timed, localTime: localTime, overall: overall, context: context)
 
-        NSGraphicsContext.restoreGraphicsState()
-        return context.makeImage()
+            NSGraphicsContext.restoreGraphicsState()
+            return context.makeImage()
+        }
     }
 
     // MARK: Scene dispatch

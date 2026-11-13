@@ -1,5 +1,13 @@
 # CHANGELOG — GadgetCut
 
+## 2026-11-13 — P1.2 크래시 수정 · Golden frames
+- **macOS 26 CoreText 동시 그리기 크래시 수정**: 긴 Export 중 프리뷰와 Export가 동시에 AppKit 텍스트를 그리면 `TAttributes::ApplyFont`에서 "attempt to insert nil object"로 SIGABRT. 1080p 2스레드 스트레스로 재현(1초 내), 단일 스레드는 12,000프레임 안정.
+- `RenderGate`(NSRecursiveLock)로 `FrameComposer.render`·`SubtitleRenderer.render`를 직렬화. Export 시작 시 재생 정지, Export 중 프리뷰 비활성, 프리뷰 프레임 캐시로 불필요한 재렌더 제거.
+- 검증: 20초 타임라인 Export + 프리뷰 557프레임 동시 실행 → 16:9/9:16 2개 완료, 크래시 없음. `GADGETCUT_STRESS=1` opt-in 테스트로 재현 경로 유지.
+- **Golden frame 픽셀 diff 도입(T-026)**: hook/feature/price/cta × 16:9/9:16 8장을 540p로 고정. MAE < 1.0, 변경 픽셀 < 0.5% 허용. 골든 없으면 생성 후 1회 실패하는 워크플로.
+- 테스트 51개(1 skip) / 21.7초 통과. 신규: RenderGate 직렬화·재진입, Golden 8장, Export+프리뷰 동시성 스트레스(opt-in).
+- perf/cache 영향: Export 중 프리뷰 렌더 제거로 메인 스레드 경합 없음. 프리뷰는 동일 프레임 재사용. Export 속도 변화 없음(16:9 23.3fps, 9:16 20.7fps).
+
 ## 2026-11-13 — P1.1 영상 프리뷰·트림
 - 미리보기가 영상 장면을 실제 소스 프레임으로 재생. `PreviewRenderer`가 `FrameComposer`/`VideoSource`를 유지해 30fps 재생 틱마다 처음부터 재디코딩하지 않는다.
 - `VideoSource`에 후진 스크럽·큰 점프 시 리더 재시작 seek 추가. 540p 60프레임 0.47초(128.8fps, debug) — 30fps 예산 여유.

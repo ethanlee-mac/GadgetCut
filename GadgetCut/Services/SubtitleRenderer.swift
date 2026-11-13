@@ -27,6 +27,12 @@ final class SubtitleRenderer {
     private let cacheLimit = 90
 
     func render(text: String, keyword: String?, style: SubtitleStyle, aspect: Aspect) -> Output? {
+        RenderGate.synchronized {
+            renderLocked(text: text, keyword: keyword, style: style, aspect: aspect)
+        }
+    }
+
+    private func renderLocked(text: String, keyword: String?, style: SubtitleStyle, aspect: Aspect) -> Output? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let key = cacheKey(text: trimmed, keyword: keyword, style: style, aspect: aspect)

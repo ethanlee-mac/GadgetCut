@@ -236,6 +236,7 @@ struct FinishView: View {
                         showGuides: showGuides,
                         isSubtitleSelected: true,
                         isEditable: true,
+                        isActive: !model.isExporting,
                         onSubtitleMove: { model.setSubtitlePosition($0) }
                     )
                     .frame(maxWidth: 680, maxHeight: 380)
@@ -312,6 +313,7 @@ struct FinishView: View {
             Badge(text: "540p", color: Theme.text2)
         }
         .frame(height: 28)
+        .disabled(model.isExporting)
     }
 
     // MARK: Subtitle inspector

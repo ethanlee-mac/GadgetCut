@@ -1,0 +1,158 @@
+import AppKit
+import XCTest
+@testable import GadgetCut
+
+/// Pixel snapshots for the four product-scene kinds in both aspect ratios.
+///
+/// Frames are rendered at 540p (the preview size) to keep the committed PNGs
+/// small while still exercising the shared `FrameComposer` layout. Missing
+/// goldens are written next to this file and fail once; review, commit, rerun.
+/// Delete a golden to regenerate it after an intentional visual change.
+final class GoldenFrameTests: XCTestCase {
+    private let cases: [(kind: SceneKind, text: String, keyword: String)] = [
+        (.hook, "이게 46달러라고? 140와트 충전 스테이션이에요.", "46달러"),
+        (.feature, "USB-C 케이블 네 개가 자동으로 감겨요.", "자동으로"),
+        (.price, "지금 46달러, 이 가격이면 바로 사야죠.", "46달러"),
+        (.cta, "링크는 설명란에 있어요. 지금 확인하세요.", "설명란")
+    ]
+
+    func testProductSceneGoldenFrames() throws {
+        let project = try makeProject()
+        let goldenDirectory = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("Golden", isDirectory: true)
+        try FileManager.default.createDirectory(at: goldenDirectory, withIntermediateDirectories: true)
+
+        for aspect in Aspect.allCases {
+            for (index, item) in cases.enumerated() {
+                let scene = project.scenes[index]
+                let timeline = TimelineBuilder.build(scenes: [scene])
+                let composer = FrameComposer(
+                    project: project,
+                    aspect: aspect,
+                    timeline: timeline,
+                    size: aspect.previewSize,
+                    useVideoFrames: false,
+                    language: .ko,
+                    drawsSubtitles: true,
+                    counterIndex: index,
+                    counterCount: cases.count
+                )
+                let image = try XCTUnwrap(
+                    composer.render(at: scene.duration * 0.4),
+                    "render failed for \(item.kind.rawValue)-\(aspect.rawValue)"
+                )
+                let name = "\(item.kind.rawValue)-\(aspect.rawValue)"
+                let url = goldenDirectory.appendingPathComponent("\(name).png")
+
+                guard FileManager.default.fileExists(atPath: url.path) else {
+                    try writePNG(image, to: url)
+                    XCTFail("Created missing golden \(name).png — review it, commit it, then rerun.")
+                    continue
+                }
+
+                let golden = try loadPNG(url)
+                let diff = try compare(image, golden)
+                XCTAssertLessThan(diff.meanAbsoluteError, 1.0, "\(name): mean channel error too high")
+                XCTAssertLessThan(diff.changedFraction, 0.005, "\(name): too many changed pixels")
+            }
+        }
+    }
+
+    // MARK: Fixture
+
+    private func makeProject() throws -> Project {
+        let heroURL = try XCTUnwrap(
+            Bundle.main.url(forResource: "product-hero", withExtension: "jpg", subdirectory: "SampleMedia")
+                ?? Bundle.main.url(forResource: "product-hero", withExtension: "jpg"),
+            "bundled sample media missing"
+        )
+        var hero = MediaAsset(localPath: heroURL.path, kind: .image)
+        hero.status = .ready
+        hero.pixelWidth = 1200
+        hero.pixelHeight = 1200
+        hero.fileName = "product-hero.jpg"
+
+        let product = Product(source: SampleLibrary.payload, media: [hero])
+        let scenes = cases.map { item -> Scene in
+            var scene = Scene(
+                productID: product.id,
+                kind: item.kind,
+                text: item.text,
+                keyword: item.keyword,
+                mediaID: hero.id,
+                duration: 3
+            )
+            scene.motion = .none
+            scene.transition = .cut
+            return scene
+        }
+        return Project(
+            title: "ASOMETECH 140W 충전 스테이션",
+            products: [product],
+            scenes: scenes
+        )
+    }
+
+    // MARK: PNG / diff
+
+    private struct Diff {
+        let meanAbsoluteError: Double
+        let changedFraction: Double
+    }
+
+    private func writePNG(_ image: CGImage, to url: URL) throws {
+        let rep = NSBitmapImageRep(cgImage: image)
+        let data = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+        try data.write(to: url)
+    }
+
+    private func loadPNG(_ url: URL) throws -> CGImage {
+        let data = try Data(contentsOf: url)
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: data))
+        return try XCTUnwrap(rep.cgImage)
+    }
+
+    private func compare(_ lhs: CGImage, _ rhs: CGImage) throws -> Diff {
+        XCTAssertEqual(lhs.width, rhs.width)
+        XCTAssertEqual(lhs.height, rhs.height)
+        let a = try pixels(lhs)
+        let b = try pixels(rhs)
+        guard a.count == b.count else { return Diff(meanAbsoluteError: 255, changedFraction: 1) }
+
+        var channelError = 0
+        var changed = 0
+        let pixelCount = lhs.width * lhs.height
+        for index in stride(from: 0, to: a.count, by: 4) {
+            let dr = abs(Int(a[index]) - Int(b[index]))
+            let dg = abs(Int(a[index + 1]) - Int(b[index + 1]))
+            let db = abs(Int(a[index + 2]) - Int(b[index + 2]))
+            channelError += dr + dg + db
+            if max(dr, max(dg, db)) > 8 { changed += 1 }
+        }
+        let mae = Double(channelError) / Double(max(pixelCount * 3, 1))
+        return Diff(meanAbsoluteError: mae, changedFraction: Double(changed) / Double(max(pixelCount, 1)))
+    }
+
+    private func pixels(_ image: CGImage) throws -> [UInt8] {
+        let width = image.width
+        let height = image.height
+        let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        var data = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = data.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width * 4,
+                space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { throw XCTSkip("could not create bitmap context") }
+        return data
+    }
+}
