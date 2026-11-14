@@ -842,6 +842,21 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: Project title
+
+    /// YouTube's title field is 100 characters. Keep the stored title inside
+    /// that budget so the description and filename never need clipping.
+    static let maxTitleLength = 100
+
+    func updateProjectTitle(_ title: String) {
+        guard var project else { return }
+        let value = String(title.prefix(Self.maxTitleLength))
+        guard project.title != value else { return }
+        project.title = value
+        project.touch()
+        self.project = project
+    }
+
     func updateSceneText(_ id: UUID, text: String) {
         guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
         project.scenes[index].text = String(text.prefix(80))

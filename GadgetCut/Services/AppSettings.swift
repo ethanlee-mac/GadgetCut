@@ -14,6 +14,7 @@ struct AppSettings: Codable, Equatable {
     var voiceRefTextPath: String = NSString(string: "~/Library/Application Support/GadgetCut/tts/voice-ref/ref.txt").expandingTildeInPath
     var outputFolder: String = NSString(string: "~/Movies/GadgetCut").expandingTildeInPath
     var stylePresetID: String = StylePreset.pricePunch.id
+    var channelName: String = ""
     var safeZoneInset: Double = 0.06
     var bgmPath: String = ""
     var bgmVolumeDB: Double = -22
@@ -52,6 +53,7 @@ struct AppSettings: Codable, Equatable {
         voiceRefTextPath = try container.decodeIfPresent(String.self, forKey: .voiceRefTextPath) ?? voiceRefTextPath
         outputFolder = try container.decodeIfPresent(String.self, forKey: .outputFolder) ?? outputFolder
         stylePresetID = try container.decodeIfPresent(String.self, forKey: .stylePresetID) ?? stylePresetID
+        channelName = try container.decodeIfPresent(String.self, forKey: .channelName) ?? channelName
         safeZoneInset = try container.decodeIfPresent(Double.self, forKey: .safeZoneInset) ?? safeZoneInset
         bgmPath = try container.decodeIfPresent(String.self, forKey: .bgmPath) ?? bgmPath
         bgmVolumeDB = try container.decodeIfPresent(Double.self, forKey: .bgmVolumeDB) ?? bgmVolumeDB

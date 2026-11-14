@@ -138,6 +138,7 @@ final class ExportService {
                 aspect: aspect,
                 timeline: timeline,
                 language: language,
+                channelName: settings.channelName,
                 progress: { fraction, message in
                     let key = message == "export.stage.frames" ? frameKey : message
                     progress(base + span * fraction * 0.86, key)
@@ -175,11 +176,16 @@ final class ExportService {
                 nextProgress()
             }
             if settings.exportDescription {
-                let url = outputFolder.appendingPathComponent("\(runBase).txt")
-                try ExportExtras.description(project: project, language: language)
-                    .write(to: url, atomically: true, encoding: .utf8)
+                let url = outputFolder.appendingPathComponent("\(runBase)-youtube.txt")
+                try ExportExtras.description(
+                    project: project,
+                    timeline: timeline,
+                    language: language,
+                    channelName: settings.channelName
+                )
+                .write(to: url, atomically: true, encoding: .utf8)
                 sidecars.append(url)
-                DebugLogger.shared.info("Export", "description → \(url.lastPathComponent)")
+                DebugLogger.shared.info("Export", "YouTube description → \(url.lastPathComponent)")
                 nextProgress()
             }
             if settings.exportThumbnail {
@@ -191,6 +197,7 @@ final class ExportService {
                         aspect: aspect,
                         timeline: timeline,
                         language: language,
+                        channelName: settings.channelName,
                         to: url
                     )
                     sidecars.append(url)
@@ -262,6 +269,7 @@ final class ExportService {
         aspect: Aspect,
         timeline: Timeline,
         language: AppLanguage,
+        channelName: String,
         progress: @escaping @Sendable (Double, String) -> Void
     ) throws -> URL {
         let size = aspect.pixelSize
@@ -308,7 +316,8 @@ final class ExportService {
             timeline: timeline,
             size: size,
             useVideoFrames: true,
-            language: language
+            language: language,
+            channelName: channelName
         )
         let started = Date()
         for frame in 0..<frameCount {
@@ -576,6 +585,7 @@ final class ExportService {
         aspect: Aspect,
         timeline: Timeline,
         language: AppLanguage,
+        channelName: String,
         to url: URL
     ) throws {
         let composer = FrameComposer(
@@ -584,7 +594,8 @@ final class ExportService {
             timeline: timeline,
             size: aspect.pixelSize,
             useVideoFrames: false,
-            language: language
+            language: language,
+            channelName: channelName
         )
         let hook = timeline.scenes.first { $0.scene.kind == .hook }
             ?? timeline.scenes.first { $0.scene.kind != .intro && $0.scene.kind != .outro }

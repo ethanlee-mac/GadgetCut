@@ -385,7 +385,9 @@ struct ComposeView: View {
                 sceneCount: model.scenes.count,
                 showGuides: false,
                 isSubtitleSelected: false,
-                isEditable: false
+                isEditable: false,
+                isActive: !model.isExporting,
+                channelName: model.settingsStore.settings.channelName
             )
             .frame(maxWidth: 660, maxHeight: 322)
             .padding(.horizontal, 18)
@@ -393,6 +395,10 @@ struct ComposeView: View {
             transport
                 .padding(.horizontal, 18)
                 .padding(.top, 4)
+
+            titleBar
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
 
             editorCard(scene)
                 .padding(.horizontal, 16)
@@ -429,6 +435,37 @@ struct ComposeView: View {
             Badge(text: "540p", color: Theme.text2)
         }
         .frame(height: 26)
+    }
+
+    /// Project-level title: the video headline, intro card, export filename
+    /// and YouTube description all use it. Scene rows below keep their own text.
+    private var titleBar: some View {
+        let title = model.project?.title ?? ""
+        let overLimit = title.count > AppModel.maxTitleLength
+        return HStack(spacing: 8) {
+            Image(systemName: "textformat.size")
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.text3)
+            Text(model.t("compose.title.label"))
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(Theme.text2)
+                .frame(width: 52, alignment: .leading)
+            TextField(model.t("compose.title.placeholder"), text: Binding(
+                get: { model.project?.title ?? "" },
+                set: { model.updateProjectTitle($0) }
+            ))
+            .textFieldStyle(.plain)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(Theme.text)
+            Text("\(title.count) / \(AppModel.maxTitleLength)")
+                .font(.system(size: 8.5, design: .monospaced))
+                .foregroundStyle(overLimit ? Theme.warning : Theme.text3)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 7).fill(Theme.bg.opacity(0.55)))
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.stroke, lineWidth: 1))
+        .help(model.t("compose.title.help"))
     }
 
     private func editorCard(_ scene: Scene) -> some View {

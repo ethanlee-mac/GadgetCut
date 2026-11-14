@@ -191,6 +191,9 @@
 "compose.rewriting" = "다시 쓰는 중…";
 "compose.regenerate.help" = "이 장면만 다시 씁니다. API 키가 있으면 LLM을, 없으면 로컬 대안을 사용하며 나머지 장면은 그대로 둡니다.";
 "compose.keyword.hint" = "자막 안에서 강조됩니다";
+"compose.title.label" = "영상 제목";
+"compose.title.placeholder" = "YouTube에 올릴 제목";
+"compose.title.help" = "영상 상단, 인트로 카드, 내보내기 파일 이름과 YouTube 설명문에 함께 쓰입니다.";
 "compose.inspector.title" = "인스펙터";
 "compose.inspector.subtitleEmpty" = "선택된 장면 없음";
 "compose.inspector.kind" = "장면 종류";
@@ -356,6 +359,9 @@
 "settings.general.appearance" = "모양";
 "settings.general.import" = "가져오기";
 "settings.general.canvas" = "캔버스와 스타일";
+"settings.channel.title" = "YouTube 채널";
+"settings.channel.placeholder" = "채널 이름 (선택)";
+"settings.channel.hint" = "영상 상단·아웃트로·설명문 해시태그에 표시됩니다. 비워 두면 영상에 이름이 표시되지 않습니다.";
 "settings.autoDownload" = "원격 미디어 내려받기";
 "settings.includeVideo" = "상품 영상 포함";
 "settings.skipLowRes" = "저해상도 이미지 선택 해제";
@@ -511,6 +517,8 @@
 "export.description.price" = "가격";
 "export.description.market" = "마켓";
 "export.description.link" = "구매 링크";
+"export.description.affiliate" = "이 링크는 제휴 링크로, 구매 시 일정 수수료를 받을 수 있습니다.";
+"export.description.chapters" = "챕터";
 "export.sheet.title" = "내보내기 완료";
 "export.sheet.message" = "16:9와 9:16 파일이 모두 준비되었습니다.";
 "export.sheet.message.single" = "{r} 파일이 준비되었습니다.";

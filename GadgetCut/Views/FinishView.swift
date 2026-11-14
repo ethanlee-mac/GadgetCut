@@ -275,9 +275,11 @@ struct FinishView: View {
                         isSubtitleSelected: true,
                         isEditable: true,
                         isActive: !model.isExporting,
+                        channelName: model.settingsStore.settings.channelName,
                         onSubtitleMove: { model.setSubtitlePosition($0) }
                     )
-                    .frame(maxWidth: 680, maxHeight: 380)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .layoutPriority(1)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 2)
 

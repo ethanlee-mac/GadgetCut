@@ -29,10 +29,10 @@ final class ExportExtrasTests: XCTestCase {
         XCTAssertTrue(srt.hasSuffix("\n"))
     }
 
-    func testSRTJoinsMultilineSceneText() {
+    func testSRTPreservesMultilineSceneText() {
         let scene = makeScene(.feature, "첫 줄\n둘째 줄", 3.0)
         let timeline = TimelineBuilder.build(scenes: [scene])
-        XCTAssertTrue(ExportExtras.srt(timeline: timeline).contains("첫 줄 둘째 줄"))
+        XCTAssertTrue(ExportExtras.srt(timeline: timeline).contains("첫 줄\n둘째 줄"))
     }
 
     func testDescriptionContainsFactsAndLink() {
@@ -56,16 +56,44 @@ final class ExportExtrasTests: XCTestCase {
             scenes: [makeScene(.hook, "이게 $46.10라고?", 3.0)]
         )
 
-        let text = ExportExtras.description(project: project, language: .ko)
+        let text = ExportExtras.description(project: project, language: .ko, channelName: "Gadget Lab")
 
         XCTAssertTrue(text.hasPrefix("ASOMETECH 충전 스테이션\n\n"))
         XCTAssertTrue(text.contains("가격: USD 46.10"))
         XCTAssertTrue(text.contains("마켓: ALIEXPRESS"))
         XCTAssertTrue(text.contains("140W PD3.1 고속 충전을 지원합니다."))
         XCTAssertTrue(text.contains("구매 링크: https://affiliate.example.com/buy"))
-        XCTAssertTrue(text.contains("#GadgetCut"))
+        XCTAssertTrue(text.contains("제휴 링크"))
+        XCTAssertTrue(text.contains("#GadgetLab"))
         XCTAssertTrue(text.contains("#ASOMETECH"))
+        XCTAssertFalse(text.contains("#GadgetCut"), "app branding must never leak into the description")
         XCTAssertFalse(text.contains("https://example.com/item"), "affiliate link should win")
+    }
+
+    func testDescriptionPutsLinkBeforeLongTextAndOmitsDisclosureWithoutAffiliate() throws {
+        var payload = PickPayload(
+            v: 2,
+            url: "https://example.com/item",
+            title: "Plain charger",
+            images: [],
+            features: [],
+            videos: [],
+            description: String(repeating: "Long source description. ", count: 40)
+        )
+        payload.affiliateUrl = nil
+        let project = Project(
+            title: "Plain charger",
+            products: [Product(source: payload, media: [])],
+            scenes: []
+        )
+
+        let text = ExportExtras.description(project: project, language: .en)
+
+        let linkRange = try XCTUnwrap(text.range(of: "Product link: https://example.com/item"))
+        let descriptionRange = try XCTUnwrap(text.range(of: "Long source description."))
+        XCTAssertLessThan(linkRange.lowerBound, descriptionRange.lowerBound)
+        XCTAssertFalse(text.contains("affiliate link"))
+        XCTAssertFalse(text.contains("#GadgetCut"))
     }
 
     func testDescriptionFallsBackToProductLink() {
@@ -114,7 +142,7 @@ final class ExportExtrasTests: XCTestCase {
             scenes: []
         )
 
-        let text = ExportExtras.description(project: project, language: .ko)
+        let text = ExportExtras.description(project: project, language: .ko, channelName: "Gadget Lab")
 
         XCTAssertTrue(text.hasPrefix("Top 2 gadgets\n\n"))
         XCTAssertTrue(text.contains("이 영상의 상품"))
@@ -122,8 +150,133 @@ final class ExportExtrasTests: XCTestCase {
         XCTAssertTrue(text.contains("https://affiliate.example.com/alpha"))
         XCTAssertTrue(text.contains("2. Beta cable — USD 20 · AMAZON"))
         XCTAssertTrue(text.contains("https://example.com/beta"))
-        XCTAssertTrue(text.contains("#GadgetCut"))
+        XCTAssertTrue(text.contains("제휴 링크"))
+        XCTAssertTrue(text.contains("#GadgetLab"))
         XCTAssertTrue(text.contains("#Alpha"))
+        XCTAssertFalse(text.contains("#GadgetCut"))
         XCTAssertFalse(text.contains("#BRAND"))
+    }
+
+    func testChannelHashtagIsDerivedFromTheChannelNameOnly() {
+        XCTAssertEqual(ExportExtras.channelHashtag("Gadget Lab"), "#GadgetLab")
+        XCTAssertEqual(ExportExtras.channelHashtag("테크 리뷰"), "#테크리뷰")
+        XCTAssertNil(ExportExtras.channelHashtag("   "))
+    }
+
+    func testChapterTimestampUsesYouTubeFormat() {
+        XCTAssertEqual(ExportExtras.chapterTimestamp(0), "0:00")
+        XCTAssertEqual(ExportExtras.chapterTimestamp(12.4), "0:12")
+        XCTAssertEqual(ExportExtras.chapterTimestamp(75), "1:15")
+        XCTAssertEqual(ExportExtras.chapterTimestamp(3725), "1:02:05")
+    }
+
+    func testRoundupAddsChaptersForThreeProducts() throws {
+        let products = (1...3).map { index in
+            Product(
+                source: PickPayload(
+                    v: 2,
+                    url: "https://example.com/\(index)",
+                    title: "Product \(index)",
+                    priceText: "USD \(index * 10)",
+                    images: [],
+                    features: [],
+                    videos: []
+                ),
+                media: []
+            )
+        }
+        let scenes = products.enumerated().map { index, product in
+            Scene(
+                productID: product.id,
+                kind: index == 0 ? .hook : .feature,
+                text: "Scene \(index + 1)",
+                keyword: nil,
+                mediaID: nil,
+                duration: 12
+            )
+        }
+        let project = Project(title: "Top 3 chargers", products: products, scenes: scenes)
+        let timeline = TimelineBuilder.build(scenes: scenes)
+
+        let text = ExportExtras.description(
+            project: project,
+            timeline: timeline,
+            language: .ko,
+            channelName: "Gadget Lab"
+        )
+
+        XCTAssertTrue(text.contains("챕터"))
+        XCTAssertTrue(text.contains("0:00 Product 1"))
+        XCTAssertTrue(text.contains("0:12 Product 2"))
+        XCTAssertTrue(text.contains("0:24 Product 3"))
+    }
+
+    func testRoundupFoldsIntroIntoTheFirstProductChapter() throws {
+        let products = (1...3).map { index in
+            Product(
+                source: PickPayload(
+                    v: 2,
+                    url: "https://example.com/\(index)",
+                    title: "Product \(index)",
+                    images: [],
+                    features: [],
+                    videos: []
+                ),
+                media: []
+            )
+        }
+        var scenes: [Scene] = [
+            Scene(productID: nil, kind: .intro, text: "Intro", keyword: nil, mediaID: nil, duration: 2)
+        ]
+        for (index, product) in products.enumerated() {
+            scenes.append(Scene(
+                productID: product.id,
+                kind: index == 0 ? .hook : .feature,
+                text: "Scene \(index + 1)",
+                keyword: nil,
+                mediaID: nil,
+                duration: 12
+            ))
+        }
+        let project = Project(title: "Top 3 chargers", products: products, scenes: scenes)
+        let timeline = TimelineBuilder.build(scenes: scenes)
+
+        let text = ExportExtras.description(project: project, timeline: timeline, language: .ko)
+
+        XCTAssertTrue(text.contains("0:00 Product 1"))
+        XCTAssertTrue(text.contains("0:14 Product 2"))
+        XCTAssertFalse(text.contains("0:00 인트로"))
+    }
+
+    func testRoundupSkipsChaptersForTwoProducts() {
+        let products = (1...2).map { index in
+            Product(
+                source: PickPayload(
+                    v: 2,
+                    url: "https://example.com/\(index)",
+                    title: "Product \(index)",
+                    images: [],
+                    features: [],
+                    videos: []
+                ),
+                media: []
+            )
+        }
+        let scenes = products.enumerated().map { index, product in
+            Scene(
+                productID: product.id,
+                kind: index == 0 ? .hook : .feature,
+                text: "Scene \(index + 1)",
+                keyword: nil,
+                mediaID: nil,
+                duration: 20
+            )
+        }
+        let project = Project(title: "Top 2", products: products, scenes: scenes)
+        let timeline = TimelineBuilder.build(scenes: scenes)
+
+        let text = ExportExtras.description(project: project, timeline: timeline, language: .ko)
+
+        XCTAssertFalse(text.contains("챕터"))
     }
 }

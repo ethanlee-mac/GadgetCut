@@ -34,6 +34,7 @@ final class GoldenFrameTests: XCTestCase {
                     size: aspect.previewSize,
                     useVideoFrames: false,
                     language: .ko,
+                    channelName: "GADGETCUT",
                     drawsSubtitles: true,
                     counterIndex: index,
                     counterCount: cases.count

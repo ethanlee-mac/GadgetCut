@@ -113,6 +113,17 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section {
+                TextField(model.t("settings.channel.placeholder"), text: binding(\.channelName))
+                    .textFieldStyle(.roundedBorder)
+            } header: {
+                Text(model.t("settings.channel.title"))
+            } footer: {
+                Text(model.t("settings.channel.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section(model.t("settings.general.import")) {
                 Toggle(model.t("settings.autoDownload"), isOn: binding(\.autoDownloadMedia))
                 Toggle(model.t("settings.includeVideo"), isOn: binding(\.includeProductVideo))

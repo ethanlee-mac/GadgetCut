@@ -20,6 +20,7 @@ struct PreviewCanvas: View {
     var isEditable: Bool = true
     var language: AppLanguage = .system
     var isActive: Bool = true
+    var channelName: String = ""
     var onSubtitleMove: ((SubtitlePosition) -> Void)? = nil
 
     @State private var dragOrigin: SubtitlePosition?
@@ -83,7 +84,8 @@ struct PreviewCanvas: View {
             language: language,
             sceneIndex: sceneIndex,
             sceneCount: sceneCount,
-            progress: localProgress
+            progress: localProgress,
+            channelName: channelName
         )
     }
 
@@ -188,7 +190,8 @@ final class PreviewRenderer {
         language: AppLanguage,
         sceneIndex: Int,
         sceneCount: Int,
-        progress: Double
+        progress: Double,
+        channelName: String = ""
     ) -> NSImage? {
         let timeline = TimelineBuilder.build(scenes: [scene])
         guard let timed = timeline.scenes.first else { return nil }
@@ -201,6 +204,7 @@ final class PreviewRenderer {
             asset?.localPath ?? "-",
             aspect.rawValue,
             language.rawValue,
+            channelName,
             String(sceneIndex),
             String(sceneCount)
         ].joined(separator: "|")
@@ -213,6 +217,7 @@ final class PreviewRenderer {
                 size: aspect.previewSize,
                 useVideoFrames: true,
                 language: language,
+                channelName: channelName,
                 drawsSubtitles: true,
                 counterIndex: sceneIndex,
                 counterCount: sceneCount

@@ -15,6 +15,7 @@ final class FrameComposer {
     private(set) var timeline: Timeline
     let aspect: Aspect
     let language: AppLanguage
+    let channelName: String
     let useVideoFrames: Bool
     let drawsSubtitles: Bool
     let counterIndex: Int?
@@ -53,6 +54,7 @@ final class FrameComposer {
         size: CGSize? = nil,
         useVideoFrames: Bool = false,
         language: AppLanguage = .system,
+        channelName: String = "",
         drawsSubtitles: Bool = true,
         counterIndex: Int? = nil,
         counterCount: Int? = nil
@@ -61,6 +63,7 @@ final class FrameComposer {
         self.aspect = aspect
         self.timeline = timeline
         self.language = language
+        self.channelName = channelName
         self.useVideoFrames = useVideoFrames
         self.drawsSubtitles = drawsSubtitles
         self.counterIndex = counterIndex
@@ -231,18 +234,21 @@ final class FrameComposer {
     }
 
     private func drawBrandRow(product: Product?) {
-        let brand: NSAttributedString
-        if let cached = brandCache {
-            brand = cached
-        } else {
-            brand = NSAttributedString(string: "GADGETCUT", attributes: [
-                .font: NSFont.systemFont(ofSize: 20 * scale, weight: .heavy),
-                .foregroundColor: accent.withAlphaComponent(0.95),
-                .kern: 3 * scale
-            ])
-            brandCache = brand
+        let brandText = channelName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if !brandText.isEmpty {
+            let brand: NSAttributedString
+            if let cached = brandCache {
+                brand = cached
+            } else {
+                brand = NSAttributedString(string: brandText, attributes: [
+                    .font: NSFont.systemFont(ofSize: 20 * scale, weight: .heavy),
+                    .foregroundColor: accent.withAlphaComponent(0.95),
+                    .kern: 3 * scale
+                ])
+                brandCache = brand
+            }
+            brand.draw(at: NSPoint(x: margin, y: (isPortrait ? 62 : 46) * scale))
         }
-        brand.draw(at: NSPoint(x: margin, y: (isPortrait ? 62 : 46) * scale))
 
         let cacheKey = product?.id.uuidString ?? "none"
         let badge: (text: NSAttributedString, size: CGSize)
@@ -439,11 +445,17 @@ final class FrameComposer {
     private func drawOutro(timed: TimedScene, localTime: Double) {
         drawCardBackground(asset: project.outro, localTime: localTime)
         drawCard(
-            kicker: "GADGETCUT",
+            kicker: channelKicker,
             headline: L10n.string("export.outro.thanks", language: language),
             subline: cardSubline,
             detail: L10n.string("export.outro.cta", language: language)
         )
+    }
+
+    /// Channel name shown on the outro card. Empty when the user has not set
+    /// one, so no app branding leaks into the video.
+    private var channelKicker: String {
+        channelName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
     }
 
     private var cardSubline: String {
@@ -524,12 +536,15 @@ final class FrameComposer {
             )
         }
 
-        let footer = NSAttributedString(string: "GADGETCUT", attributes: [
-            .font: NSFont.systemFont(ofSize: 15 * scale, weight: .semibold),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.40),
-            .kern: 2 * scale
-        ])
-        footer.draw(at: NSPoint(x: margin, y: height - margin - 20 * scale))
+        let footerText = channelName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if !footerText.isEmpty {
+            let footer = NSAttributedString(string: footerText, attributes: [
+                .font: NSFont.systemFont(ofSize: 15 * scale, weight: .semibold),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.40),
+                .kern: 2 * scale
+            ])
+            footer.draw(at: NSPoint(x: margin, y: height - margin - 20 * scale))
+        }
     }
 
     // MARK: Media lookup

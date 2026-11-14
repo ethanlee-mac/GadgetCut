@@ -191,6 +191,9 @@
 "compose.rewriting" = "Rewriting…";
 "compose.regenerate.help" = "Rewrites only this scene with the configured LLM, or with a local alternative when no key is set. The other scenes stay as they are.";
 "compose.keyword.hint" = "Highlighted inside the caption";
+"compose.title.label" = "Video title";
+"compose.title.placeholder" = "Title for YouTube";
+"compose.title.help" = "Used for the video header, intro card, export filename and YouTube description.";
 "compose.inspector.title" = "Inspector";
 "compose.inspector.subtitleEmpty" = "No scene selected";
 "compose.inspector.kind" = "Scene kind";
@@ -356,6 +359,9 @@
 "settings.general.appearance" = "Appearance";
 "settings.general.import" = "Import";
 "settings.general.canvas" = "Canvas and style";
+"settings.channel.title" = "YouTube channel";
+"settings.channel.placeholder" = "Channel name (optional)";
+"settings.channel.hint" = "Shown on the video header, the outro card and the description hashtags. Leave it empty to show no name.";
 "settings.autoDownload" = "Download remote media";
 "settings.includeVideo" = "Include product video";
 "settings.skipLowRes" = "Deselect low-resolution images";
@@ -511,6 +517,8 @@
 "export.description.price" = "Price";
 "export.description.market" = "Marketplace";
 "export.description.link" = "Product link";
+"export.description.affiliate" = "This is an affiliate link; I may earn a commission from purchases.";
+"export.description.chapters" = "Chapters";
 "export.sheet.title" = "Export complete";
 "export.sheet.message" = "Both 16:9 and 9:16 files are ready.";
 "export.sheet.message.single" = "Your {r} file is ready.";
