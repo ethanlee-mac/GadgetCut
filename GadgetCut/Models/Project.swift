@@ -461,6 +461,9 @@ struct Scene: Identifiable, Codable, Equatable {
     /// Hero card size multiplier. Optional for the same backward-compatibility
     /// reason as `mediaStart`; 1.0 is the original layout.
     var imageScale: Double?
+    /// Narration before it was translated. Kept so a dubbing pass can be
+    /// undone without regenerating the script.
+    var originalText: String?
     var duration: Double
     var motion: MotionKind = .kenBurns
     var transition: TransitionKind = .crossDissolve
@@ -530,9 +533,20 @@ struct Project: Identifiable, Codable, Equatable {
     var intro: MediaAsset?
     var outro: MediaAsset?
     var bgm: BGMRef?
+    /// Language code the narration was translated into ("en" / "ko").
+    /// `nil` means the project speaks its original language.
+    var translationTarget: String?
     var outputFolder: String = NSString(string: "~/Movies/GadgetCut").expandingTildeInPath
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
+
+    /// Voice language for a dubbed project. Only set while translated scenes
+    /// exist, so reverting a translation restores the original voice too.
+    var dubbingLanguage: String? {
+        guard let translationTarget else { return nil }
+        guard scenes.contains(where: { $0.originalText != nil }) else { return nil }
+        return translationTarget == "ko" ? "Korean" : "English"
+    }
 
     var totalDuration: Double {
         scenes.reduce(0) { $0 + $1.duration }

@@ -64,6 +64,14 @@ extension String {
     func localized(_ language: AppLanguage) -> String {
         L10n.string(self, language: language)
     }
+
+    /// True when the text contains a Hangul syllable. Used to keep Korean-only
+    /// helpers (pronunciation dictionary) away from other languages.
+    var containsHangul: Bool {
+        unicodeScalars.contains { scalar in
+            (0xAC00...0xD7A3).contains(scalar.value) || (0x1100...0x11FF).contains(scalar.value)
+        }
+    }
 }
 
 // MARK: - Error codes

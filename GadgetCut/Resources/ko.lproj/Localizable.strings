@@ -77,6 +77,16 @@
 /* Free music catalog */
 
 /* Translation and dubbing */
+"translate.title" = "번역·더빙";
+"translate.run" = "번역하기";
+"translate.working" = "번역 중…";
+"translate.help" = "설정한 LLM으로 대본을 번역합니다. 번역문이 그대로 내레이션과 자막에 쓰입니다.";
+"translate.badge" = "번역됨";
+"translate.revertScene" = "원문으로";
+"translate.revertScene.help" = "이 장면을 번역 전 문장으로 되돌립니다.";
+"translate.state" = "번역문을 읽습니다. 원문은 따로 보관됩니다.";
+"translate.target.english" = "영어";
+"translate.target.korean" = "한국어";
 
 /* URL import */
 "import.button.url" = "링크에서 가져오기";
@@ -610,6 +620,7 @@
 "error.net.llm" = "대본 생성 프로바이더가 응답하지 않습니다. 엔드포인트·모델·API 키를 확인해 주세요.";
 "error.net.noKey" = "API 키가 없습니다. 설정에서 추가하거나 로컬 초안을 사용하세요.";
 "error.net.badURL" = "프로바이더의 기본 URL이 올바르지 않습니다.";
+"error.net.translate" = "번역 결과를 읽지 못했습니다. 다시 시도해 주세요.";
 "error.net.timeout" = "페이지를 열지 못했습니다. 주소를 확인하고 다시 시도해 주세요.";
 "error.net.extract" = "페이지 정보를 읽지 못했습니다.";
 "error.net.prompt" = "대본 프롬프트 리소스가 앱 번들에 없습니다.";

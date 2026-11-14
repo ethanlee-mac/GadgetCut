@@ -74,6 +74,8 @@ final class AppModel: ObservableObject {
     @Published var exportUsedFallbackVoice = false
     @Published var banner: AppError?
     @Published var showDebugPanel = false
+    /// Translation (dubbing) state for the compose screen.
+    @Published var translationPhase: TranslationService.Phase = .idle
     @Published var lastTokenUsage: ScriptService.TokenUsage?
     @Published var isGeneratingPreview = false
     /// Non-nil while a single scene is being rewritten. The compose editor uses
@@ -171,7 +173,11 @@ final class AppModel: ObservableObject {
     /// The same configuration Export uses, so a successful preview really
     /// means the film will use this voice.
     var voiceConfiguration: TTSService.Configuration {
-        TTSService.configuration(settings: settingsStore.settings, language: settingsStore.language)
+        TTSService.configuration(
+            settings: settingsStore.settings,
+            language: settingsStore.language,
+            voiceLanguageOverride: project?.dubbingLanguage
+        )
     }
 
     /// Reuses one service so the Qwen model stays warm between scene previews.
@@ -863,6 +869,73 @@ final class AppModel: ObservableObject {
         if project.scenes[index].duration <= 0 {
             project.scenes[index].duration = project.scenes[index].estimatedDuration
         }
+        project.touch()
+        self.project = project
+    }
+
+    // MARK: Translation
+
+    /// Translates every spoken scene and swaps the narration for the
+    /// translation. The previous wording stays in `originalText`.
+    func translateScenes(to target: TranslationService.Target) async {
+        guard var project else { return }
+        let scenes = project.scenes
+        guard !scenes.isEmpty else { return }
+        translationPhase = .translating
+        do {
+            let translations = try await TranslationService().translate(
+                scenes: scenes,
+                target: target,
+                settings: settingsStore.settings,
+                apiKey: settingsStore.apiKey
+            )
+            guard !translations.isEmpty else {
+                translationPhase = .idle
+                return
+            }
+            for (id, text) in translations {
+                guard let index = project.scenes.firstIndex(where: { $0.id == id }) else { continue }
+                if project.scenes[index].originalText == nil {
+                    project.scenes[index].originalText = project.scenes[index].text
+                }
+                project.scenes[index].text = String(text.prefix(80))
+                project.scenes[index].duration = project.scenes[index].estimatedDuration
+            }
+            project.translationTarget = target.rawValue
+            project.touch()
+            self.project = project
+            translationPhase = .idle
+            logger.info("Translate", "\(translations.count) scenes → \(target.rawValue)")
+        } catch {
+            translationPhase = .failed((error as? AppError)?.detail ?? error.localizedDescription)
+            logger.warn("Translate", "failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Puts one scene back to the wording it had before the translation.
+    func revertSceneTranslation(_ id: UUID) {
+        guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
+        guard let original = project.scenes[index].originalText else { return }
+        project.scenes[index].text = original
+        project.scenes[index].originalText = nil
+        project.scenes[index].duration = project.scenes[index].estimatedDuration
+        if !project.scenes.contains(where: { $0.originalText != nil }) {
+            project.translationTarget = nil
+        }
+        project.touch()
+        self.project = project
+    }
+
+    /// Puts every scene back to the wording it had before the translation.
+    func revertAllTranslations() {
+        guard var project else { return }
+        for index in project.scenes.indices {
+            guard let original = project.scenes[index].originalText else { continue }
+            project.scenes[index].text = original
+            project.scenes[index].originalText = nil
+            project.scenes[index].duration = project.scenes[index].estimatedDuration
+        }
+        project.translationTarget = nil
         project.touch()
         self.project = project
     }

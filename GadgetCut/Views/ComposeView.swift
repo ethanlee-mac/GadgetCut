@@ -8,6 +8,7 @@ struct ComposeView: View {
     @State private var showPresets = true
     @State private var previewingSceneID: UUID?
     @State private var brollNotice: String?
+    @State private var translationTarget: TranslationService.Target = .english
 
     var body: some View {
         VStack(spacing: 0) {
@@ -412,8 +413,72 @@ struct ComposeView: View {
             editorCard(scene)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
+
+            translationBar(scene)
+                .padding(.horizontal, 16)
                 .padding(.bottom, 12)
         }
+    }
+
+    /// Dubbing controls. The translated wording replaces the scene text, so the
+    /// same sentence is spoken and captioned; the original stays one click away.
+    private func translationBar(_ scene: Scene) -> some View {
+        let isTranslating = model.translationPhase == .translating
+        let translated = scene.originalText != nil
+        return HStack(spacing: 8) {
+            Image(systemName: "globe")
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.text3)
+            Text(model.t("translate.title"))
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(Theme.text2)
+
+            SegmentedControl(
+                items: TranslationService.Target.allCases,
+                title: { model.t($0.localizationKey) },
+                selection: Binding(
+                    get: { translationTarget },
+                    set: { translationTarget = $0 }
+                ),
+                compact: true
+            )
+            .frame(width: 148)
+
+            AppButton(
+                title: isTranslating ? model.t("translate.working") : model.t("translate.run"),
+                systemName: isTranslating ? "hourglass" : "character.bubble",
+                compact: true,
+                disabled: isTranslating || model.scenes.isEmpty
+            ) {
+                Task { await model.translateScenes(to: translationTarget) }
+            }
+            .help(model.t("translate.help"))
+
+            if translated {
+                Badge(text: model.t("translate.badge"), color: Theme.cyan)
+                AppButton(title: model.t("translate.revertScene"), systemName: "arrow.uturn.backward", kind: .ghost, compact: true) {
+                    model.revertSceneTranslation(scene.id)
+                }
+                .help(model.t("translate.revertScene.help"))
+            }
+
+            Spacer()
+
+            if case .failed(let detail) = model.translationPhase {
+                Text(detail)
+                    .font(.system(size: 8.5, design: .monospaced))
+                    .foregroundStyle(Theme.danger)
+                    .lineLimit(1)
+            } else if translated {
+                Text(model.t("translate.state"))
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(Theme.text3)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.stroke, lineWidth: 1))
     }
 
     private func transport(for scene: Scene) -> some View {

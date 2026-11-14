@@ -77,6 +77,16 @@
 /* Free music catalog */
 
 /* Translation and dubbing */
+"translate.title" = "Translate & dub";
+"translate.run" = "Translate";
+"translate.working" = "Translating…";
+"translate.help" = "Translates the script with the configured LLM. The translation becomes the narration and the captions.";
+"translate.badge" = "Translated";
+"translate.revertScene" = "Original";
+"translate.revertScene.help" = "Puts this scene back to the wording before the translation.";
+"translate.state" = "The translated wording is spoken. The original is kept.";
+"translate.target.english" = "English";
+"translate.target.korean" = "Korean";
 
 /* URL import */
 "import.button.url" = "Import from a link";
@@ -610,6 +620,7 @@
 "error.net.llm" = "The script provider did not respond. Check the endpoint, the model and the API key.";
 "error.net.noKey" = "No API key is configured. Add one in Settings or use the local draft.";
 "error.net.badURL" = "The provider base URL is not valid.";
+"error.net.translate" = "The translation could not be read. Please try again.";
 "error.net.timeout" = "The page could not be opened. Check the address and try again.";
 "error.net.extract" = "The page data could not be read.";
 "error.net.prompt" = "The script prompt resource is missing from the app bundle.";

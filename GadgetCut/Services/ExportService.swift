@@ -56,7 +56,11 @@ final class ExportService {
 
         // 1. Voice
         progress(0.02, "export.stage.voice")
-        let voiceConfig = TTSService.configuration(settings: settings, language: language)
+        let voiceConfig = TTSService.configuration(
+            settings: settings,
+            language: language,
+            voiceLanguageOverride: project.dubbingLanguage
+        )
         var prepared: [PreparedScene] = []
         var fallbackUsed = false
         let realCount = max(project.scenes.count, 1)

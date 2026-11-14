@@ -110,7 +110,14 @@ actor TTSService {
 
     /// Single place that maps persisted settings to a synthesis request, so
     /// Settings, Compose previews and Export cannot drift apart.
-    static func configuration(settings: AppSettings, language: AppLanguage) -> Configuration {
+    ///
+    /// `voiceLanguageOverride` is used by dubbing: a project whose scenes were
+    /// translated has to be spoken in the target language, not the UI language.
+    static func configuration(
+        settings: AppSettings,
+        language: AppLanguage,
+        voiceLanguageOverride: String? = nil
+    ) -> Configuration {
         Configuration(
             engine: settings.ttsEngine,
             modelPath: settings.ttsModelPath,
@@ -118,7 +125,7 @@ actor TTSService {
             venvPath: settings.ttsVenvPath,
             refAudioPath: settings.voiceRefPath,
             refTextPath: settings.voiceRefTextPath,
-            language: language.resolvedCode == "ko" ? "Korean" : "English",
+            language: voiceLanguageOverride ?? (language.resolvedCode == "ko" ? "Korean" : "English"),
             speed: settings.ttsSpeed,
             applyDictionary: settings.ttsNormalizationEnabled,
             allowFallback: settings.ttsFallbackEnabled,
@@ -206,7 +213,9 @@ actor TTSService {
         guard !trimmed.isEmpty else {
             throw AppError(.audio, 1, messageKey: "error.audio.tts", detail: "empty sentence")
         }
-        let spoken = configuration.applyDictionary
+        // The pronunciation dictionary holds Korean terms. Applying it to an
+        // English dubbing pass would rewrite words that are already correct.
+        let spoken = (configuration.applyDictionary && trimmed.containsHangul)
             ? PronunciationDictionary.apply(trimmed, entries: configuration.pronunciationEntries)
             : trimmed
         try prepareCacheDirectory()

@@ -235,12 +235,14 @@ final class ScriptService {
         let usage: Usage?
     }
 
-    private struct Response {
+    struct Response {
         var content: String
         var usage: TokenUsage?
     }
 
-    private func request(prompt: String, user: String, settings: AppSettings, apiKey: String) async throws -> Response {
+    /// Shared chat completion call. The translation service reuses it so both
+    /// features talk to the provider in exactly the same way.
+    func request(prompt: String, user: String, settings: AppSettings, apiKey: String) async throws -> Response {
         guard var base = URL(string: settings.llmBaseURL) else {
             throw AppError(.net, 1, messageKey: "error.net.badURL", detail: settings.llmBaseURL)
         }
