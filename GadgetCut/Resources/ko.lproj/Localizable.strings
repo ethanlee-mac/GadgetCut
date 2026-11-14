@@ -73,6 +73,29 @@
 "import.button.generate" = "대본 만들기";
 
 /* Batch export */
+"menu.batchExport" = "배치 내보내기";
+"batch.window" = "배치 내보내기";
+"batch.title" = "배치 내보내기";
+"batch.subtitle" = "저장된 프로젝트를 순서대로 내보냅니다. 실패한 항목은 다음 작업을 막지 않습니다.";
+"batch.add" = "프로젝트 추가";
+"batch.addHint" = ".gadgetcut 패키지 폴더를 선택하세요.";
+"batch.empty" = "큐가 비어 있습니다. 저장된 프로젝트를 추가하면 순서대로 내보냅니다.";
+"batch.run" = "모두 내보내기";
+"batch.running" = "내보내는 중…";
+"batch.retry" = "실패만 다시 시도";
+"batch.reveal" = "결과 보기";
+"batch.openFolder" = "결과 폴더 열기";
+"batch.clearDone" = "완료 항목 비우기";
+"batch.cancel" = "취소";
+"batch.summary" = "큐 {n}개 · 완료 {d}개 · 실패 {f}개";
+"batch.aspect.current" = "현재 비율";
+"batch.aspect.169" = "16:9";
+"batch.aspect.916" = "9:16";
+"batch.aspect.both" = "둘 다";
+"batch.state.queued" = "대기";
+"batch.state.running" = "진행";
+"batch.state.done" = "완료";
+"batch.state.failed" = "실패";
 
 /* Free music catalog */
 "music.title" = "무료 음원 찾기";

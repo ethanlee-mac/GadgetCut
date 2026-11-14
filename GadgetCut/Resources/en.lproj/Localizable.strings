@@ -73,6 +73,29 @@
 "import.button.generate" = "Generate script";
 
 /* Batch export */
+"menu.batchExport" = "Batch export";
+"batch.window" = "Batch export";
+"batch.title" = "Batch export";
+"batch.subtitle" = "Exports saved projects one after another. A failed project never stops the queue.";
+"batch.add" = "Add projects";
+"batch.addHint" = "Choose .gadgetcut package folders.";
+"batch.empty" = "The queue is empty. Add saved projects and they are exported in order.";
+"batch.run" = "Export all";
+"batch.running" = "Exporting…";
+"batch.retry" = "Retry failed";
+"batch.reveal" = "Show files";
+"batch.openFolder" = "Open folder";
+"batch.clearDone" = "Clear finished";
+"batch.cancel" = "Cancel";
+"batch.summary" = "{n} queued · {d} done · {f} failed";
+"batch.aspect.current" = "Current ratio";
+"batch.aspect.169" = "16:9";
+"batch.aspect.916" = "9:16";
+"batch.aspect.both" = "Both";
+"batch.state.queued" = "Queued";
+"batch.state.running" = "Running";
+"batch.state.done" = "Done";
+"batch.state.failed" = "Failed";
 
 /* Free music catalog */
 "music.title" = "Free music";

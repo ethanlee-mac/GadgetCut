@@ -50,6 +50,12 @@ struct GadgetCutApp: App {
                 .keyboardShortcut("e", modifiers: .command)
                 .disabled(!model.canExport)
 
+                Button(model.t("menu.batchExport")) {
+                    openWindow(id: "batch")
+                }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .disabled(!model.canExport)
+
                 Divider()
                 Button(model.t("menu.closeProject")) {
                     model.resetToEmpty()
@@ -86,6 +92,14 @@ struct GadgetCutApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 780, height: 480)
+        .windowResizability(.contentMinSize)
+
+        Window(model.t("batch.window"), id: "batch") {
+            BatchExportView()
+                .environmentObject(model)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 720, height: 520)
         .windowResizability(.contentMinSize)
     }
 }
