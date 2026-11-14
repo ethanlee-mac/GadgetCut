@@ -176,7 +176,7 @@ final class ExportPipelineTests: XCTestCase {
         let description = try String(contentsOf: descriptionURL, encoding: .utf8)
         XCTAssertTrue(description.hasPrefix("Single aspect"))
         XCTAssertTrue(description.contains("가격: USD 46.10"))
-        XCTAssertTrue(description.contains("마켓: ALIEXPRESS"))
+        XCTAssertTrue(description.contains("판매처: ALIEXPRESS"))
         XCTAssertTrue(description.contains("https://www.aliexpress.com/item/1005006842.html"))
 
         let thumbnailURL = try XCTUnwrap(result.sidecars.first { $0.pathExtension == "png" })

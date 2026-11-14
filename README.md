@@ -6,14 +6,14 @@ Turn a product JSON into a narrated gadget video on macOS — with your own clon
 
 [한국어](README.ko.md)
 
-> **Status: v0.1 in progress.** The full pipeline works end to end on macOS: import → script → voice → preview → 16:9/9:16 export, including video-frame preview and per-scene trim. Remaining polish is tracked in [TODO](docs/TODO.md) (golden frames, TTS speed).
+> **Status: v0.1 in progress.** The full pipeline works end to end on macOS: import → script → voice → preview → 16:9/9:16 export, including video-frame preview and per-scene start trimming. Remaining polish items are tracked in [TODO](docs/TODO.md) (golden frames, TTS speed).
 
-## What it will do
+## Features
 
 - Import a product JSON (title, price, images, videos, features, description)
 - Generate a scene-based script with an OpenAI-compatible provider
-- Synthesize narration locally with Qwen3-TTS and your own voice reference
-- Edit sentences, scene order, media, and duration — no timeline required
+- Synthesize narration locally with Qwen3-TTS or VoxCPM2 and your own voice reference
+- Edit sentences, scene order, media, and duration — no timeline UI required
 - Style captions and drag them directly on the preview (16:9 and 9:16 separately)
 - Add intro/outro clips and BGM with automatic ducking
 - Export 1080p30 MP4 for YouTube and Shorts
@@ -29,7 +29,7 @@ Turn a product JSON into a narrated gadget video on macOS — with your own clon
 
 - macOS 26 or later, Apple Silicon
 - Xcode 26+ (build)
-- Optional: Qwen3-TTS 1.7B + MLX-Audio for local voice cloning; macOS `say` is the fallback
+- Optional: Qwen3-TTS 1.7B or VoxCPM2-8bit + MLX-Audio for local voice cloning; macOS `say` is the fallback
 
 ## Build
 

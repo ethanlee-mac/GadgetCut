@@ -29,7 +29,7 @@
 - 단일 상품 제작 (데이터 모델은 처음부터 N개 수용)
 - Pick JSON v2 가져오기, 이미지·영상 다운로드/캐시
 - 대본 생성·수정, 장면 카드 편집
-- 로컬 TTS(Qwen3-TTS 1.7B + 기존 목소리 ref), 문장별 합성/캐시
+- 로컬 TTS(Qwen3-TTS 1.7B 기본 + VoxCPM2-8bit 선택, 둘 다 내 목소리 레퍼런스 사용), 문장별 합성/캐시
 - 자막 스타일·위치 편집(프리뷰 드래그, 비율별 저장)
 - 인트로/아웃트로, BGM·자동 덕킹
 - 16:9/9:16, 1080p30 Export
@@ -63,13 +63,13 @@
 └─────────────────────────────────────────────────────────────────┘
 ```
 - **수집**: 상품 요약, 미디어 그리드, 누락 경고, JSON 원문 보기.
-- **구성**: 장면 카드 리스트(종류/문장/미디어/길이), 대본 편집, 장면 재생성.
+- **구성**: 장면 카드 리스트(종류/문장/미디어/길이), 대본 편집, 장면 재생성. 인스펙터에서 장면별 이미지 크기(60~125%)와 영상 시작점을 조절하고, 트랜스포트의 `선택 장면만 재생`으로 해당 장면만 확인한다.
 - **다듬기**: 프리뷰 + 자막 인스펙터 + 음성/BGM/인트로 + Export.
 - **설정**: LLM 프로바이더, TTS 모델/목소리, 출력 폴더, 언어, Safe Zone.
 - **DebugPanel** (`⌘⇧D`): 단계별 시간, 캐시 적중, 메모리, 에러.
 
 ### 5.1 목업 게이트 (`rules/design/mockup.md`)
-UI 구현 전에 HTML L2 목업을 만들고 승인받는다. 이전 실패의 “자막·템플릿 디자인 불만”을 구현 전에 걸러내기 위한 장치다.
+UI 구현 전에 HTML L2 목업을 만들고 승인받는다. 이전 실패의 “자막·템플릿 디자인 불만”을 구현 전에 걸러 내기 위한 장치다.
 - 위치: `docs/mockups/editor/`
   - `index.html` — 화면 목록·플로우·상태
   - `01-import.html` — 수집 (default·empty·error)
@@ -127,6 +127,8 @@ struct Scene: Identifiable, Codable {
     var kind: SceneKind             // hook | feature | price | cta | intro | outro
     var text: String
     var mediaID: UUID?
+    var mediaStart: Double?         // 영상 시작점(초). 없으면 0
+    var imageScale: Double?         // 상품 카드 크기 배율. 없으면 1.0
     var duration: Double            // TTS 길이로 확정, 수동 가감 가능
     var subtitle: SubtitleOverride?
     var motion: MotionKind          // none | kenBurns | punchIn
@@ -175,21 +177,27 @@ MyProject.gadgetcut/
 ```
 GadgetCut/
   App/            GadgetCutApp, RootView, DebugPanel
-  Models/         Project, Product, Scene, MediaAsset, StylePreset, VoiceProfile
+  Models/         Project, Product, Scene, MediaAsset, StylePreset, VoiceProfile, TTSEngine
   Services/
     PickImportService      JSON 검증·정규화
     MediaLibrary           다운로드(Referer)·해시 캐시·프로브·썸네일
     ScriptService          OpenAI 호환·프롬프트·JSON 검증·재시도
-    TTSService             사이드카 IPC·목소리 프로필·캐시
+    LLMModelCatalog        OpenAI 호환 /models 조회
+    TTSService             사이드카 IPC·엔진 선택·캐시·속도 적용
+    PronunciationDictionary 발음 사전 정규화
+    BrollPlanner           특징 장면별 영상 배치·시작점 분산
     TimelineBuilder        씬 길이·오디오·자막 큐 계산
+    CaptionChunker         단어 단위 자막 분할
+    SubtitleRenderer       자막 이미지 렌더·캐시
     FrameComposer          시간 t → 프레임(이미지/영상/자막/오버레이)
     PreviewEngine          CVDisplayLink 30fps, 540p 프록시
     AudioMixer             내레이션+BGM, 덕킹, -14 LUFS
     ExportService          AVAssetWriter H.264/AAC, 진행/취소
+    ExportExtras           SRT·YouTube 설명문·썸네일
     ProjectStore           .gadgetcut 패키지 읽기/쓰기
     SettingsStore          UserDefaults + Keychain
   Views/          Import, Compose, Finish, Settings, Debug
-  Resources/      tts/tts.py, prompts/*.md, Strings.xcstrings
+  Resources/      tts/tts.py, prompts/*.md, {en,ko}.lproj/Localizable.strings
 ```
 
 ### 7.2 렌더 방식 — 결정적 프레임 렌더러
@@ -226,14 +234,17 @@ Pick JSON → 검증 → Product → 미디어 다운로드/프로브
 
 ## 9. TTS / LLM
 ### 9.1 TTS (로컬)
-- 모델: 기본 `~/Library/Application Support/GadgetCut/tts/models`를 스캔하고, 사용자가 지정한 모델 폴더(예: `~/Documents/Files/Qwen3-TTS-12Hz-1.7B-Base-MLX`)를 읽기 전용으로 참조한다. 앱 번들·복사 없음.
-- 런타임: 앱 소유 venv `~/Library/Application Support/GadgetCut/tts/venv` (mlx-audio 핀). GadgetMaker venv·모델은 사용하지 않는다.
-- 목소리: `~/Library/Application Support/GadgetCut/tts/voice-ref/ref.wav`+`ref.txt`. 설정 > 음성에서 3~20초(권장 5~15초)를 직접 녹음·재생·교체하며 GadgetMaker에서 복사하지 않는다.
-- 프로토콜: 1줄 1JSON (`synth`/`status`/`bye`), stdout 진행 로그. `language` 표시값은 사이드카에서 `lang_code=korean/english`로 매핑한다. `ref_text`는 대본 **내용**을 보내고, 경로가 오면 사이드카가 파일을 읽어 변환한다(경로 문자열을 대본으로 쓰면 합성이 깨진다).
-- 캐시 키: `sha256(tts-v3|engine|text|model|refAudioPath|refAudioSize-mtime|refTextPath|refTextSize-mtime|language|speed|dictionary)`. 재합성은 문장 단위.
+- 엔진: 기본 **Qwen3-TTS 1.7B**, 선택 **VoxCPM2-8bit**. `TTSEngine`이 `config.json`의 `architecture`(`qwen3_tts`/`voxcpm2`)로 모델을 판정하며, 두 엔진 모두 같은 앱 소유 venv에서 실행한다. Qwen은 `ref.txt` 대본이 필수, Vox는 오디오만으로 클론한다.
+- 모델: 기본 `~/Library/Application Support/GadgetCut/tts/models`를 스캔하고, 사용자가 지정한 모델 폴더(예: `~/Documents/Files/TTS-MLX-Audio-Models/Qwen3-TTS-12Hz-1.7B-Base-MLX`, `.../VoxCPM2-8bit-MLX`)를 읽기 전용으로 참조한다. Vox 경로가 비어 있으면 앱 모델 폴더 → `~/Documents/Files/TTS-MLX-Audio-Models` → `~/Documents/Files`를 자동 탐색한다. 앱 번들·복사 없음.
+- 런타임: 앱 소유 venv `~/Library/Application Support/GadgetCut/tts/venv` (mlx-audio 0.6.5 핀). GadgetMaker venv·모델은 사용하지 않는다.
+- 목소리: `~/Library/Application Support/GadgetCut/tts/voice-ref/ref.wav`+`ref.txt`. 설정 > 음성에서 3~20초(권장 5~15초)를 직접 녹음·재생·교체하며 GadgetMaker에서 복사하지 않는다. 녹음 줄의 `적용된 음성 들어보기`는 현재 엔진·옵션으로 `읽을 대본`을 합성해 바로 재생한다.
+- 프로토콜: 1줄 1JSON (`synth`/`status`/`bye`), stdout 진행 로그. `architecture`에 따라 Qwen/VoxCPM2로 분기한다. `language` 표시값은 사이드카에서 `lang_code=korean/english`로 매핑한다. `ref_text`는 대본 **내용**을 보내고, 경로가 오면 사이드카가 파일을 읽어 변환한다(경로 문자열을 대본으로 쓰면 합성이 깨진다).
+- 엔진 옵션: Qwen은 언어(app/auto/korean/english)·temperature 0.10~1.20·top-p·top-k·repetition penalty·최대 토큰, Vox는 디퓨전 스텝(8~24)·CFG 2.0~4.0·워밍업 패치·최대 토큰·음성 디자인(instruct)을 설정에서 노출한다. 엔진별 섹션만 표시한다.
+- 속도: 두 신경망 엔진 모두 합성 후 `AVAudioUnitTimePitch`로 피치를 유지하며 0.80~1.20×를 적용하고 입력 프레임 비례로 정확히 자른다. `say` 폴백만 기존 rate 방식을 쓴다.
+- 캐시 키: `sha256(tts-v4|engine|text|model|refAudioPath|refAudioSize-mtime|refTextPath|refTextSize-mtime|language|speed|dictionary|engineOptions)`. `engineOptions`는 Qwen(temperature·top_p·top_k·repetition_penalty·max_tokens) 또는 Vox(inference_steps·cfg_value·warmup_patches·max_tokens·instruct)다. 재합성은 문장 단위, 파일 prefix는 `qwen-`/`vox-`/`say-`.
 - 한국어 정규화: 숫자·단위·가격, 편집 가능한 브랜드 발음 사전(TTS 입력에만 적용, 자막 원문 유지). 기본 `가젯컷`→`가제트 컷`, 사전 기본값 버전으로 기존 저장값을 1회 마이그레이션.
 - 폴백: 모델/venv 없으면 macOS `say`(Yuna). UI에 "폴백 음성" 배지 + 로그.
-- 품질 가드: temperature 0.70·top_p 0.90·repetition_penalty 1.5, 길이가 문자 수 대비 비정상이면 0.45로 1회 재시도.
+- 품질 가드: Qwen temperature 0.70·top_p 0.90·repetition_penalty 1.5, 길이가 문자 수 대비 비정상이면 0.45로 1회 재시도. Vox는 48kHz 출력, 실측 10스텝 RTF 0.73~0.97·RSS 3.5GB(Qwen 4.8GB).
 - P0 측정: RTF, 10문장 발음 샘플, 메모리, 첫 문장 지연.
 
 ### 9.2 LLM
@@ -257,8 +268,8 @@ Pick JSON → 검증 → Product → 미디어 다운로드/프로브
   - `E-MAC-NET-0002` 대본 JSON 검증 실패
   - `E-MAC-RENDER-0001` Export 실패
   - `E-MAC-STORE-0001` 프로젝트 저장/열기 실패
-- 사용자 메시지: `error_message_en.json` / `error_message_ko.json`.
-- i18n: en(기본)+ko String Catalog. UI 문자열 하드코딩 0. 키 누락 검사 스크립트.
+- 사용자 메시지: `error.*` 키(`Localizable.strings`)로 통일. en/ko 키를 1:1로 유지한다.
+- i18n: en(기본)+ko `Localizable.strings`. UI 문자열 하드코딩 0.
 
 ## 11. 작업 순서
 ### P0 — 증명 영상 (2~3일)
@@ -312,16 +323,19 @@ Pick JSON → 검증 → Product → 미디어 다운로드/프로브
 | T-024 | 문서·CHANGELOG·session·DoD |
 
 ### P2 — v0.2
-- 다중 상품 Top N, 스타일 프리셋 저장/공유, 단어 단위 자막, 배치 큐, 상품 영상 자동 B-roll.
+- 다중 상품 Top N, 스타일 프리셋 저장/공유, 단어 단위 자막, 배치 큐(선택), 상품 영상 자동 B-roll.
 - **T-034 SRT·설명란·썸네일 Export** — 영상 옆에 자막·설명란·썸네일을 함께 저장. 완료 기준: 타임코드가 영상과 일치하는 SRT, 제목·가격·링크가 든 TXT, 비율별 PNG 1장.
 - **T-035 음성 설정 상태·미리듣기 연결** — 다듬기 음성 탭에 실제 모델/venv/ref 상태와 Qwen·폴백 배지, 목소리 테스트·장면 미리듣기. 구성 화면 음성 버튼도 같은 설정 사용. 완료 기준: 설정 경로에 `config.json`이 없어도 실제 사용 모델을 폴백으로 표시하고, 미리듣기가 Export와 동일한 목소리로 재생.
 - **T-036 장면 단위 재작성(FR-2)** — 장면 카드의 `다시 쓰기`가 해당 장면만 LLM으로 재작성하고, 키 없음/실패 시 로컬 대안으로 폴백. 완료 기준: 다른 장면·미디어가 유지되고 80자·키워드 규칙을 지키며 실앱에서 1장면만 바뀐다.
 - **T-037 스타일 프리셋 저장/공유** — 두 비율의 자막 스타일·위치를 이름으로 저장하고 칩으로 적용. `.gadgetcut-preset.json` 파일로 내보내기/가져오기. 완료 기준: 재실행 후에도 남고, 같은 이름은 갱신되며, 손상 파일은 안전하게 거부한다.
 - **T-038 단어 단위 자막** — 장면 문장을 1~3어절 청크로 나눠 장면 길이에 비례해 표시. 미리보기·Export 동일 경로. 완료 기준: 기존 프로젝트 기본 꺼짐, 단어 모드에서 자막 영역이 시간에 따라 바뀌고 끄면 동일하다.
 - **T-039 상품 영상 자동 B-roll** — ready 상품 영상을 특징 장면 최대 3개에 배치하고 시작점을 0/35/65%로 분산. 기존 지정 영상 유지·멱등. 완료 기준: 대본 생성과 `B-roll 자동` 버튼 모두 적용되고, 실앱에서 장면별 시작점이 다르며 재실행 시 변경이 없다.
+- **T-042 YouTube 설명문 Export** — 영상 옆 `{runBase}-youtube.txt`에 제목·훅·가격·구매 링크·상품 설명·어필리에이트 고지·Top N 챕터·해시태그를 조립한다. 직접 업로드는 하지 않는다. 완료 기준: 어필리에이트 링크에만 고지가 붙고, 3개 이상 상품은 10초 이상 챕터가 생기며, 단일·2개 상품도 붙여넣기 가능한 설명문이 나온다.
+- **T-043 배치 큐(선택)** — 저장된 프로젝트 여러 개를 현재 설정으로 순차 Export. 앱 완료 기준과 무관한 편의 기능으로, 단일 Export 완료 후 착수한다.
 
-### P3
-- 앱 내 URL 추출(WKWebView+JS), YouTube 메타데이터/업로드, 번역·더빙, 스톡 음악.
+### P3 — 완료 후 선택
+- 앱 내 URL 추출(WKWebView+JS), 번역·더빙, 스톡 음악.
+- YouTube 직접 업로드와 릴리즈 준비(공증·DMG·배포)는 범위에서 제외한다. Export가 앱의 완료 지점이다.
 
 ## 12. 검증 / DoD
 ### 빌드·테스트
@@ -364,3 +378,6 @@ Pick JSON → 검증 → Product → 미디어 다운로드/프로브
 | 2026-11-13 | UI 구현 전 HTML L2 목업 승인 | `rules/design/mockup.md`, 디자인 불만 선제 차단 |
 | 2026-11-13 | P0 통과. 16:9 자막 기본 y=0.84, 테두리 여백 조절 추가 | 사용자 피드백: 테두리-글씨 여백·상단 치우침, 앱에서 조절 |
 | 2026-11-13 | 9:16 승인 위치(y 0.76)는 유지 | 사용자 “자막 적당함, 답답하지 않음” |
+| 2026-11-14 | YouTube 직접 업로드 제외, Export가 앱 완료 지점 | 사용자가 업로드 기능을 진행하지 않기로 결정 |
+| 2026-11-14 | 릴리즈 준비를 TODO에서 제외 | 사용자가 원할 때 별도로 릴리즈하기로 결정 |
+| 2026-11-14 | 설명문을 YouTube 설명문으로 확장 | 붙여넣기만으로 업로드 준비가 끝나도록 하기 위해 |

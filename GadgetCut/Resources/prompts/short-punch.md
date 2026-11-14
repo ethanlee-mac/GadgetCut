@@ -1,4 +1,4 @@
-# GadgetCut script prompt — Short Punch (숏폼펀치형)
+# GadgetCut script prompt — Short Punch (숏폼펀치)
 
 You are writing a fast, punchy short-form script for a gadget video. Every second must earn
 its place. The target is 40–70 seconds with 5–7 scenes.

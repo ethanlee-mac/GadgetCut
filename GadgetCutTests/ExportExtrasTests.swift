@@ -60,7 +60,7 @@ final class ExportExtrasTests: XCTestCase {
 
         XCTAssertTrue(text.hasPrefix("ASOMETECH 충전 스테이션\n\n"))
         XCTAssertTrue(text.contains("가격: USD 46.10"))
-        XCTAssertTrue(text.contains("마켓: ALIEXPRESS"))
+        XCTAssertTrue(text.contains("판매처: ALIEXPRESS"))
         XCTAssertTrue(text.contains("140W PD3.1 고속 충전을 지원합니다."))
         XCTAssertTrue(text.contains("구매 링크: https://affiliate.example.com/buy"))
         XCTAssertTrue(text.contains("제휴 링크"))
