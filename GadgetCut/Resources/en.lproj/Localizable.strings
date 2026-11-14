@@ -169,7 +169,6 @@
 "compose.empty.footnote" = "Uses the configured LLM when an API key exists. Otherwise a local draft is used and clearly labeled.";
 "compose.generating.title" = "Writing the script";
 "compose.generating.sub" = "Product facts are sent as text only.";
-"compose.generating.source" = "glm-5.3-flash";
 "compose.generating.step1" = "Reading product facts";
 "compose.generating.step2" = "Planning scene order";
 "compose.generating.step3" = "Writing narration";
@@ -201,6 +200,9 @@
 "compose.inspector.media" = "Media";
 "compose.inspector.mediaOf" = "{name}";
 "compose.inspector.mediaHint" = "First 4 ready assets";
+"compose.inspector.imageScale" = "Image size";
+"compose.inspector.imageScaleReset" = "100%";
+"compose.inspector.imageScaleHint" = "Size of the product image/video card. 100% is the original layout.";
 "compose.broll.auto" = "Auto B-roll";
 "compose.broll.help" = "Uses the product video in up to three feature scenes and starts each cut at a different point in the clip.";
 "compose.broll.applied" = "{count} scenes now use video.";
@@ -212,7 +214,9 @@
 "compose.inspector.fit" = "Fit";
 "compose.inspector.trim" = "Video start";
 "compose.inspector.trimReset" = "Start";
-"compose.inspector.trimHint" = "Source {total} · using from {start}.";
+"compose.inspector.trimPlay" = "Play scene";
+"compose.inspector.trimUsePlayhead" = "Use current position";
+"compose.inspector.trimHint" = "Source {total} · using {start}–{end}. Drag the slider, or play the scene, pause, and press Use current position.";
 "compose.inspector.ttsMatched" = "TTS-matched";
 "compose.inspector.transition" = "Transition";
 "compose.inspector.duplicate" = "Duplicate";
@@ -224,6 +228,8 @@
 "compose.script.copy" = "Copy script";
 "compose.script.empty" = "The script appears here after generation.";
 "compose.toFinish" = "Continue to finish";
+"compose.transport.playAll" = "Play all";
+"compose.transport.sceneOnly" = "Play selected scene only";
 
 /* Finish */
 "finish.timeline.title" = "Timeline";

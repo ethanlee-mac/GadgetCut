@@ -196,7 +196,11 @@ final class FrameComposer {
         drawTitle(product: labelProduct)
         drawPricePill(product: labelProduct)
         if let hero {
-            drawHero(hero, progress: scene.motion == .none ? 0 : progress)
+            drawHero(
+                hero,
+                progress: scene.motion == .none ? 0 : progress,
+                imageScale: scene.imageScaleValue
+            )
         }
     }
 
@@ -324,9 +328,12 @@ final class FrameComposer {
         )
     }
 
-    private func drawHero(_ image: NSImage, progress: Double) {
-        let maxWidth = isPortrait ? width - margin * 2 : width - margin * 2 - 200 * scale
-        let maxHeight: CGFloat = (isPortrait ? 760 : 560) * scale
+    private func drawHero(_ image: NSImage, progress: Double, imageScale: Double = 1.0) {
+        let baseWidth = isPortrait ? width - margin * 2 : width - margin * 2 - 200 * scale
+        let baseHeight: CGFloat = (isPortrait ? 760 : 560) * scale
+        // Let the user grow the product card, but never past the stage margins.
+        let maxWidth = min(baseWidth * CGFloat(imageScale), width - margin * 2)
+        let maxHeight = min(baseHeight * CGFloat(imageScale), height - margin * 2)
         let source = image.size
         guard source.width > 0, source.height > 0 else { return }
         let factor = min(maxWidth / source.width, maxHeight / source.height)

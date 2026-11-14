@@ -256,7 +256,7 @@ struct ComposeView: View {
                         .foregroundStyle(Theme.text3)
                 }
                 Spacer()
-                Text(model.t("compose.generating.source"))
+                Text(model.settingsStore.settings.llmModel.isEmpty ? "—" : model.settingsStore.settings.llmModel)
                     .font(.system(size: 8.5, design: .monospaced))
                     .foregroundStyle(Theme.text3)
             }
@@ -397,10 +397,11 @@ struct ComposeView: View {
                 isActive: !model.isExporting,
                 channelName: model.settingsStore.settings.channelName
             )
-            .frame(maxWidth: 660, maxHeight: 322)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .layoutPriority(1)
             .padding(.horizontal, 18)
 
-            transport
+            transport(for: scene)
                 .padding(.horizontal, 18)
                 .padding(.top, 4)
 
@@ -415,7 +416,7 @@ struct ComposeView: View {
         }
     }
 
-    private var transport: some View {
+    private func transport(for scene: Scene) -> some View {
         HStack(spacing: 8) {
             Button {
                 model.togglePlayback()
@@ -427,6 +428,20 @@ struct ComposeView: View {
                     .background(Circle().fill(Color.white.opacity(0.08)))
             }
             .buttonStyle(.plain)
+            .help(model.t("compose.transport.playAll"))
+
+            Button {
+                model.playScene(scene.id)
+            } label: {
+                Image(systemName: "play.rectangle")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(model.scenePreviewID == scene.id ? Theme.accent : Theme.text2)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(model.scenePreviewID == scene.id ? Theme.accent.opacity(0.14) : Color.white.opacity(0.05)))
+            }
+            .buttonStyle(.plain)
+            .help(model.t("compose.transport.sceneOnly"))
+
             Text(TimelineBuilder.timecode(model.playhead))
                 .font(.system(size: 9, design: .monospaced))
                 .foregroundStyle(Theme.text2)
@@ -560,6 +575,17 @@ struct ComposeView: View {
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.stroke, lineWidth: 1))
     }
 
+    /// Pausing during a scene and pressing the inspector button turns the
+    /// source frame currently on screen into the new start. The composed frame
+    /// does not jump because the playhead stays where it was.
+    private func usePlayheadAsTrimStart(_ scene: Scene) {
+        guard let timed = model.timeline.scenes.first(where: { $0.scene.id == scene.id }) else { return }
+        let local = min(max(model.playhead - timed.start, 0), scene.duration)
+        let source = scene.mediaStartValue + local
+        model.pause()
+        model.updateSceneMediaStart(scene.id, start: source)
+    }
+
     private func previewVoice(_ scene: Scene) {
         let text = scene.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, previewingSceneID == nil else { return }
@@ -632,6 +658,8 @@ struct ComposeView: View {
 
                         mediaPicker(scene)
 
+                        heroScaleControl(scene)
+
                         VStack(alignment: .leading, spacing: 6) {
                             SectionLabel(text: model.t("compose.inspector.motion"))
                             SegmentedControl(
@@ -674,19 +702,21 @@ struct ComposeView: View {
                         }
 
                         if let asset = mediaAsset(for: scene), asset.kind == .video, asset.duration > 0 {
+                            let maxStart = scene.maxMediaStart(for: asset)
+                            let start = min(scene.mediaStartValue, maxStart)
                             VStack(alignment: .leading, spacing: 6) {
                                 SectionLabel(text: model.t("compose.inspector.trim"))
                                 HStack(spacing: 6) {
                                     HStack(spacing: 0) {
-                                        Button { model.updateSceneMediaStart(scene.id, start: scene.mediaStartValue - 0.1) } label: {
+                                        Button { model.updateSceneMediaStart(scene.id, start: start - 0.1) } label: {
                                             Image(systemName: "minus").font(.system(size: 9)).frame(width: 24, height: 26)
                                         }
                                         .buttonStyle(.plain)
-                                        Text(String(format: "%.1fs", scene.mediaStartValue))
+                                        Text(String(format: "%.1fs", start))
                                             .font(.system(size: 10, design: .monospaced))
                                             .foregroundStyle(Theme.text)
                                             .frame(maxWidth: .infinity)
-                                        Button { model.updateSceneMediaStart(scene.id, start: scene.mediaStartValue + 0.1) } label: {
+                                        Button { model.updateSceneMediaStart(scene.id, start: start + 0.1) } label: {
                                             Image(systemName: "plus").font(.system(size: 9)).frame(width: 24, height: 26)
                                         }
                                         .buttonStyle(.plain)
@@ -697,9 +727,29 @@ struct ComposeView: View {
                                         model.updateSceneMediaStart(scene.id, start: 0)
                                     }
                                 }
+                                Slider(
+                                    value: Binding(
+                                        get: { start },
+                                        set: { model.updateSceneMediaStart(scene.id, start: $0) }
+                                    ),
+                                    in: 0...max(maxStart, 0.01),
+                                    step: 0.05
+                                )
+                                .controlSize(.mini)
+                                .tint(Theme.accent)
+                                HStack(spacing: 6) {
+                                    AppButton(title: model.t("compose.inspector.trimPlay"), systemName: "play.rectangle", compact: true) {
+                                        model.playScene(scene.id)
+                                    }
+                                    AppButton(title: model.t("compose.inspector.trimUsePlayhead"), systemName: "scope", compact: true) {
+                                        usePlayheadAsTrimStart(scene)
+                                    }
+                                    Spacer()
+                                }
                                 Hint(text: model.t("compose.inspector.trimHint")
                                     .replacingOccurrences(of: "{total}", with: String(format: "%.1fs", asset.duration))
-                                    .replacingOccurrences(of: "{start}", with: String(format: "%.1fs", scene.mediaStartValue)), size: 9)
+                                    .replacingOccurrences(of: "{start}", with: String(format: "%.1fs", start))
+                                    .replacingOccurrences(of: "{end}", with: String(format: "%.1fs", min(asset.duration, start + scene.duration))), size: 9)
                             }
                         }
 
@@ -820,6 +870,35 @@ struct ComposeView: View {
                     }
                     .buttonStyle(.plain)
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func heroScaleControl(_ scene: Scene) -> some View {
+        if scene.kind != .intro, scene.kind != .outro {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    SectionLabel(text: model.t("compose.inspector.imageScale"))
+                    Spacer()
+                    Text("\(Int((scene.imageScaleValue * 100).rounded()))%")
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundStyle(Theme.text2)
+                    AppButton(title: model.t("compose.inspector.imageScaleReset"), compact: true) {
+                        model.updateSceneImageScale(scene.id, scale: 1.0)
+                    }
+                }
+                Slider(
+                    value: Binding(
+                        get: { scene.imageScaleValue },
+                        set: { model.updateSceneImageScale(scene.id, scale: $0) }
+                    ),
+                    in: 0.60...1.25,
+                    step: 0.05
+                )
+                .controlSize(.mini)
+                .tint(Theme.accent)
+                Hint(text: model.t("compose.inspector.imageScaleHint"), size: 9)
             }
         }
     }

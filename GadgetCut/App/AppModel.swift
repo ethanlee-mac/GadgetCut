@@ -60,6 +60,8 @@ final class AppModel: ObservableObject {
     @Published var aspect: Aspect = .landscape
     @Published var playhead: Double = 0
     @Published var isPlaying = false
+    /// Non-nil while playback is limited to one scene.
+    @Published private(set) var scenePreviewID: UUID?
     @Published var exportPhase: ExportPhase = .idle
     @Published var exportAspectChoice: ExportAspectChoice = .current
     @Published private(set) var lastExportAspects: [Aspect] = []
@@ -91,6 +93,7 @@ final class AppModel: ObservableObject {
     private var playbackTimer: Timer?
     private var playbackStartedAt = Date()
     private var playbackBase: Double = 0
+    private var playbackLimit: Double?
     private var cancellables = Set<AnyCancellable>()
     private var exportTask: Task<Void, Never>?
     private let previewTTS = TTSService()
@@ -902,8 +905,14 @@ final class AppModel: ObservableObject {
             project.products.first(where: { $0.id == id })
         } ?? project.product
         let asset = product?.media.first(where: { $0.id == scene.mediaID })
-        let available = max(0, (asset?.duration ?? 0) - 0.1)
-        project.scenes[index].mediaStart = min(max(start, 0), available)
+        project.scenes[index].mediaStart = min(max(start, 0), scene.maxMediaStart(for: asset))
+        project.touch()
+        self.project = project
+    }
+
+    func updateSceneImageScale(_ id: UUID, scale: Double) {
+        guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
+        project.scenes[index].imageScale = min(max(scale, 0.60), 1.25).rounded(toPlaces: 2)
         project.touch()
         self.project = project
     }
@@ -1158,29 +1167,56 @@ final class AppModel: ObservableObject {
 
     func play() {
         guard !isExporting, !scenes.isEmpty else { return }
+        playbackLimit = nil
+        scenePreviewID = nil
         if playhead >= timeline.totalDuration - 0.05 { playhead = 0 }
         playbackBase = playhead
         playbackStartedAt = Date()
         isPlaying = true
-        playbackTimer?.invalidate()
-        playbackTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tickPlayback() }
-        }
+        startPlaybackTimer()
+    }
+
+    /// Plays only `sceneID`, from its start to its end, then pauses. This is
+    /// the "preview this scene" transport; the project-level play button still
+    /// starts from the current playhead and continues through every scene.
+    func playScene(_ sceneID: UUID) {
+        guard !isExporting,
+              let timed = timeline.scenes.first(where: { $0.scene.id == sceneID }) else { return }
+        pause()
+        selectedSceneID = sceneID
+        playhead = timed.start
+        playbackBase = timed.start
+        playbackStartedAt = Date()
+        playbackLimit = timed.end
+        scenePreviewID = sceneID
+        isPlaying = true
+        startPlaybackTimer()
     }
 
     func pause() {
         isPlaying = false
         playbackTimer?.invalidate()
         playbackTimer = nil
+        playbackLimit = nil
+        scenePreviewID = nil
+    }
+
+    private func startPlaybackTimer() {
+        playbackTimer?.invalidate()
+        playbackTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tickPlayback() }
+        }
     }
 
     private func tickPlayback() {
         guard isPlaying else { return }
         let elapsed = Date().timeIntervalSince(playbackStartedAt)
         playhead = playbackBase + elapsed
-        if playhead >= timeline.totalDuration {
-            playhead = timeline.totalDuration
+        let stopAt = playbackLimit ?? timeline.totalDuration
+        if playhead >= stopAt {
+            playhead = stopAt
             pause()
+            return
         }
         // Keep the selected scene in sync while playing.
         if let current = timeline.scene(at: playhead), current.scene.id != selectedSceneID {
@@ -1189,6 +1225,10 @@ final class AppModel: ObservableObject {
     }
 
     func seek(to time: Double) {
+        if scenePreviewID != nil {
+            playbackLimit = nil
+            scenePreviewID = nil
+        }
         playhead = min(max(time, 0), timeline.totalDuration)
         if isPlaying {
             playbackBase = playhead

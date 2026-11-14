@@ -201,6 +201,7 @@ final class PreviewRenderer {
             scene.kind.rawValue,
             scene.mediaID?.uuidString ?? "-",
             String(format: "%.3f", scene.mediaStartValue),
+            String(format: "%.3f", scene.imageScaleValue),
             asset?.localPath ?? "-",
             aspect.rawValue,
             language.rawValue,

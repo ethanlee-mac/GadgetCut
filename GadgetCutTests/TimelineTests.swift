@@ -159,6 +159,8 @@ final class SceneTrimTests: XCTestCase {
         let decoded = try JSONDecoder().decode(Scene.self, from: legacy)
         XCTAssertEqual(decoded.mediaStartValue, 0)
         XCTAssertNil(decoded.mediaStart)
+        XCTAssertEqual(decoded.imageScaleValue, 1.0, accuracy: 0.001)
+        XCTAssertNil(decoded.imageScale)
     }
 
     func testMediaStartClampsToSourceDuration() {
@@ -167,8 +169,18 @@ final class SceneTrimTests: XCTestCase {
         var scene = Scene(kind: .feature, text: "Trim me", duration: 3)
         scene.mediaStart = 12
         XCTAssertEqual(scene.clampedMediaStart(for: asset), 9.9, accuracy: 0.001)
+        XCTAssertEqual(scene.maxMediaStart(for: asset), 9.9, accuracy: 0.001)
         scene.mediaStart = -2
         XCTAssertEqual(scene.clampedMediaStart(for: asset), 0, accuracy: 0.001)
+    }
+
+    func testImageScaleDefaultsAndClamps() {
+        var scene = Scene(kind: .feature, text: "Scale me", duration: 3)
+        XCTAssertEqual(scene.imageScaleValue, 1.0, accuracy: 0.001)
+        scene.imageScale = 2
+        XCTAssertEqual(scene.imageScaleValue, 1.25, accuracy: 0.001)
+        scene.imageScale = 0.2
+        XCTAssertEqual(scene.imageScaleValue, 0.60, accuracy: 0.001)
     }
 
     func testMediaStartWithoutDurationFallsBackToZero() {

@@ -458,6 +458,9 @@ struct Scene: Identifiable, Codable, Equatable {
     /// Offset into a video source in seconds. Optional so older project files
     /// (written before trim support) still decode.
     var mediaStart: Double?
+    /// Hero card size multiplier. Optional for the same backward-compatibility
+    /// reason as `mediaStart`; 1.0 is the original layout.
+    var imageScale: Double?
     var duration: Double
     var motion: MotionKind = .kenBurns
     var transition: TransitionKind = .crossDissolve
@@ -465,9 +468,20 @@ struct Scene: Identifiable, Codable, Equatable {
 
     var mediaStartValue: Double { max(0, mediaStart ?? 0) }
 
+    var imageScaleValue: Double {
+        min(max(imageScale ?? 1.0, 0.60), 1.25)
+    }
+
+    /// Last usable start offset. The scene may outlast the source; in that case
+    /// the composer holds the final frame, which is still valid for a still-ish
+    /// ending. The UI shows the real end time so this is not a surprise.
+    func maxMediaStart(for asset: MediaAsset?) -> Double {
+        guard let asset, asset.duration.isFinite, asset.duration > 0 else { return 0 }
+        return max(0, asset.duration - 0.1)
+    }
+
     func clampedMediaStart(for asset: MediaAsset?) -> Double {
-        let available = max(0, (asset?.duration ?? 0) - 0.1)
-        return min(max(mediaStartValue, 0), available)
+        min(max(mediaStartValue, 0), maxMediaStart(for: asset))
     }
 
     var estimatedDuration: Double {
