@@ -518,6 +518,11 @@ struct BGMRef: Codable, Equatable {
     var volumeDB: Double = -22
     var fadeIn: Double = 0.5
     var fadeOut: Double = 0.5
+    /// Attribution for a track taken from the free music catalog. Empty for
+    /// music files the user brought themselves.
+    var title: String?
+    var creator: String?
+    var license: String?
 }
 
 struct Project: Identifiable, Codable, Equatable {

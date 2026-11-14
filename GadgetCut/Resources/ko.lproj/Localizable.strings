@@ -75,6 +75,17 @@
 /* Batch export */
 
 /* Free music catalog */
+"music.title" = "무료 음원 찾기";
+"music.subtitle" = "공개 도메인 음악을 골라 BGM으로 사용합니다.";
+"music.placeholder" = "upbeat, lo-fi, cinematic…";
+"music.search" = "검색";
+"music.searching" = "검색 중…";
+"music.suggestions" = "전체 보기";
+"music.empty" = "검색 결과가 없습니다. 다른 말로 검색해 보세요.";
+"music.failed" = "음원을 불러오지 못했습니다.";
+"music.preview" = "미리듣기";
+"music.use" = "BGM으로 사용";
+"music.licenseNote" = "앱에는 음악이 포함되어 있지 않습니다. 검색 결과는 Openverse의 공개 도메인(CC0·PDM) 음원이며, 사용 시 제작자와 라이선스를 함께 기록합니다.";
 
 /* Translation and dubbing */
 "translate.title" = "번역·더빙";
@@ -292,6 +303,9 @@
 "finish.bgm.choose" = "음악 선택…";
 "finish.bgm.license" = "사용 권한이 있는 음악만 사용하세요. 음악 파일은 앱에 포함되어 있지 않습니다.";
 
+"finish.bgm.catalog" = "무료 음원";
+"finish.bgm.catalogHelp" = "공개 도메인 음원을 찾아 BGM으로 씁니다.";
+"finish.bgm.attribution" = "{title} · {creator} · {license}";
 "finish.bgm.volume" = "음악 크기";
 "finish.bgm.ducking" = "내레이션에서 덕킹";
 "finish.bgm.note" = "내레이션 구간에서 12dB 낮추고 200ms 동안 부드럽게 전환합니다.";
@@ -620,6 +634,8 @@
 "error.net.llm" = "대본 생성 프로바이더가 응답하지 않습니다. 엔드포인트·모델·API 키를 확인해 주세요.";
 "error.net.noKey" = "API 키가 없습니다. 설정에서 추가하거나 로컬 초안을 사용하세요.";
 "error.net.badURL" = "프로바이더의 기본 URL이 올바르지 않습니다.";
+"error.net.music" = "무료 음원 검색에 실패했습니다. 잠시 후 다시 시도해 주세요.";
+"error.asset.music" = "음원 파일을 내려받지 못했습니다.";
 "error.net.translate" = "번역 결과를 읽지 못했습니다. 다시 시도해 주세요.";
 "error.net.timeout" = "페이지를 열지 못했습니다. 주소를 확인하고 다시 시도해 주세요.";
 "error.net.extract" = "페이지 정보를 읽지 못했습니다.";

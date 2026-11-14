@@ -14,6 +14,7 @@ struct FinishView: View {
     @State private var showPresetSaveAlert = false
     @State private var presetName = ""
     @State private var presetNotice: String?
+    @State private var showStockMusic = false
 
     private enum VoiceStatus: Equatable {
         case idle
@@ -66,6 +67,10 @@ struct FinishView: View {
             }
         } message: {
             Text(model.t("finish.style.savePresetMessage"))
+        }
+        .sheet(isPresented: $showStockMusic) {
+            StockMusicView()
+                .environmentObject(model)
         }
     }
 
@@ -1104,9 +1109,19 @@ struct FinishView: View {
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(Theme.text)
                             .lineLimit(1)
-                        Text(model.t("finish.bgm.license"))
-                            .font(.system(size: 8.5))
-                            .foregroundStyle(Theme.text3)
+                        if let bgm = model.project?.bgm, let title = bgm.title, !title.isEmpty {
+                            Text(model.t("finish.bgm.attribution")
+                                .replacingOccurrences(of: "{title}", with: title)
+                                .replacingOccurrences(of: "{creator}", with: bgm.creator ?? "")
+                                .replacingOccurrences(of: "{license}", with: bgm.license ?? ""))
+                                .font(.system(size: 8.5))
+                                .foregroundStyle(Theme.text3)
+                                .lineLimit(1)
+                        } else {
+                            Text(model.t("finish.bgm.license"))
+                                .font(.system(size: 8.5))
+                                .foregroundStyle(Theme.text3)
+                        }
                     }
                     Spacer()
                 }
@@ -1114,6 +1129,10 @@ struct FinishView: View {
                     AppButton(title: model.t("finish.bgm.choose"), systemName: "folder", compact: true) {
                         pickBGM()
                     }
+                    AppButton(title: model.t("finish.bgm.catalog"), systemName: "music.note.list", kind: .ghost, compact: true) {
+                        showStockMusic = true
+                    }
+                    .help(model.t("finish.bgm.catalogHelp"))
                     if model.project?.bgm != nil {
                         AppButton(title: model.t("common.remove"), systemName: "xmark", kind: .ghost, compact: true) {
                             model.setBGM(nil)

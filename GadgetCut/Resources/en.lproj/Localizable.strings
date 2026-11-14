@@ -75,6 +75,17 @@
 /* Batch export */
 
 /* Free music catalog */
+"music.title" = "Free music";
+"music.subtitle" = "Pick a public-domain track and use it as BGM.";
+"music.placeholder" = "upbeat, lo-fi, cinematic…";
+"music.search" = "Search";
+"music.searching" = "Searching…";
+"music.suggestions" = "Show all";
+"music.empty" = "Nothing found. Try a different word.";
+"music.failed" = "The music could not be loaded.";
+"music.preview" = "Preview";
+"music.use" = "Use as BGM";
+"music.licenseNote" = "The app ships no music. Results come from Openverse (CC0 and public-domain tracks), and the creator and license are stored with the track.";
 
 /* Translation and dubbing */
 "translate.title" = "Translate & dub";
@@ -292,6 +303,9 @@
 "finish.bgm.choose" = "Choose music…";
 "finish.bgm.license" = "Use only music you have the rights to. No music is bundled with the app.";
 
+"finish.bgm.catalog" = "Free music";
+"finish.bgm.catalogHelp" = "Finds a public-domain track and uses it as BGM.";
+"finish.bgm.attribution" = "{title} · {creator} · {license}";
 "finish.bgm.volume" = "Music level";
 "finish.bgm.ducking" = "Duck under narration";
 "finish.bgm.note" = "Ducking lowers the music by 12 dB under narration, with a 200 ms fade.";
@@ -620,6 +634,8 @@
 "error.net.llm" = "The script provider did not respond. Check the endpoint, the model and the API key.";
 "error.net.noKey" = "No API key is configured. Add one in Settings or use the local draft.";
 "error.net.badURL" = "The provider base URL is not valid.";
+"error.net.music" = "The music search failed. Please try again in a moment.";
+"error.asset.music" = "The audio file could not be downloaded.";
 "error.net.translate" = "The translation could not be read. Please try again.";
 "error.net.timeout" = "The page could not be opened. Check the address and try again.";
 "error.net.extract" = "The page data could not be read.";
