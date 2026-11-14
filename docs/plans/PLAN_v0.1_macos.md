@@ -226,18 +226,19 @@ Pick JSON → 검증 → Product → 미디어 다운로드/프로브
 
 ## 9. TTS / LLM
 ### 9.1 TTS (로컬)
-- 모델: `~/Documents/Files/Qwen3-TTS-12Hz-1.7B-Base-bf16` (읽기 전용 참조).
-- 런타임: 앱 소유 venv `~/Library/Application Support/GadgetCut/tts/venv` (mlx-audio 핀).
-- P0에서는 기존 `~/Library/Application Support/GadgetMaker/tts/venv`를 **읽기 전용**으로 사용해 빠르게 검증.
-- 목소리: 기존 `ref.wav`(314KB)+`ref.txt`를 첫 실행 동의 후 GadgetCut 프로필로 복사.
-- 프로토콜: 1줄 1JSON (`synth`/`status`/`warmup`/`cancel`), stdout 진행 로그.
-- 캐시 키: `sha256(text|voiceID|speed|model|refHash)`. 재합성은 문장 단위.
-- 한국어 정규화: 숫자·단위·가격(USD→원 표기 옵션), 브랜드 발음 사전.
+- 모델: 기본 `~/Library/Application Support/GadgetCut/tts/models`를 스캔하고, 사용자가 지정한 모델 폴더(예: `~/Documents/Files/Qwen3-TTS-12Hz-1.7B-Base-MLX`)를 읽기 전용으로 참조한다. 앱 번들·복사 없음.
+- 런타임: 앱 소유 venv `~/Library/Application Support/GadgetCut/tts/venv` (mlx-audio 핀). GadgetMaker venv·모델은 사용하지 않는다.
+- 목소리: `~/Library/Application Support/GadgetCut/tts/voice-ref/ref.wav`+`ref.txt`. 설정 > 음성에서 3~20초(권장 5~15초)를 직접 녹음·재생·교체하며 GadgetMaker에서 복사하지 않는다.
+- 프로토콜: 1줄 1JSON (`synth`/`status`/`bye`), stdout 진행 로그. `language` 표시값은 사이드카에서 `lang_code=korean/english`로 매핑한다. `ref_text`는 대본 **내용**을 보내고, 경로가 오면 사이드카가 파일을 읽어 변환한다(경로 문자열을 대본으로 쓰면 합성이 깨진다).
+- 캐시 키: `sha256(tts-v3|engine|text|model|refAudioPath|refAudioSize-mtime|refTextPath|refTextSize-mtime|language|speed|dictionary)`. 재합성은 문장 단위.
+- 한국어 정규화: 숫자·단위·가격, 편집 가능한 브랜드 발음 사전(TTS 입력에만 적용, 자막 원문 유지). 기본 `가젯컷`→`가제트 컷`, 사전 기본값 버전으로 기존 저장값을 1회 마이그레이션.
 - 폴백: 모델/venv 없으면 macOS `say`(Yuna). UI에 "폴백 음성" 배지 + 로그.
+- 품질 가드: temperature 0.70·top_p 0.90·repetition_penalty 1.5, 길이가 문자 수 대비 비정상이면 0.45로 1회 재시도.
 - P0 측정: RTF, 10문장 발음 샘플, 메모리, 첫 문장 지연.
 
 ### 9.2 LLM
 - OpenAI 호환: `baseURL`, `model`, `apiKey`(Keychain). 기본 모델 이름은 `glm-5.3-flash`로 두되 **키/URL은 사용자 설정**.
+- 모델 선택: `GET {baseURL}/models`(OpenAI `data[].id`, Ollama `models[].name`)를 조회해 설정 메뉴에 표시하고 목록을 캐시한다.
 - 프롬프트 프리셋 3종: 가격충격형 / 정보형 / 차분형. 시스템 프롬프트에 금지어·길이·JSON 스키마 명시.
 - temperature 0.7, timeout 60s, 재시도 2회(지수 백오프).
 - 토큰 사용량을 DebugPanel에 기록. 실패 시 수동 편집 폴백.

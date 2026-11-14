@@ -31,8 +31,8 @@
 ## 4. 프로젝트 특화 예외 규칙
 - **외부 바이너리·모델은 번들에 넣지 않는다**: ffmpeg, Python venv, Qwen3-TTS 모델, Ollama. 자동 탐색 + 설정에서 수동 지정.
 - **모델은 참조만**: `~/Documents/Files/Qwen3-TTS-12Hz-1.7B-Base-bf16`(3.6GB)는 읽기 전용. 복사·이동·삭제 금지.
-- **TTS venv는 앱 소유**: `~/Library/Application Support/GadgetCut/tts/venv`. 기존 GadgetMaker venv는 P0 스파이크에서만 읽기 전용으로 사용.
-- **목소리 ref 재사용**: 사용자가 승인한 기존 `~/Library/Application Support/GadgetMaker/tts/voice-ref/ref.wav`를 첫 실행 시 GadgetCut 프로필로 **복사**한다(원본 삭제 금지).
+- **TTS venv는 앱 소유**: `~/Library/Application Support/GadgetCut/tts/venv`. GadgetMaker의 venv·모델·레퍼런스는 참조하지 않는다(실패한 이전 시도).
+- **목소리 레퍼런스도 앱 소유**: `~/Library/Application Support/GadgetCut/tts/voice-ref/ref.wav`+`ref.txt`. 설정 > 음성에서 3~20초(권장 5~15초)를 직접 녹음·재생·교체한다. GadgetMaker에서 복사하지 않으며 원본 삭제도 하지 않는다.
 - **입력은 Pick JSON v2만**: v0.1에서 마켓 스크래핑·공식 API·어필리에이트 교체를 하지 않는다. 링크 자동 추출은 P3.
 - **BGM은 사용자 파일만**: 번들 음악·스톡 음악 배포 금지(라이선스).
 - **출력 기본 경로**: `~/Movies/GadgetCut/`. 덮어쓰기 전 확인.

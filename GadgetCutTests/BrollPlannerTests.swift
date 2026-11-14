@@ -161,4 +161,73 @@ final class BrollPlannerTests: XCTestCase {
         XCTAssertNotEqual(scenes.first { $0.kind == .hook }?.mediaID, videoID)
         XCTAssertNotEqual(scenes.first { $0.kind == .price }?.mediaID, videoID)
     }
+
+    // MARK: Roundup
+
+    private func makeRoundupProduct(title: String, videoDuration: Double) -> Product {
+        var product = PickImportService.makeProduct(from: PickPayload(
+            v: 2,
+            title: title,
+            images: ["https://example.com/\(title).jpg"],
+            features: ["Feature"],
+            description: "Description"
+        ))
+        var asset = MediaAsset(remoteURL: "https://example.com/\(title).mp4", kind: .video)
+        asset.status = .ready
+        asset.duration = videoDuration
+        product.media.append(asset)
+        return product
+    }
+
+    func testRoundupFillsEachProductWithItsOwnVideo() {
+        let first = makeRoundupProduct(title: "Alpha", videoDuration: 40)
+        let second = makeRoundupProduct(title: "Beta", videoDuration: 25)
+        let firstVideo = first.media.first { $0.kind == .video }!.id
+        let secondVideo = second.media.first { $0.kind == .video }!.id
+        var scenes = [
+            Scene(productID: first.id, kind: .hook, text: "1위, Alpha", mediaID: first.media[0].id, duration: 5),
+            Scene(productID: first.id, kind: .feature, text: "Alpha feature", mediaID: first.media[0].id, duration: 6),
+            Scene(productID: second.id, kind: .hook, text: "2위, Beta", mediaID: second.media[0].id, duration: 5),
+            Scene(productID: second.id, kind: .feature, text: "Beta feature", mediaID: second.media[0].id, duration: 6)
+        ]
+
+        let changed = BrollPlanner.apply(to: &scenes, products: [first, second])
+
+        XCTAssertEqual(changed, 2)
+        XCTAssertEqual(scenes[1].mediaID, firstVideo)
+        XCTAssertEqual(scenes[3].mediaID, secondVideo)
+        XCTAssertEqual(scenes[0].mediaID, first.media[0].id, "hooks stay on stills")
+        XCTAssertEqual(scenes[2].mediaID, second.media[0].id, "hooks stay on stills")
+    }
+
+    func testRoundupTreatsScenesWithoutProductIDAsFirstProduct() {
+        let first = makeRoundupProduct(title: "Alpha", videoDuration: 40)
+        let second = makeRoundupProduct(title: "Beta", videoDuration: 25)
+        let firstVideo = first.media.first { $0.kind == .video }!.id
+        var scenes = [
+            Scene(kind: .feature, text: "Legacy scene", mediaID: nil, duration: 6),
+            Scene(productID: second.id, kind: .feature, text: "Beta feature", mediaID: nil, duration: 6)
+        ]
+
+        let changed = BrollPlanner.apply(to: &scenes, products: [first, second])
+
+        XCTAssertEqual(changed, 2)
+        XCTAssertEqual(scenes[0].mediaID, firstVideo)
+        XCTAssertEqual(scenes[1].mediaID, second.media.first { $0.kind == .video }!.id)
+    }
+
+    func testRoundupSkipsProductWithoutVideo() {
+        let withVideo = makeRoundupProduct(title: "Alpha", videoDuration: 40)
+        var second = makeRoundupProduct(title: "Beta", videoDuration: 0)
+        second.media.removeAll { $0.kind == .video }
+        var scenes = [
+            Scene(productID: withVideo.id, kind: .feature, text: "Alpha", mediaID: nil, duration: 6),
+            Scene(productID: second.id, kind: .feature, text: "Beta", mediaID: nil, duration: 6)
+        ]
+
+        _ = BrollPlanner.apply(to: &scenes, products: [withVideo, second])
+
+        XCTAssertEqual(scenes[0].mediaID, withVideo.media.first { $0.kind == .video }!.id)
+        XCTAssertNil(scenes[1].mediaID, "a product without video must not borrow another product's clip")
+    }
 }

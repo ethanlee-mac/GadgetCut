@@ -64,7 +64,8 @@ final class ExportService {
             language: language.resolvedCode == "ko" ? "Korean" : "English",
             speed: settings.ttsSpeed,
             applyDictionary: settings.ttsNormalizationEnabled,
-            allowFallback: settings.ttsFallbackEnabled
+            allowFallback: settings.ttsFallbackEnabled,
+            pronunciationEntries: settings.pronunciationEntries
         )
         var prepared: [PreparedScene] = []
         var fallbackUsed = false

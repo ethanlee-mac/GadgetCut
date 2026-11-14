@@ -49,6 +49,9 @@ enum ExportExtras {
     /// purchase link and hashtags, separated by blank lines. This is plain
     /// text the user can paste into YouTube without reformatting.
     static func description(project: Project, language: AppLanguage) -> String {
+        if project.products.count > 1 {
+            return roundupDescription(project: project, language: language)
+        }
         let source = project.product?.source
         let title = project.title.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
             ?? source?.resolvedTitle
@@ -72,6 +75,46 @@ enum ExportExtras {
 
         let tags = hashtags(source: source, language: language)
         if !tags.isEmpty { blocks.append(tags) }
+
+        return blocks.joined(separator: "\n\n") + "\n"
+    }
+
+    /// Ranked list for a Top N video: every product gets one numbered line with
+/// its price and purchase link, so a viewer can jump to the one they want.
+    /// Hashtags are merged and capped instead of repeating one block per item.
+    private static func roundupDescription(project: Project, language: AppLanguage) -> String {
+        let title = project.title.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+            ?? "GadgetCut"
+        var blocks: [String] = [title]
+
+        var lines: [String] = []
+        for (index, product) in project.products.enumerated() {
+            let source = product.source
+            var line = "\(index + 1). \(source.resolvedTitle) — \(source.resolvedPrice)"
+            if let marketplace = source.resolvedMarketplace.nonEmpty {
+                line += " · \(marketplace)"
+            }
+            if let link = purchaseLink(source: source), !link.isEmpty {
+                line += "\n   \(link)"
+            }
+            lines.append(line)
+        }
+        let header = L10n.string("export.description.ranking", language: language)
+        blocks.append("\(header)\n\n" + lines.joined(separator: "\n"))
+
+        var seen = Set<String>()
+        var tags: [String] = []
+        for product in project.products {
+            for tag in hashtags(source: product.source, language: language).split(separator: " ") {
+                let value = String(tag)
+                if seen.insert(value).inserted {
+                    tags.append(value)
+                }
+            }
+        }
+        if !tags.isEmpty {
+            blocks.append(tags.prefix(10).joined(separator: " "))
+        }
 
         return blocks.joined(separator: "\n\n") + "\n"
     }

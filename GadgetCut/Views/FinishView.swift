@@ -177,8 +177,8 @@ struct FinishView: View {
                     RoundedRectangle(cornerRadius: 4).fill(Theme.elevated)
                     if let icon {
                         Image(systemName: icon).font(.system(size: 9)).foregroundStyle(Theme.text3)
-                    } else if let index, let scene = model.project?.scenes[index], let id = scene.mediaID,
-                              let asset = model.product?.media.first(where: { $0.id == id }),
+                    } else if let index, let scene = model.project?.scenes[index],
+                              let asset = model.mediaAsset(for: scene),
                               let image = asset.kind == .video ? model.mediaLibrary.videoThumbnail(for: asset) : model.mediaLibrary.image(for: asset) {
                         Image(nsImage: image).resizable().scaledToFill()
                     } else {
@@ -698,23 +698,40 @@ struct FinishView: View {
                 HStack {
                     SectionLabel(text: model.t("finish.style.pronunciation"))
                     Spacer()
-                    Badge(text: model.t("finish.style.applied"), color: Theme.success)
+                    Badge(
+                        text: model.settingsStore.settings.ttsNormalizationEnabled
+                            ? model.t("finish.style.applied")
+                            : model.t("finish.style.dictionaryOff"),
+                        color: model.settingsStore.settings.ttsNormalizationEnabled ? Theme.success : Theme.warning
+                    )
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 5) {
-                        Text("가젯").font(.system(size: 9)).foregroundStyle(Theme.text2)
-                        Image(systemName: "arrow.right").font(.system(size: 7)).foregroundStyle(Theme.text3)
-                        Text("가제트").font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.cyan)
+                    ForEach(dictionaryPreview) { entry in
+                        HStack(spacing: 5) {
+                            Text(entry.source)
+                                .font(.system(size: 9))
+                                .foregroundStyle(Theme.text2)
+                                .lineLimit(1)
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: 7))
+                                .foregroundStyle(Theme.text3)
+                            Text(entry.spoken)
+                                .font(.system(size: 9, design: .monospaced))
+                                .foregroundStyle(Theme.cyan)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            if !entry.example.isEmpty {
+                                Text(entry.example)
+                                    .font(.system(size: 8))
+                                    .foregroundStyle(Theme.text3)
+                                    .lineLimit(1)
+                            }
+                        }
                     }
-                    HStack {
-                        Text("140W").font(.system(size: 8.5)).foregroundStyle(Theme.text3)
-                        Spacer()
-                        Text("백사십 와트").font(.system(size: 8.5, design: .monospaced)).foregroundStyle(Theme.text2)
-                    }
-                    HStack {
-                        Text("GaN").font(.system(size: 8.5)).foregroundStyle(Theme.text3)
-                        Spacer()
-                        Text("갠").font(.system(size: 8.5, design: .monospaced)).foregroundStyle(Theme.text2)
+                    if dictionaryPreview.isEmpty {
+                        Text(model.t("settings.voice.dictionaryEmpty"))
+                            .font(.system(size: 8.5))
+                            .foregroundStyle(Theme.text3)
                     }
                 }
                 .padding(7)
@@ -726,6 +743,10 @@ struct FinishView: View {
             }
             .frame(width: 210)
         }
+    }
+
+    private var dictionaryPreview: [PronunciationEntry] {
+        Array(model.settingsStore.settings.pronunciationEntries.prefix(3))
     }
 
     private func customPresetChip(_ preset: SubtitlePreset) -> some View {

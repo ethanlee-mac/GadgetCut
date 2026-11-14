@@ -69,6 +69,26 @@ final class TTSServiceTests: XCTestCase {
         XCTAssertTrue(report.missingKeys.contains("venv"))
     }
 
+    // MARK: Reference transcript
+
+    func testReferenceTextReadsTrimmedFileContents() throws {
+        let file = root.appendingPathComponent("ref.txt")
+        try Data("  재미있으셨다면 구독해 주세요!\n".utf8).write(to: file)
+
+        XCTAssertEqual(
+            TTSService.referenceText(at: file.path),
+            "재미있으셨다면 구독해 주세요!"
+        )
+    }
+
+    func testReferenceTextMissingOrEmptyIsNil() throws {
+        XCTAssertNil(TTSService.referenceText(at: root.appendingPathComponent("missing.txt").path))
+
+        let empty = root.appendingPathComponent("empty.txt")
+        try Data(" \n".utf8).write(to: empty)
+        XCTAssertNil(TTSService.referenceText(at: empty.path))
+    }
+
     // MARK: Fixtures
 
     private func configuration(

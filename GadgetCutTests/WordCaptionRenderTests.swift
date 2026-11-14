@@ -52,6 +52,32 @@ final class WordCaptionRenderTests: XCTestCase {
 
     // MARK: Fixture / pixels
 
+    /// The scene counter is a per-frame label, not a constant. It regressed
+    /// once when the composed text was cached without its index, which made
+    /// every frame of an export read "01 / N".
+    func testSceneCounterChangesBetweenScenes() throws {
+        var first = Scene(kind: .feature, text: "Same line", keyword: nil, mediaID: nil, duration: 2)
+        first.motion = .none
+        first.transition = .cut
+        var second = first
+        second.id = UUID()
+        let timeline = TimelineBuilder.build(scenes: [first, second])
+        let composer = FrameComposer(
+            project: Project(title: "Counter", products: [], scenes: [first, second]),
+            aspect: .landscape,
+            timeline: timeline,
+            size: Aspect.landscape.previewSize,
+            useVideoFrames: false,
+            language: .en,
+            drawsSubtitles: false
+        )
+
+        let firstFrame = try XCTUnwrap(composer.render(at: 0.5))
+        let secondFrame = try XCTUnwrap(composer.render(at: 2.5))
+        let changed = try changedPixels(firstFrame, secondFrame, verticalRange: 0.93...0.975)
+        XCTAssertGreaterThan(changed, 5, "counter must advance between scenes")
+    }
+
     private func makeProject(wordByWord: Bool) -> Project {
         var scene = Scene(
             kind: .feature,

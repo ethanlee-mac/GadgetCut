@@ -28,9 +28,10 @@ actor TTSClient {
         let language: String
         let refAudio: String?
         let refText: String?
+        let temperature: Double?
 
         enum CodingKeys: String, CodingKey {
-            case cmd, model, text, out, language
+            case cmd, model, text, out, language, temperature
             case refAudio = "ref_audio"
             case refText = "ref_text"
         }
@@ -126,7 +127,8 @@ actor TTSClient {
         language: String,
         refAudio: String?,
         refText: String?,
-        timeout: TimeInterval
+        timeout: TimeInterval,
+        temperature: Double? = nil
     ) async throws -> Response {
         guard !busy else { throw ClientError.busy }
         guard let stdin = inputPipe?.fileHandleForWriting else {
@@ -141,7 +143,8 @@ actor TTSClient {
             out: out.path,
             language: language,
             refAudio: refAudio,
-            refText: refText
+            refText: refText,
+            temperature: temperature
         )
         let data = try JSONEncoder().encode(request)
         guard var line = String(data: data, encoding: .utf8) else {

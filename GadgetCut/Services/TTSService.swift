@@ -27,6 +27,7 @@ actor TTSService {
         var speed: Double
         var applyDictionary: Bool
         var allowFallback: Bool
+        var pronunciationEntries: [PronunciationEntry] = PronunciationDictionary.defaults
     }
 
     struct Result {
@@ -37,7 +38,7 @@ actor TTSService {
     }
 
     /// What the UI should show before synthesis runs. The model path is the one
-    /// actually resolved (including the GadgetMaker fallback), not merely the
+    /// actually resolved by scanning the configured folder, not merely the
     /// path typed into Settings.
     struct SetupReport {
         var configuredModelPath: String
@@ -89,7 +90,9 @@ actor TTSService {
         guard !trimmed.isEmpty else {
             throw AppError(.audio, 1, messageKey: "error.audio.tts", detail: "empty sentence")
         }
-        let spoken = configuration.applyDictionary ? PronunciationDictionary.apply(trimmed) : trimmed
+        let spoken = configuration.applyDictionary
+            ? PronunciationDictionary.apply(trimmed, entries: configuration.pronunciationEntries)
+            : trimmed
         try prepareCacheDirectory()
 
         let cacheKey = self.cacheKey(text: spoken, configuration: configuration)
@@ -178,30 +181,79 @@ actor TTSService {
         guard let client else {
             throw TTSClient.ClientError.launch("no client")
         }
-        let temporary = cacheDirectory.appendingPathComponent("tmp-\(UUID().uuidString).wav")
-        defer { try? FileManager.default.removeItem(at: temporary) }
         let started = Date()
-        let response = try await client.synthesize(
-            text: text,
-            model: model,
-            out: temporary,
-            language: configuration.language,
-            refAudio: configuration.refAudioPath,
-            refText: configuration.refTextPath,
-            timeout: firstRequest ? 300 : 120
-        )
-        firstRequest = false
-        guard response.ok, FileManager.default.fileExists(atPath: temporary.path) else {
-            throw TTSClient.ClientError.badResponse(response.error ?? "missing output")
+        var final: Result?
+        for attempt in 0..<2 {
+            let temporary = cacheDirectory.appendingPathComponent("tmp-\(UUID().uuidString).wav")
+            let output = cacheDirectory.appendingPathComponent("tmp-final-\(UUID().uuidString).wav")
+            defer {
+                try? FileManager.default.removeItem(at: temporary)
+                try? FileManager.default.removeItem(at: output)
+            }
+            let response = try await client.synthesize(
+                text: text,
+                model: model,
+                out: temporary,
+                language: configuration.language,
+                refAudio: configuration.refAudioPath,
+                refText: Self.referenceText(at: configuration.refTextPath),
+                timeout: firstRequest ? 300 : 120,
+                temperature: attempt == 0 ? 0.70 : 0.45
+            )
+            firstRequest = false
+            guard response.ok, FileManager.default.fileExists(atPath: temporary.path) else {
+                throw TTSClient.ClientError.badResponse(response.error ?? "missing output")
+            }
+            let duration = try Self.convertToStandardWav(source: temporary, destination: output)
+            let plausible = Self.isPlausible(duration: duration, for: text)
+            if plausible || attempt == 1 {
+                if FileManager.default.fileExists(atPath: destination.path) {
+                    try FileManager.default.removeItem(at: destination)
+                }
+                try FileManager.default.moveItem(at: output, to: destination)
+                final = Result(url: destination, duration: duration, engine: .qwen, usedFallback: false)
+                if !plausible {
+                    DebugLogger.shared.warn(
+                        "TTS",
+                        String(format: "Qwen output still looks degenerate · %.2fs for %d chars", duration, text.count)
+                    )
+                }
+                break
+            }
+            DebugLogger.shared.warn(
+                "TTS",
+                String(format: "Qwen output looks degenerate · %.2fs for %d chars · retrying at lower temperature", duration, text.count)
+            )
         }
-        let duration = try Self.convertToStandardWav(source: temporary, destination: destination)
+        guard let final else {
+            throw TTSClient.ClientError.badResponse("no qwen result")
+        }
         let wall = Date().timeIntervalSince(started)
-        let rtf = wall / max(duration, 0.001)
-        DebugLogger.shared.perf("TTS", String(format: "qwen %.2fs audio in %.2fs · RTF %.3f", duration, wall, rtf))
+        let rtf = wall / max(final.duration, 0.001)
+        DebugLogger.shared.perf("TTS", String(format: "qwen %.2fs audio in %.2fs · RTF %.3f", final.duration, wall, rtf))
         if rtf > 1.0 {
             DebugLogger.shared.warn("TTS", String(format: "RTF %.2f above the 1.0 ceiling", rtf))
         }
-        return Result(url: destination, duration: duration, engine: .qwen, usedFallback: false)
+        return final
+    }
+
+    /// The model wants the transcript itself, not the transcript's file path.
+    /// Passing the path made the reference-conditioned generation collapse into
+    /// babbling, so read the file here and keep the daemon protocol text-only.
+    static func referenceText(at path: String) -> String? {
+        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Qwen can occasionally fall into a short repetition loop ("리리리…")
+    /// or run far past the text length. A second sample at a lower
+    /// temperature is cheaper than shipping that audio to Export.
+    private static func isPlausible(duration: Double, for text: String) -> Bool {
+        let characters = max(text.count, 1)
+        let lower = Double(characters) * 0.10
+        let upper = max(5.0, Double(characters) * 0.35)
+        return duration >= lower && duration <= upper
     }
 
     private func stopClient() async {
@@ -300,12 +352,16 @@ actor TTSService {
 
     private nonisolated func resolveModel(configured: String) -> String? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let candidates = [
-            configured,
-            "\(home)/Library/Application Support/GadgetMaker/tts/models/mlx-community__Qwen3-TTS-12Hz-1.7B-Base-bf16",
-            "\(home)/Library/Application Support/GadgetCut/tts/models/mlx-community__Qwen3-TTS-12Hz-1.7B-Base-bf16"
-        ]
+        let modelsRoot = "\(home)/Library/Application Support/GadgetCut/tts/models"
+        var candidates: [String] = [configured, modelsRoot]
+        if let names = try? FileManager.default.contentsOfDirectory(atPath: modelsRoot) {
+            for name in names.sorted() {
+                candidates.append("\(modelsRoot)/\(name)")
+            }
+        }
+        var seen = Set<String>()
         for path in candidates where !path.isEmpty {
+            guard seen.insert(path).inserted else { continue }
             if isUsableModel(at: path) {
                 return path
             }
@@ -326,21 +382,31 @@ actor TTSService {
 
     private func cacheKey(text: String, configuration: Configuration) -> String {
         let model = resolveModel(configured: configuration.modelPath) ?? configuration.modelPath
-        let stamp: String
-        if let attributes = try? FileManager.default.attributesOfItem(atPath: configuration.refAudioPath),
-           let size = attributes[.size] as? Int,
-           let date = attributes[.modificationDate] as? Date {
-            stamp = "\(size)-\(Int(date.timeIntervalSince1970))"
-        } else {
-            stamp = "missing"
-        }
+        let stamp = Self.fileStamp(at: configuration.refAudioPath)
+        let textStamp = Self.fileStamp(at: configuration.refTextPath)
         let engine = resolvePython(configured: configuration.venvPath) == nil ? "say" : "qwen"
+        let dictionary = configuration.applyDictionary
+            ? configuration.pronunciationEntries
+                .map { "\($0.source)=\($0.spoken)" }
+                .joined(separator: ";")
+            : "off"
         let raw = [
-            engine, text, model, configuration.refAudioPath, stamp,
-            configuration.language, String(format: "%.2f", configuration.speed)
+            "tts-v3", engine, text, model,
+            configuration.refAudioPath, stamp,
+            configuration.refTextPath, textStamp,
+            configuration.language, String(format: "%.2f", configuration.speed), dictionary
         ].joined(separator: "|")
         let digest = SHA256.hash(data: Data(raw.utf8))
         return (engine == "say" ? "say-" : "") + digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func fileStamp(at path: String) -> String {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              let size = attributes[.size] as? Int,
+              let date = attributes[.modificationDate] as? Date else {
+            return "missing"
+        }
+        return "\(size)-\(Int(date.timeIntervalSince1970))"
     }
 
     private func engine(for cacheKey: String) -> Engine {
@@ -402,78 +468,5 @@ actor TTSService {
         )
         try output.write(from: outputBuffer)
         return Double(outputBuffer.frameLength) / 48_000
-    }
-}
-
-// MARK: - Voice bootstrap
-
-/// One-time setup for the app-owned voice profile.
-///
-/// The approved reference clip lives with the earlier GadgetMaker install. On
-/// first launch we copy it into GadgetCut's own profile, never moving or
-/// deleting the original. Custom user paths are left untouched.
-enum VoiceBootstrap {
-    private static let legacyDirectory = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/GadgetMaker/tts/voice-ref", isDirectory: true)
-
-    /// Returns the file names that were copied. Empty when nothing was needed.
-    @discardableResult
-    static func copyReferenceIfNeeded(refAudioPath: String, refTextPath: String) -> [String] {
-        let manager = FileManager.default
-        let audioDestination = URL(fileURLWithPath: refAudioPath)
-        let textDestination = URL(fileURLWithPath: refTextPath)
-
-        // Only seed the default app-owned profile; never overwrite or surprise
-        // a user who picked a custom reference elsewhere.
-        guard audioDestination.path.contains("/Application Support/GadgetCut/") else { return [] }
-
-        let sourceAudio = legacyDirectory.appendingPathComponent("ref.wav")
-        let sourceText = legacyDirectory.appendingPathComponent("ref.txt")
-        guard manager.fileExists(atPath: sourceAudio.path) else { return [] }
-
-        var copied: [String] = []
-        do {
-            try manager.createDirectory(at: audioDestination.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if !manager.fileExists(atPath: audioDestination.path) {
-                try manager.copyItem(at: sourceAudio, to: audioDestination)
-                copied.append("ref.wav")
-            }
-            if manager.fileExists(atPath: sourceText.path),
-               !manager.fileExists(atPath: textDestination.path) {
-                try manager.createDirectory(at: textDestination.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try manager.copyItem(at: sourceText, to: textDestination)
-                copied.append("ref.txt")
-            }
-        } catch {
-            DebugLogger.shared.warn("Voice", "reference seed failed: \(error.localizedDescription)")
-        }
-        return copied
-    }
-}
-
-// MARK: - Pronunciation dictionary
-/// Applied to TTS input only. Visible captions always keep the source spelling.
-enum PronunciationDictionary {
-    private static let entries: [(String, String)] = [
-        ("가젯컷", "가제트컷"),
-        ("가젯", "가제트"),
-        ("ASOMETECH", "아소메텍"),
-        ("UGREEN", "유그린"),
-        ("USB-C", "유에스비 씨"),
-        ("USB", "유에스비"),
-        ("TFT", "티에프티"),
-        ("GaN", "질화갈륨"),
-        ("140W", "백사십 와트"),
-        ("100W", "백 와트"),
-        ("65W", "육십오 와트"),
-        ("PD 3.1", "피디 쓰리 포인트 원")
-    ]
-
-    static func apply(_ text: String) -> String {
-        var result = text
-        for (source, spoken) in entries {
-            result = result.replacingOccurrences(of: source, with: spoken, options: [.caseInsensitive])
-        }
-        return result
     }
 }

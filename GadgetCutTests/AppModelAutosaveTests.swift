@@ -45,6 +45,42 @@ final class AppModelAutosaveTests: XCTestCase {
         XCTAssertEqual(second.selectedSceneID, project.scenes.first?.id)
     }
 
+    func testRoundupProductsAndSceneOwnershipSurviveAutosave() throws {
+        let store = AutosaveStore(directory: directory)
+        let first = makeModel(store: store)
+        let alpha = PickImportService.makeProduct(from: PickPayload(
+            v: 2,
+            title: "Alpha",
+            images: ["https://example.com/a.jpg"],
+            features: ["A"],
+            videos: []
+        ))
+        let beta = PickImportService.makeProduct(from: PickPayload(
+            v: 2,
+            title: "Beta",
+            images: ["https://example.com/b.jpg"],
+            features: ["B"],
+            videos: []
+        ))
+        let project = Project(
+            title: "Top 2 gadgets",
+            products: [alpha, beta],
+            scenes: [
+                Scene(productID: alpha.id, kind: .hook, text: "1위, Alpha", keyword: nil, mediaID: alpha.media.first?.id, duration: 3),
+                Scene(productID: beta.id, kind: .hook, text: "2위, Beta", keyword: nil, mediaID: beta.media.first?.id, duration: 3)
+            ]
+        )
+        first.project = project
+
+        XCTAssertTrue(waitForFile(directory.appendingPathComponent("project.json"), timeout: 5))
+        let second = makeModel(store: store)
+
+        XCTAssertEqual(second.project?.products.count, 2)
+        XCTAssertEqual(second.project?.scenes.map(\.productID), [alpha.id, beta.id])
+        XCTAssertEqual(second.selectedImportProductID, alpha.id)
+        XCTAssertEqual(second.importProducts.count, 2)
+    }
+
     func testEmptyProjectIsNotAutosaved() throws {
         let store = AutosaveStore(directory: directory)
         let model = makeModel(store: store)

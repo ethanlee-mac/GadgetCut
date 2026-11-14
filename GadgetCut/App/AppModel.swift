@@ -53,6 +53,10 @@ final class AppModel: ObservableObject {
     @Published var scriptSource: ScriptSource?
     @Published var selectedSceneID: UUID?
     @Published var selectedMediaID: UUID?
+    /// Which product's media grid is shown on the import screen. Roundup
+    /// projects contain several; single-product projects always point at the
+    /// first one.
+    @Published var selectedImportProductID: UUID?
     @Published var aspect: Aspect = .landscape
     @Published var playhead: Double = 0
     @Published var isPlaying = false
@@ -91,6 +95,9 @@ final class AppModel: ObservableObject {
     private var exportTask: Task<Void, Never>?
     private let previewTTS = TTSService()
     private var voicePreviewSound: NSSound?
+    /// The files used by the last Top N import, so a retry does not ask the
+    /// user to pick them again.
+    private var roundupURLs: [URL] = []
 
     convenience init() {
         self.init(
@@ -120,13 +127,6 @@ final class AppModel: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
         logger.info("App", "GadgetCut \(Bundle.main.shortVersion) launched · lang=\(settingsStore.language.resolvedCode)")
-        let seeded = VoiceBootstrap.copyReferenceIfNeeded(
-            refAudioPath: settingsStore.settings.voiceRefPath,
-            refTextPath: settingsStore.settings.voiceRefTextPath
-        )
-        if !seeded.isEmpty {
-            logger.info("Voice", "seeded reference profile: \(seeded.joined(separator: ", "))")
-        }
         subtitlePresets = subtitlePresetStore.load()
         logger.info("Preset", "subtitle presets loaded · \(subtitlePresets.count)")
 
@@ -135,8 +135,9 @@ final class AppModel: ObservableObject {
             project = restored
             step = .compose
             selectedSceneID = restored.scenes.first?.id
+            selectedImportProductID = restored.product?.id
             aspect = restored.aspect
-            logger.info("Store", "autosave restored · \(restored.scenes.count) scenes")
+            logger.info("Store", "autosave restored · \(restored.scenes.count) scenes · \(restored.products.count) products")
         }
 
         $project
@@ -174,7 +175,8 @@ final class AppModel: ObservableObject {
             language: settingsStore.language.resolvedCode == "ko" ? "Korean" : "English",
             speed: settings.ttsSpeed,
             applyDictionary: settings.ttsNormalizationEnabled,
-            allowFallback: settings.ttsFallbackEnabled
+            allowFallback: settings.ttsFallbackEnabled,
+            pronunciationEntries: settings.pronunciationEntries
         )
     }
 
@@ -210,6 +212,59 @@ final class AppModel: ObservableObject {
     }
 
     var product: Product? { project?.product }
+
+    var importProducts: [Product] { project?.products ?? [] }
+
+    var isRoundup: Bool { importProducts.count > 1 }
+
+    /// Product whose media is currently shown on the import screen.
+    var importProduct: Product? {
+        guard let project else { return nil }
+        if let id = selectedImportProductID,
+           let match = project.products.first(where: { $0.id == id }) {
+            return match
+        }
+        return project.product
+    }
+
+    /// 1-based rank of `importProduct` in a roundup, nil for single products.
+    var importProductRank: Int? {
+        guard isRoundup, let id = importProduct?.id,
+              let index = importProducts.firstIndex(where: { $0.id == id }) else { return nil }
+        return index + 1
+    }
+
+    func selectImportProduct(_ id: UUID) {
+        guard importProducts.contains(where: { $0.id == id }) else { return }
+        selectedImportProductID = id
+        selectedMediaID = importProducts.first(where: { $0.id == id })?.primaryImage?.id
+    }
+
+    /// Resolves a scene's own product, falling back to the first product for
+    /// older project files that do not carry `productID` on every scene.
+    func product(for scene: Scene) -> Product? {
+        guard let project else { return nil }
+        if let id = scene.productID,
+           let match = project.products.first(where: { $0.id == id }) {
+            return match
+        }
+        return project.product
+    }
+
+    /// Media lookup used by the timeline and scene editor thumbnails. Without
+    /// this a roundup would show the first product's images on every cut.
+    func mediaAsset(for scene: Scene) -> MediaAsset? {
+        guard let project else { return nil }
+        switch scene.kind {
+        case .intro:
+            return project.intro
+        case .outro:
+            return project.outro
+        default:
+            guard let id = scene.mediaID else { return nil }
+            return product(for: scene)?.media.first(where: { $0.id == id })
+        }
+    }
 
     var importProgress: Double {
         switch importPhase {
@@ -318,6 +373,104 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Top N entry point: selecting two or more files builds one ranked
+    /// roundup. A single file falls back to the normal import.
+    func openRoundupPanel() {
+        let panel = NSOpenPanel()
+        panel.title = t("import.roundup.openTitle")
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK else { return }
+        if panel.urls.count < 2, let url = panel.urls.first {
+            openJSON(url)
+            return
+        }
+        openRoundup(urls: panel.urls)
+    }
+
+    /// File name order is the ranking. The local drafts are built immediately
+    /// so the import screen can show a complete timeline; `대본 생성` can
+    /// replace them with LLM drafts afterwards.
+    func openRoundup(urls: [URL]) {
+        let sorted = urls.sorted {
+            $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
+        }
+        logger.info("Import", "[FEATURE] open roundup · \(sorted.count) files")
+        guard sorted.count >= 2 else {
+            if let url = sorted.first { openJSON(url) }
+            return
+        }
+        guard sorted.count <= RoundupBuilder.maxProducts else {
+            let error = AppError(
+                .input,
+                3,
+                messageKey: "error.input.roundupLimit",
+                detail: "\(sorted.count) files > \(RoundupBuilder.maxProducts)"
+            )
+            banner = error
+            logger.error("Import", "\(error.code) \(error.detail)")
+            return
+        }
+
+        var payloads: [PickPayload] = []
+        do {
+            for url in sorted {
+                payloads.append(try PickImportService.decode(Data(contentsOf: url)))
+            }
+        } catch let error as AppError {
+            failImport(error)
+            return
+        } catch {
+            failImport(AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription))
+            return
+        }
+
+        let report = RoundupBuilder.report(payloads: payloads, language: settingsStore.language)
+        self.report = report
+        guard report.blockingError == nil else {
+            importPhase = .failed(report.blockingError!)
+            project = nil
+            logger.error("Import", report.blockingError!.detail)
+            return
+        }
+
+        let products = payloads.map { PickImportService.makeProduct(from: $0) }
+        let drafts = products.map {
+            scriptService.localDraft(product: $0, language: settingsStore.language)
+        }
+        let newProject = RoundupBuilder.project(
+            products: products,
+            drafts: drafts,
+            language: settingsStore.language,
+            stylePresetID: settingsStore.settings.stylePresetID,
+            outputFolder: settingsStore.settings.outputFolder
+        )
+        project = newProject
+        roundupURLs = sorted
+        sourceName = RoundupBuilder.sourceName(productCount: products.count, language: settingsStore.language)
+        sourceURL = nil
+        selectedImportProductID = products.first?.id
+        importPhase = .loading(progress: 0.05, message: t("import.loading.parse"))
+        scriptPhase = .idle
+        scriptSource = nil
+        step = .importStep
+        logger.info("Import", "roundup assembled · \(products.count) products · \(newProject.scenes.count) scenes")
+        Task { await resolveMedia(isSample: false) }
+    }
+
+    /// Retry button on the import error/check panel. Roundups remember their
+    /// file list; single imports use the source file; samples reload themselves.
+    func reloadSource() {
+        if !roundupURLs.isEmpty {
+            openRoundup(urls: roundupURLs)
+        } else if let sourceURL {
+            openJSON(sourceURL)
+        } else {
+            loadSample()
+        }
+    }
+
     func openJSON(_ url: URL) {
         logger.info("Import", "[FEATURE] open JSON · \(url.lastPathComponent)")
         sourceName = url.lastPathComponent
@@ -387,6 +540,8 @@ final class AppModel: ObservableObject {
         ]
         newProject.outputFolder = settingsStore.settings.outputFolder
         project = newProject
+        roundupURLs = []
+        selectedImportProductID = product.id
         sourceName = sourceName ?? payload.resolvedTitle
         importPhase = .loading(progress: 0.05, message: t("import.loading.parse"))
         scriptPhase = .idle
@@ -398,35 +553,56 @@ final class AppModel: ObservableObject {
 
     private func resolveMedia(isSample: Bool) async {
         guard var working = project else { return }
+        let total = max(working.products.count, 1)
         importPhase = .loading(progress: 0.15, message: t("import.loading.media"))
         let allowDownload = settingsStore.settings.autoDownloadMedia && !isSample
-        let resolved = await mediaLibrary.resolveAll(working.products[0], allowDownload: allowDownload)
-        working.products[0] = resolved
-        project = working
+        for (offset, product) in working.products.enumerated() {
+            if total > 1 {
+                let message = t("import.loading.mediaItem")
+                    .replacingOccurrences(of: "{i}", with: "\(offset + 1)")
+                    .replacingOccurrences(of: "{n}", with: "\(total)")
+                let progress = 0.15 + 0.70 * Double(offset) / Double(total)
+                importPhase = .loading(progress: progress, message: message)
+            }
+            let resolved = await mediaLibrary.resolveAll(product, allowDownload: allowDownload)
+            if let index = working.products.firstIndex(where: { $0.id == resolved.id }) {
+                working.products[index] = resolved
+            }
+            project = working
+        }
         importPhase = .loading(progress: 0.85, message: t("import.loading.checks"))
         refreshReportForMedia()
         importPhase = .ready
-        selectedMediaID = resolved.primaryImage?.id
-        logger.info("Import", "media ready · \(resolved.media.filter { $0.status == .ready }.count)/\(resolved.media.count) · lowRes \(resolved.lowResolutionCount)")
+        selectedMediaID = importProduct?.primaryImage?.id
+        let readyCount = working.products.flatMap(\.media).filter { $0.status == .ready }.count
+        let mediaCount = working.products.flatMap(\.media).count
+        logger.info("Import", "media ready · \(readyCount)/\(mediaCount) · lowRes \(working.products.map(\.lowResolutionCount).reduce(0, +))")
     }
 
     private func refreshReportForMedia() {
-        guard var report, let product else { return }
+        guard var report, let project else { return }
         report.checks.removeAll { $0.titleKey == "import.check.resolution" || $0.titleKey == "import.check.wrongProduct" }
-        if product.lowResolutionCount > 0 {
-            report.checks.append(ImportCheck(
-                severity: .warning,
-                titleKey: "import.check.resolution",
-                detail: t("import.check.resolution.detail").replacingOccurrences(of: "{n}", with: "\(product.lowResolutionCount)")
-            ))
-        }
-        let wrong = product.media.filter(\.suspectedWrongProduct).count
-        if wrong > 0 {
-            report.checks.append(ImportCheck(
-                severity: .warning,
-                titleKey: "import.check.wrongProduct",
-                detail: t("import.check.wrongProduct.detail").replacingOccurrences(of: "{n}", with: "\(wrong)")
-            ))
+        for (index, product) in project.products.enumerated() {
+            let prefix = project.products.count > 1
+                ? "\(index + 1). \(NarrationText.shortTitle(product.source.resolvedTitle)) · "
+                : ""
+            if product.lowResolutionCount > 0 {
+                report.checks.append(ImportCheck(
+                    severity: .warning,
+                    titleKey: "import.check.resolution",
+                    detail: prefix + t("import.check.resolution.detail")
+                        .replacingOccurrences(of: "{n}", with: "\(product.lowResolutionCount)")
+                ))
+            }
+            let wrong = product.media.filter(\.suspectedWrongProduct).count
+            if wrong > 0 {
+                report.checks.append(ImportCheck(
+                    severity: .warning,
+                    titleKey: "import.check.wrongProduct",
+                    detail: prefix + t("import.check.wrongProduct.detail")
+                        .replacingOccurrences(of: "{n}", with: "\(wrong)")
+                ))
+            }
         }
         self.report = report
     }
@@ -439,19 +615,28 @@ final class AppModel: ObservableObject {
         banner = error
     }
 
+    private var importProductIndex: Int {
+        guard let project else { return 0 }
+        if let id = selectedImportProductID,
+           let index = project.products.firstIndex(where: { $0.id == id }) {
+            return index
+        }
+        return 0
+    }
+
     func toggleMedia(_ id: UUID) {
-        guard var project, !project.products.isEmpty,
-              let index = project.products[0].media.firstIndex(where: { $0.id == id }) else { return }
-        project.products[0].media[index].isSelected.toggle()
+        guard var project, project.products.indices.contains(importProductIndex),
+              let index = project.products[importProductIndex].media.firstIndex(where: { $0.id == id }) else { return }
+        project.products[importProductIndex].media[index].isSelected.toggle()
         project.touch()
         self.project = project
         selectedMediaID = id
     }
 
     func selectAllMedia() {
-        guard var project, !project.products.isEmpty else { return }
-        for index in project.products[0].media.indices {
-            project.products[0].media[index].isSelected = true
+        guard var project, project.products.indices.contains(importProductIndex) else { return }
+        for index in project.products[importProductIndex].media.indices {
+            project.products[importProductIndex].media[index].isSelected = true
         }
         project.touch()
         self.project = project
@@ -491,9 +676,14 @@ final class AppModel: ObservableObject {
     // MARK: Script
 
     func generateScript(useAI: Bool) async {
-        guard let product else { return }
+        guard let current = project else { return }
         scriptPhase = .generating
-        logger.info("Script", "[FEATURE] generate · source=\(useAI ? "llm" : "local")")
+        logger.info("Script", "[FEATURE] generate · source=\(useAI ? "llm" : "local") · products=\(current.products.count)")
+        if current.products.count > 1 {
+            await generateRoundupScript(products: current.products, useAI: useAI)
+            return
+        }
+        guard let product = current.product else { return }
         do {
             let result: ScriptService.Result
             if useAI {
@@ -526,6 +716,65 @@ final class AppModel: ObservableObject {
         await generateScript(useAI: false)
     }
 
+    /// One LLM request per product, sequentially so a roundup never fires a
+    /// burst of parallel calls. A product whose request fails keeps its local
+    /// draft instead of aborting the whole shoot.
+    private func generateRoundupScript(products: [Product], useAI: Bool) async {
+        var drafts: [ScriptDraft] = []
+        var usedLLM = false
+        var usage: ScriptService.TokenUsage?
+        for (index, product) in products.enumerated() {
+            if useAI {
+                do {
+                    let result = try await scriptService.generate(
+                        product: product,
+                        settings: settingsStore.settings,
+                        apiKey: settingsStore.apiKey,
+                        language: settingsStore.language
+                    )
+                    drafts.append(result.draft)
+                    usedLLM = true
+                    usage = Self.add(usage, result.usage)
+                    logger.info("Script", "roundup \(index + 1)/\(products.count) · llm")
+                } catch {
+                    logger.warn("Script", "roundup \(index + 1)/\(products.count) LLM failed · local fallback: \(error.localizedDescription)")
+                    drafts.append(scriptService.localDraft(product: product, language: settingsStore.language))
+                }
+            } else {
+                drafts.append(scriptService.localDraft(product: product, language: settingsStore.language))
+            }
+        }
+
+        guard var live = self.project, live.products.count == products.count else {
+            scriptPhase = .idle
+            return
+        }
+        let scenes = RoundupBuilder.scenes(products: live.products, drafts: drafts, language: settingsStore.language)
+        live.scenes = scenes
+        live.touch()
+        self.project = live
+        selectedSceneID = scenes.first?.id
+        scriptPhase = .idle
+        scriptSource = usedLLM ? .llm : .local
+        lastTokenUsage = usage
+        playhead = 0
+        step = .compose
+        logger.info("Script", "applied roundup \(scenes.count) scenes · products=\(products.count) · source=\(usedLLM ? "llm" : "local")")
+    }
+
+    private static func add(
+        _ lhs: ScriptService.TokenUsage?,
+        _ rhs: ScriptService.TokenUsage?
+    ) -> ScriptService.TokenUsage? {
+        guard let rhs else { return lhs }
+        guard let lhs else { return rhs }
+        return ScriptService.TokenUsage(
+            prompt: lhs.prompt + rhs.prompt,
+            completion: lhs.completion + rhs.completion,
+            total: lhs.total + rhs.total
+        )
+    }
+
     private func apply(draft: ScriptDraft, source: ScriptService.Source, usage: ScriptService.TokenUsage?) {
         guard var project, let product = project.product else { return }
         let newScenes = SceneFactory.scenes(from: draft, product: product)
@@ -551,18 +800,23 @@ final class AppModel: ObservableObject {
     /// key is configured or both LLM attempts fail, so this never dead-ends.
     func rewriteScene(_ id: UUID) async {
         guard rewritingSceneID == nil,
-              let product,
               let current = project,
               let index = current.scenes.firstIndex(where: { $0.id == id }) else { return }
         let scene = current.scenes[index]
+        guard let sceneProduct = product(for: scene) else { return }
         rewritingSceneID = id
         defer { rewritingSceneID = nil }
-        logger.info("Script", "[FEATURE] rewrite scene · \(scene.kind.rawValue)")
+        logger.info("Script", "[FEATURE] rewrite scene · \(scene.kind.rawValue) · product=\(sceneProduct.source.resolvedTitle)")
 
+        // In a roundup the prompt should only see the same product's scenes so
+        // the rewrite does not borrow a line from another product.
+        let siblingScenes = current.products.count > 1
+            ? current.scenes.filter { $0.productID == scene.productID }
+            : current.scenes
         let result = await scriptService.rewriteScene(
-            product: product,
+            product: sceneProduct,
             scene: scene,
-            allScenes: current.scenes,
+            allScenes: siblingScenes,
             settings: settingsStore.settings,
             apiKey: settingsStore.apiKey,
             language: settingsStore.language
@@ -625,8 +879,8 @@ final class AppModel: ObservableObject {
     /// whose media or offset changed so the UI can report a real result.
     @discardableResult
     func applyAutoBroll() -> Int {
-        guard var project, let product = project.product else { return 0 }
-        let changed = BrollPlanner.apply(to: &project.scenes, product: product)
+        guard var project, !project.products.isEmpty else { return 0 }
+        let changed = BrollPlanner.apply(to: &project.scenes, products: project.products)
         guard changed > 0 else {
             logger.info("Compose", "auto B-roll · no change")
             return 0
@@ -640,23 +894,14 @@ final class AppModel: ObservableObject {
     func updateSceneMediaStart(_ id: UUID, start: Double) {
         guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
         let scene = project.scenes[index]
-        let asset = mediaAsset(for: scene, in: project)
+        let product = scene.productID.flatMap { id in
+            project.products.first(where: { $0.id == id })
+        } ?? project.product
+        let asset = product?.media.first(where: { $0.id == scene.mediaID })
         let available = max(0, (asset?.duration ?? 0) - 0.1)
         project.scenes[index].mediaStart = min(max(start, 0), available)
         project.touch()
         self.project = project
-    }
-
-    private func mediaAsset(for scene: Scene, in project: Project) -> MediaAsset? {
-        switch scene.kind {
-        case .intro:
-            return project.intro
-        case .outro:
-            return project.outro
-        default:
-            guard let id = scene.mediaID else { return nil }
-            return project.product?.media.first(where: { $0.id == id })
-        }
     }
 
     func updateSceneMotion(_ id: UUID, motion: MotionKind) {
@@ -982,10 +1227,11 @@ final class AppModel: ObservableObject {
                 project = loaded
                 step = .compose
                 selectedSceneID = loaded.scenes.first?.id
+                selectedImportProductID = loaded.product?.id
                 importPhase = .ready
                 report = nil
                 sourceName = url.lastPathComponent
-                logger.info("Store", "opened \(url.lastPathComponent) · \(loaded.scenes.count) scenes")
+                logger.info("Store", "opened \(url.lastPathComponent) · \(loaded.scenes.count) scenes · \(loaded.products.count) products")
             } catch {
                 let appError = AppError(.store, 1, messageKey: "error.store.project", detail: error.localizedDescription)
                 banner = appError

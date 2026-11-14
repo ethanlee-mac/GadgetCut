@@ -58,8 +58,45 @@ enum BrollPlanner {
         maxScenes: Int = BrollPlanner.maxVideoScenes
     ) -> Int {
         let plan = assignments(scenes: scenes, product: product, maxScenes: maxScenes)
-        guard !plan.isEmpty else { return 0 }
+        return apply(plan: plan, to: &scenes)
+    }
+
+    /// Roundup variant: each product only fills its own scenes. Scenes without
+    /// a product id belong to the first product, which keeps older project
+    /// files (written before `productID` was populated) working.
+    @discardableResult
+    static func apply(
+        to scenes: inout [Scene],
+        products: [Product],
+        maxScenes: Int = BrollPlanner.maxVideoScenes
+    ) -> Int {
+        guard !products.isEmpty else { return 0 }
+        var changed = 0
+        for (productIndex, product) in products.enumerated() {
+            var indices = scenes.indices.filter { scenes[$0].productID == product.id }
+            if productIndex == 0 {
+                indices += scenes.indices.filter { scenes[$0].productID == nil }
+            }
+            guard !indices.isEmpty else { continue }
+            let subset = indices.map { scenes[$0] }
+            let plan = assignments(scenes: subset, product: product, maxScenes: maxScenes)
+            guard !plan.isEmpty else { continue }
+            let indexByID = Dictionary(uniqueKeysWithValues: indices.map { (scenes[$0].id, $0) })
+            changed += apply(plan: plan, to: &scenes, indexByID: indexByID)
+        }
+        return changed
+    }
+
+    private static func apply(plan: [Assignment], to scenes: inout [Scene]) -> Int {
         let indexByID = Dictionary(uniqueKeysWithValues: scenes.enumerated().map { ($0.element.id, $0.offset) })
+        return apply(plan: plan, to: &scenes, indexByID: indexByID)
+    }
+
+    private static func apply(
+        plan: [Assignment],
+        to scenes: inout [Scene],
+        indexByID: [UUID: Int]
+    ) -> Int {
         var changed = 0
         for item in plan {
             guard let index = indexByID[item.sceneID] else { continue }

@@ -6,8 +6,9 @@ struct AppSettings: Codable, Equatable {
     var language: AppLanguage = .system
     var llmBaseURL: String = "https://open.bigmodel.cn/api/paas/v4"
     var llmModel: String = "glm-5.3-flash"
+    var llmAvailableModels: [String] = []
     var llmTemperature: Double = 0.7
-    var ttsModelPath: String = NSString(string: "~/Documents/Files/Qwen3-TTS-12Hz-1.7B-Base-bf16").expandingTildeInPath
+    var ttsModelPath: String = NSString(string: "~/Library/Application Support/GadgetCut/tts/models").expandingTildeInPath
     var ttsVenvPath: String = NSString(string: "~/Library/Application Support/GadgetCut/tts/venv").expandingTildeInPath
     var voiceRefPath: String = NSString(string: "~/Library/Application Support/GadgetCut/tts/voice-ref/ref.wav").expandingTildeInPath
     var voiceRefTextPath: String = NSString(string: "~/Library/Application Support/GadgetCut/tts/voice-ref/ref.txt").expandingTildeInPath
@@ -27,6 +28,8 @@ struct AppSettings: Codable, Equatable {
     var exportSRT: Bool = true
     var exportDescription: Bool = true
     var exportThumbnail: Bool = true
+    var pronunciationEntries: [PronunciationEntry] = PronunciationDictionary.defaults
+    var pronunciationDefaultsVersion: Int = PronunciationDictionary.currentDefaultsVersion
 
     static let defaultsKey = "GadgetCut.settings.v1"
 
@@ -41,6 +44,7 @@ struct AppSettings: Codable, Equatable {
         language = try container.decodeIfPresent(AppLanguage.self, forKey: .language) ?? language
         llmBaseURL = try container.decodeIfPresent(String.self, forKey: .llmBaseURL) ?? llmBaseURL
         llmModel = try container.decodeIfPresent(String.self, forKey: .llmModel) ?? llmModel
+        llmAvailableModels = try container.decodeIfPresent([String].self, forKey: .llmAvailableModels) ?? llmAvailableModels
         llmTemperature = try container.decodeIfPresent(Double.self, forKey: .llmTemperature) ?? llmTemperature
         ttsModelPath = try container.decodeIfPresent(String.self, forKey: .ttsModelPath) ?? ttsModelPath
         ttsVenvPath = try container.decodeIfPresent(String.self, forKey: .ttsVenvPath) ?? ttsVenvPath
@@ -62,6 +66,12 @@ struct AppSettings: Codable, Equatable {
         exportSRT = try container.decodeIfPresent(Bool.self, forKey: .exportSRT) ?? exportSRT
         exportDescription = try container.decodeIfPresent(Bool.self, forKey: .exportDescription) ?? exportDescription
         exportThumbnail = try container.decodeIfPresent(Bool.self, forKey: .exportThumbnail) ?? exportThumbnail
+        pronunciationEntries = try container.decodeIfPresent([PronunciationEntry].self, forKey: .pronunciationEntries) ?? pronunciationEntries
+        let storedVersion = try container.decodeIfPresent(Int.self, forKey: .pronunciationDefaultsVersion) ?? 1
+        if storedVersion < PronunciationDictionary.currentDefaultsVersion {
+            pronunciationEntries = PronunciationDictionary.migrate(pronunciationEntries, from: storedVersion)
+        }
+        pronunciationDefaultsVersion = PronunciationDictionary.currentDefaultsVersion
     }
 
     static func load() -> AppSettings {

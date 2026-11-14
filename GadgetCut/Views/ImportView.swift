@@ -14,7 +14,7 @@ struct ImportView: View {
                 center
                 checkPanel
             }
-            if case .ready = model.importPhase, let product = model.product {
+            if case .ready = model.importPhase, let product = model.importProduct {
                 sourceJSONFooter(product: product)
             }
         }
@@ -35,7 +35,7 @@ struct ImportView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let name = model.sourceName {
                         sourceCard(name: name)
-                        if let url = model.product?.source.url, !url.isEmpty {
+                        if let url = model.importProduct?.source.url, !url.isEmpty {
                             HStack(spacing: 4) {
                                 Image(systemName: "link").font(.system(size: 9)).foregroundStyle(Theme.text3)
                                 Text(url.replacingOccurrences(of: "https://", with: ""))
@@ -77,6 +77,11 @@ struct ImportView: View {
                           kind: .standard, wide: true) {
                     model.openJSONPanel()
                 }
+                AppButton(title: model.t("import.button.roundup"), systemName: "square.stack.3d.up",
+                          kind: .ghost, compact: true, wide: true) {
+                    model.openRoundupPanel()
+                }
+                .help(model.t("import.roundup.help"))
                 AppButton(title: model.t("import.button.sample"), systemName: "sparkles",
                           kind: .ghost, compact: true, wide: true) {
                     model.loadSample()
@@ -162,7 +167,7 @@ struct ImportView: View {
             case .failed(let error):
                 errorCenter(error)
             case .ready:
-                if let product = model.product {
+                if let product = model.importProduct {
                     productCenter(product)
                 } else {
                     emptyCenter
@@ -194,11 +199,15 @@ struct ImportView: View {
                     AppButton(title: model.t("import.button.open"), systemName: "square.and.arrow.down", kind: .primary) {
                         model.openJSONPanel()
                     }
+                    AppButton(title: model.t("import.button.roundup"), systemName: "square.stack.3d.up") {
+                        model.openRoundupPanel()
+                    }
                     AppButton(title: model.t("import.button.paste"), systemName: "doc.on.clipboard") {
                         model.importClipboard()
                     }
                 }
                 .padding(.top, 2)
+                Hint(text: model.t("import.roundup.help"), size: 9)
                 HStack(spacing: 5) {
                     Text(model.t("import.empty.firstTime")).font(.system(size: 10)).foregroundStyle(Theme.text3)
                     Button(model.t("import.button.exploreSample")) { model.loadSample() }
@@ -353,12 +362,60 @@ struct ImportView: View {
 
     private func productCenter(_ product: Product) -> some View {
         VStack(spacing: 0) {
+            if model.isRoundup {
+                roundupStrip
+            }
             productHeader(product)
             if product.lowResolutionCount > 0 || product.media.contains(where: \.suspectedWrongProduct) {
                 warningStrip(product)
             }
             mediaSection(product)
         }
+    }
+
+    /// Rank chips for a Top N import. File name order is the ranking, so the
+    /// chip number is the rank the script uses for hooks.
+    private var roundupStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(Array(model.importProducts.enumerated()), id: \.element.id) { index, product in
+                    let selected = model.importProduct?.id == product.id
+                    Button {
+                        model.selectImportProduct(product.id)
+                    } label: {
+                        HStack(spacing: 7) {
+                            Text("\(index + 1)")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundStyle(selected ? Color.black.opacity(0.8) : Theme.text3)
+                                .frame(width: 17, height: 17)
+                                .background(Circle().fill(selected ? Theme.accent : Theme.elevated))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(NarrationText.shortTitle(product.source.resolvedTitle))
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(selected ? Theme.text : Theme.text2)
+                                    .lineLimit(1)
+                                Text(product.source.resolvedPrice)
+                                    .font(.system(size: 8.5, design: .monospaced))
+                                    .foregroundStyle(Theme.warning)
+                            }
+                            if product.media.contains(where: { $0.status == .pending }) {
+                                Spinner(size: 8)
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .frame(height: 38)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(selected ? Color.white.opacity(0.07) : Theme.elevated))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? Theme.accent.opacity(0.55) : Theme.stroke, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .help(product.source.resolvedTitle)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+        }
+        .background(Color.black.opacity(0.12))
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.stroke).frame(height: 1) }
     }
 
     private func productHeader(_ product: Product) -> some View {
@@ -377,6 +434,9 @@ struct ImportView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
+                    if let rank = model.importProductRank {
+                        Badge(text: model.t("import.roundup.rank").replacingOccurrences(of: "{n}", with: "\(rank)"), color: Theme.accent)
+                    }
                     Badge(text: product.source.resolvedMarketplace, color: Theme.text2)
                     Badge(text: "v2", color: Theme.success)
                     if let rating = product.source.rating, !rating.isEmpty {
@@ -605,11 +665,7 @@ struct ImportView: View {
                 subtitle: reportSubtitle
             ) {
                 IconButton(systemName: "arrow.clockwise", help: model.t("import.error.retry")) {
-                    if let url = model.sourceURL {
-                        model.openJSON(url)
-                    } else {
-                        model.loadSample()
-                    }
+                    model.reloadSource()
                 }
             }
             ScrollView {
@@ -701,7 +757,7 @@ struct ImportView: View {
     private var priceCard: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.product?.source.resolvedPrice ?? "—")
+                Text(model.importProduct?.source.resolvedPrice ?? "—")
                     .font(.system(size: 14, weight: .bold, design: .monospaced))
                     .foregroundStyle(Theme.warning)
                 Text(model.t("import.price.krw"))
@@ -776,10 +832,28 @@ struct ImportView: View {
     // MARK: Helpers
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
-        guard let provider = providers.first else { return false }
-        _ = provider.loadObject(ofClass: URL.self) { url, _ in
-            guard let url else { return }
-            DispatchQueue.main.async {
+        guard !providers.isEmpty else { return false }
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var urls: [URL] = []
+        for provider in providers {
+            group.enter()
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                if let url {
+                    lock.lock()
+                    urls.append(url)
+                    lock.unlock()
+                }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) {
+            let sorted = urls.sorted {
+                $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
+            }
+            if sorted.count > 1 {
+                model.openRoundup(urls: sorted)
+            } else if let url = sorted.first {
                 model.openJSON(url)
             }
         }

@@ -18,6 +18,21 @@ MODELS_DIR = os.path.join(
 
 _LOADED = {}
 
+# Qwen3-TTS expects a `lang_code` (not a display name). The Swift client sends
+# "Korean"/"English"; accept both forms and keep the model's auto fallback.
+_LANG_CODES = {
+    "ko": "korean",
+    "kor": "korean",
+    "korean": "korean",
+    "한국어": "korean",
+    "en": "english",
+    "eng": "english",
+    "english": "english",
+    "영어": "english",
+    "auto": "auto",
+    "": "auto",
+}
+
 
 def out(obj):
     print(json.dumps(obj), flush=True)
@@ -87,14 +102,30 @@ def cmd_synth(req):
         out_path = req["out"]
         loaded = ensure_model(model)
         sample_rate = getattr(loaded, "sample_rate", 24000)
-        kwargs = {"text": text, "language": req.get("language", "Korean")}
+        requested_lang = str(req.get("lang_code") or req.get("language") or "auto")
+        lang_code = _LANG_CODES.get(requested_lang.strip().lower(), requested_lang.strip().lower())
+        kwargs = {
+            "text": text,
+            "lang_code": lang_code,
+            "temperature": float(req.get("temperature", 0.70)),
+            "top_p": float(req.get("top_p", 0.90)),
+            "repetition_penalty": float(req.get("repetition_penalty", 1.5)),
+        }
         if req.get("ref_audio"):
             kwargs["ref_audio"] = req["ref_audio"]
         if req.get("ref_text"):
-            kwargs["ref_text"] = req["ref_text"]
+            # The Swift client used to send the .txt path; accept both a path and
+            # the transcript text. A path here is not a transcript and makes the
+            # model babble, so always pass file contents when we see a file.
+            ref_text = str(req["ref_text"])
+            if os.path.isfile(ref_text):
+                with open(ref_text, encoding="utf-8") as handle:
+                    ref_text = handle.read().strip()
+            if ref_text:
+                kwargs["ref_text"] = ref_text
         if req.get("speaker"):
             kwargs["voice"] = req["speaker"]
-        for key in ("temperature", "top_p", "top_k", "repetition_penalty"):
+        for key in ("max_tokens", "top_k"):
             if key in req:
                 kwargs[key] = req[key]
         with contextlib.redirect_stdout(sys.stderr):
@@ -109,6 +140,7 @@ def cmd_synth(req):
             "duration": duration,
             "bytes": size,
             "sample_rate": sample_rate,
+            "lang_code": lang_code,
             "error": "",
         })
     except Exception as exc:  # noqa: BLE001 - reported to the app as text

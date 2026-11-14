@@ -36,9 +36,9 @@ final class FrameComposer {
     // Text layout is static for a given project/aspect. Export renders thousands
     // of frames, so resolve fonts and line sizes once instead of every frame.
     private var brandCache: NSAttributedString?
-    private var badgeCache: (text: NSAttributedString, size: CGSize)?
-    private var priceCache: (text: NSAttributedString, size: CGSize)?
-    private var counterCache: (text: NSAttributedString, size: CGSize)?
+    private var badgeCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
+    private var priceCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
+    private var counterCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
     private var fittedFontCache: [String: (size: CGFloat, fits: Bool)] = [:]
 
     private let bg = NSColor(hexString: "#0B0B10") ?? .black
@@ -79,9 +79,9 @@ final class FrameComposer {
     func update(project: Project, timeline: Timeline) {
         if project != self.project {
             brandCache = nil
-            badgeCache = nil
-            priceCache = nil
-            counterCache = nil
+            badgeCache.removeAll()
+            priceCache.removeAll()
+            counterCache.removeAll()
             fittedFontCache.removeAll()
         }
         self.project = project
@@ -170,6 +170,7 @@ final class FrameComposer {
 
     private func drawProductScene(timed: TimedScene, localTime: Double, overall: Double) {
         let scene = timed.scene
+        let product = product(for: scene)
         let asset = mediaAsset(for: scene)
         let progress = max(0, min(1, localTime / max(timed.duration, 0.001)))
         let hero = heroImage(for: asset, scene: scene, localTime: localTime, progress: progress)
@@ -185,9 +186,12 @@ final class FrameComposer {
             drawGradientBackground()
         }
 
-        drawBrandRow()
-        drawTitle()
-        drawPricePill()
+        drawBrandRow(product: product)
+        // The closing CTA belongs to the whole roundup, not to the last item,
+        // so it shows the project title instead of one product's name.
+        let labelProduct = scene.kind == .cta ? nil : product
+        drawTitle(product: labelProduct)
+        drawPricePill(product: labelProduct)
         if let hero {
             drawHero(hero, progress: scene.motion == .none ? 0 : progress)
         }
@@ -226,7 +230,7 @@ final class FrameComposer {
         }
     }
 
-    private func drawBrandRow() {
+    private func drawBrandRow(product: Product?) {
         let brand: NSAttributedString
         if let cached = brandCache {
             brand = cached
@@ -240,13 +244,14 @@ final class FrameComposer {
         }
         brand.draw(at: NSPoint(x: margin, y: (isPortrait ? 62 : 46) * scale))
 
+        let cacheKey = product?.id.uuidString ?? "none"
         let badge: (text: NSAttributedString, size: CGSize)
-        if let cached = badgeCache {
+        if let cached = badgeCache[cacheKey] {
             badge = cached
         } else {
-            let market = project.product?.source.resolvedMarketplace ?? "PICK"
+            let market = product?.source.resolvedMarketplace ?? "PICK"
             var line = market
-            if let rating = project.product?.source.rating, !rating.isEmpty {
+            if let rating = product?.source.rating, !rating.isEmpty {
                 line += " · ★ \(rating)"
             }
             let attributed = NSAttributedString(string: line, attributes: [
@@ -254,12 +259,15 @@ final class FrameComposer {
                 .foregroundColor: NSColor.white.withAlphaComponent(0.55)
             ])
             badge = (attributed, attributed.size())
-            badgeCache = badge
+            badgeCache[cacheKey] = badge
         }
         badge.text.draw(at: NSPoint(x: width - margin - badge.size.width, y: (isPortrait ? 64 : 48) * scale))
     }
 
-    private func drawTitle() {
+    private func drawTitle(product: Product?) {
+        let headline = project.products.count > 1
+            ? (product?.source.resolvedTitle ?? project.title)
+            : project.title
         let titleWidth = isPortrait ? width - margin * 2 : width - margin * 2 - 360 * scale
         let rect = CGRect(
             x: margin,
@@ -268,7 +276,7 @@ final class FrameComposer {
             height: (isPortrait ? 132 : 96) * scale
         )
         drawFittedText(
-            project.title,
+            headline,
             in: rect,
             maxFont: (isPortrait ? 44 : 34) * scale,
             minFont: 18 * scale,
@@ -280,18 +288,20 @@ final class FrameComposer {
         )
     }
 
-    private func drawPricePill() {
+    private func drawPricePill(product: Product?) {
+        let cacheKey = product?.id.uuidString ?? "none"
         let price: (text: NSAttributedString, size: CGSize)
-        if let cached = priceCache {
+        if let cached = priceCache[cacheKey] {
             price = cached
         } else {
-            let text = project.product?.source.resolvedPrice ?? "—"
+            let text = product?.source.resolvedPrice
+                ?? (project.products.count > 1 ? cardSubline : "—")
             let attributed = NSAttributedString(string: text, attributes: [
                 .font: NSFont.monospacedSystemFont(ofSize: (isPortrait ? 24 : 22) * scale, weight: .bold),
                 .foregroundColor: yellow
             ])
             price = (attributed, attributed.size())
-            priceCache = price
+            priceCache[cacheKey] = price
         }
         let pillWidth = min(price.size.width + 32 * scale, width - margin * 2)
         let pillHeight = (isPortrait ? 46 : 40) * scale
@@ -385,8 +395,9 @@ final class FrameComposer {
     }
 
     private func drawCounter(index: Int, count: Int) {
+        let key = "\(index)/\(count)"
         let counter: (text: NSAttributedString, size: CGSize)
-        if let cached = counterCache {
+        if let cached = counterCache[key] {
             counter = cached
         } else {
             let text = String(format: "%02d / %02d", index + 1, max(count, 1))
@@ -396,7 +407,7 @@ final class FrameComposer {
                 .kern: 1 * scale
             ])
             counter = (attributed, attributed.size())
-            counterCache = counter
+            counterCache[key] = counter
         }
         let center = CGPoint(x: width - margin - 40 * scale, y: height - (isPortrait ? 300 : 52) * scale)
         counter.text.draw(at: NSPoint(x: center.x - counter.size.width / 2, y: center.y - counter.size.height / 2))
@@ -420,7 +431,7 @@ final class FrameComposer {
         drawCard(
             kicker: kicker.uppercased(),
             headline: project.title,
-            subline: project.product?.source.resolvedPrice ?? "",
+            subline: cardSubline,
             detail: nil
         )
     }
@@ -430,9 +441,17 @@ final class FrameComposer {
         drawCard(
             kicker: "GADGETCUT",
             headline: L10n.string("export.outro.thanks", language: language),
-            subline: project.product?.source.resolvedPrice ?? "",
+            subline: cardSubline,
             detail: L10n.string("export.outro.cta", language: language)
         )
+    }
+
+    private var cardSubline: String {
+        guard project.products.count > 1 else {
+            return project.product?.source.resolvedPrice ?? ""
+        }
+        return L10n.string("export.card.products", language: language)
+            .replacingOccurrences(of: "{n}", with: "\(project.products.count)")
     }
 
     private func drawCardBackground(asset: MediaAsset?, localTime: Double) {
@@ -515,6 +534,14 @@ final class FrameComposer {
 
     // MARK: Media lookup
 
+    private func product(for scene: Scene) -> Product? {
+        if let id = scene.productID,
+           let match = project.products.first(where: { $0.id == id }) {
+            return match
+        }
+        return project.product
+    }
+
     private func mediaAsset(for scene: Scene) -> MediaAsset? {
         switch scene.kind {
         case .intro:
@@ -522,11 +549,12 @@ final class FrameComposer {
         case .outro:
             return project.outro
         default:
+            let product = product(for: scene)
             if let id = scene.mediaID,
-               let asset = project.product?.media.first(where: { $0.id == id }) {
+               let asset = product?.media.first(where: { $0.id == id }) {
                 return asset
             }
-            return project.product?.primaryImage
+            return product?.primaryImage
         }
     }
 

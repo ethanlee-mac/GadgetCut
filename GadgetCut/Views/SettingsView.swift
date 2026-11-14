@@ -10,8 +10,19 @@ struct SettingsView: View {
     @State private var tab: SettingsTab = .general
     @State private var apiKeyDraft = ""
     @State private var llmStatus: ConnectionStatus = .idle
+    @State private var isFetchingModels = false
+    @State private var modelFetchMessage: String?
+    @State private var modelFetchFailed = false
     @State private var voiceStatus: ConnectionStatus = .idle
-    @State private var refCopyMessage: String?
+    @StateObject private var voiceRecorder = VoiceReferenceRecorder()
+    @State private var refScript = ""
+    @State private var loadedScriptPath: String?
+    @State private var recordingError: AppError?
+    @State private var confirmReplaceReference = false
+    @State private var newPronunciationSource = ""
+    @State private var newPronunciationSpoken = ""
+    @State private var newPronunciationExample = ""
+    @State private var dictionaryNotice: String?
     @State private var voicePreview: NSSound?
     @State private var confirmReset = false
 
@@ -56,7 +67,21 @@ struct SettingsView: View {
                 .tag(SettingsTab.about)
         }
         .padding(14)
-        .onAppear { apiKeyDraft = model.settingsStore.apiKey }
+        .onAppear {
+            apiKeyDraft = model.settingsStore.apiKey
+            loadReferenceScript()
+        }
+        .onChange(of: model.settingsStore.settings.voiceRefTextPath) { _, _ in
+            loadReferenceScript()
+        }
+        .confirmationDialog(model.t("settings.voice.recordReplace"), isPresented: $confirmReplaceReference) {
+            Button(model.t("settings.voice.recordReplaceAction"), role: .destructive) {
+                startReferenceRecording()
+            }
+            Button(model.t("common.cancel"), role: .cancel) {}
+        } message: {
+            Text(model.t("settings.voice.recordReplaceHint"))
+        }
         .confirmationDialog(model.t("settings.reset.confirm"), isPresented: $confirmReset) {
             Button(model.t("settings.reset.action"), role: .destructive) {
                 model.settingsStore.settings = AppSettings()
@@ -135,7 +160,34 @@ struct SettingsView: View {
         Form {
             Section(model.t("settings.llm.provider")) {
                 TextField(model.t("settings.llm.baseURL"), text: binding(\.llmBaseURL), prompt: Text("https://api.example.com/v1"))
-                TextField(model.t("settings.llm.model"), text: binding(\.llmModel), prompt: Text("glm-5.3-flash"))
+                HStack(spacing: 6) {
+                    TextField(model.t("settings.llm.model"), text: binding(\.llmModel), prompt: Text("glm-5.3-flash"))
+                    Button {
+                        Task { await fetchModels() }
+                    } label: {
+                        Label(model.t("settings.llm.fetchModels"), systemImage: "arrow.clockwise")
+                    }
+                    .disabled(isFetchingModels || model.settingsStore.settings.llmBaseURL.isEmpty)
+                    if isFetchingModels {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                if !model.settingsStore.settings.llmAvailableModels.isEmpty {
+                    Picker(model.t("settings.llm.modelPicker"), selection: binding(\.llmModel)) {
+                        ForEach(modelOptions, id: \.self) { id in
+                            Text(id).tag(id)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+                if let modelFetchMessage {
+                    Text(modelFetchMessage)
+                        .font(.caption)
+                        .foregroundStyle(modelFetchFailed ? .red : .secondary)
+                }
+                Text(model.t("settings.llm.modelsHint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 HStack {
                     Slider(
                         value: Binding(
@@ -224,6 +276,111 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section(model.t("settings.voice.record")) {
+                Text(model.t("settings.voice.recordHint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(model.t("settings.voice.recordScriptLabel"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextEditor(text: $refScript)
+                    .font(.system(size: 12))
+                    .frame(minHeight: 64, maxHeight: 96)
+                    .padding(4)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
+                HStack {
+                    Text(
+                        model.t("settings.voice.recordScriptCount")
+                            .replacingOccurrences(of: "{count}", with: "\(refScript.count)")
+                    )
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(model.t("settings.voice.recordGuide"))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                HStack(spacing: 8) {
+                    Button {
+                        if voiceRecorder.isRecording {
+                            voiceRecorder.stop()
+                        } else if referenceExists {
+                            confirmReplaceReference = true
+                        } else {
+                            startReferenceRecording()
+                        }
+                    } label: {
+                        Label(
+                            voiceRecorder.isRecording
+                                ? model.t("settings.voice.recordStop")
+                                : model.t("settings.voice.recordStart"),
+                            systemImage: voiceRecorder.isRecording ? "stop.circle.fill" : "record.circle"
+                        )
+                    }
+                    .disabled(refScript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    if voiceRecorder.isRecording {
+                        Circle()
+                            .fill(.red)
+                            .frame(width: 6, height: 6)
+                        Text(voiceRecorder.elapsedText)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(.red)
+                        ProgressView(value: voiceRecorder.level)
+                            .frame(width: 80)
+                    }
+
+                    Button {
+                        voiceRecorder.play(url: referenceURL)
+                    } label: {
+                        Label(model.t("settings.voice.recordPlay"), systemImage: "play.circle")
+                    }
+                    .disabled(!referenceExists || voiceRecorder.isRecording)
+
+                    if voiceRecorder.isPlaying {
+                        Text(model.t("settings.voice.recordPlaying"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                if let last = voiceRecorder.lastRecording {
+                    Label(
+                        model.t("settings.voice.recordSaved")
+                            .replacingOccurrences(of: "{seconds}", with: String(format: "%.1f", last.duration)),
+                        systemImage: "checkmark.circle.fill"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.green)
+                } else if let duration = referenceDuration {
+                    Label(
+                        model.t("settings.voice.recordCurrent")
+                            .replacingOccurrences(of: "{seconds}", with: String(format: "%.1f", duration)),
+                        systemImage: "waveform"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                } else {
+                    Text(model.t("settings.voice.recordEmpty"))
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+                if let error = recordingError ?? voiceRecorder.lastError {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(model.localizedError(error), systemImage: "xmark.octagon.fill")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                        if voiceRecorder.permissionDenied,
+                           let settingsURL = VoiceReferenceRecorder.microphoneSettingsURL() {
+                            Button(model.t("settings.voice.openMicSettings")) {
+                                NSWorkspace.shared.open(settingsURL)
+                            }
+                            .font(.caption)
+                        }
+                    }
+                }
+            }
+
             Section(model.t("settings.voice.ref")) {
                 pathRow(
                     title: model.t("settings.voice.refAudio"),
@@ -238,19 +395,11 @@ struct SettingsView: View {
                     exists: report.refTextExists
                 )
                 HStack {
-                    Button(model.t("settings.voice.copyRef")) {
-                        copyReferenceFromGadgetMaker()
-                    }
                     Button(model.t("settings.voice.test")) {
                         testVoice()
                     }
                     statusView(voiceStatus)
                     Spacer()
-                }
-                if let refCopyMessage {
-                    Text(refCopyMessage)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
                 Text(model.t("settings.voice.refHint"))
                     .font(.caption)
@@ -258,7 +407,6 @@ struct SettingsView: View {
             }
 
             Section(model.t("settings.voice.speech")) {
-                Toggle(model.t("settings.voice.normalization"), isOn: binding(\.ttsNormalizationEnabled))
                 Toggle(model.t("settings.voice.fallback"), isOn: binding(\.ttsFallbackEnabled))
                 HStack {
                     Slider(
@@ -281,6 +429,98 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                 Text(model.t("settings.voice.rtfTarget"))
                     .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle(model.t("settings.voice.normalization"), isOn: binding(\.ttsNormalizationEnabled))
+                HStack(spacing: 8) {
+                    Text(model.t("settings.voice.dictionarySource"))
+                        .frame(width: 95, alignment: .leading)
+                    Spacer().frame(width: 10)
+                    Text(model.t("settings.voice.dictionarySpoken"))
+                    Spacer()
+                    Text(model.t("settings.voice.dictionaryExample"))
+                        .frame(width: 130, alignment: .leading)
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                ForEach(
+                    Array(model.settingsStore.settings.pronunciationEntries.enumerated()),
+                    id: \.offset
+                ) { index, entry in
+                    HStack(spacing: 8) {
+                        TextField("", text: pronunciationBinding(index: index, keyPath: \.source))
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(width: 95)
+                        Image(systemName: "arrow.right")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        TextField("", text: pronunciationBinding(index: index, keyPath: \.spoken))
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 12, design: .monospaced))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        TextField("", text: pronunciationBinding(index: index, keyPath: \.example))
+                            .textFieldStyle(.plain)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 130)
+                        Button {
+                            removePronunciation(entry)
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.red)
+                        .help(model.t("settings.voice.dictionaryDelete"))
+                    }
+                }
+                if model.settingsStore.settings.pronunciationEntries.isEmpty {
+                    Text(model.t("settings.voice.dictionaryEmpty"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                HStack(spacing: 5) {
+                    TextField(
+                        model.t("settings.voice.dictionarySource"),
+                        text: $newPronunciationSource,
+                        prompt: Text(model.t("settings.voice.dictionarySourcePrompt"))
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    Image(systemName: "arrow.right")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    TextField(
+                        model.t("settings.voice.dictionarySpoken"),
+                        text: $newPronunciationSpoken,
+                        prompt: Text(model.t("settings.voice.dictionarySpokenPrompt"))
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    TextField(
+                        model.t("settings.voice.dictionaryExample"),
+                        text: $newPronunciationExample,
+                        prompt: Text(model.t("settings.voice.dictionaryExamplePrompt"))
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    Button(model.t("settings.voice.dictionaryAdd")) {
+                        addPronunciation()
+                    }
+                    .disabled(
+                        newPronunciationSource.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || newPronunciationSpoken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    )
+                }
+                if let dictionaryNotice {
+                    Text(dictionaryNotice)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text(model.t("settings.voice.dictionary"))
+            } footer: {
+                Text(model.t("settings.voice.dictionaryHint"))
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
@@ -401,6 +641,44 @@ struct SettingsView: View {
         )
     }
 
+    private func pronunciationBinding(
+        index: Int,
+        keyPath: WritableKeyPath<PronunciationEntry, String>
+    ) -> Binding<String> {
+        Binding(
+            get: {
+                guard model.settingsStore.settings.pronunciationEntries.indices.contains(index) else { return "" }
+                return model.settingsStore.settings.pronunciationEntries[index][keyPath: keyPath]
+            },
+            set: { value in
+                guard model.settingsStore.settings.pronunciationEntries.indices.contains(index) else { return }
+                model.settingsStore.settings.pronunciationEntries[index][keyPath: keyPath] = value
+            }
+        )
+    }
+
+    private var referenceURL: URL {
+        URL(fileURLWithPath: model.settingsStore.settings.voiceRefPath)
+    }
+
+    private var referenceExists: Bool {
+        FileManager.default.fileExists(atPath: referenceURL.path)
+    }
+
+    private var referenceDuration: Double? {
+        guard referenceExists else { return nil }
+        return TTSService.duration(of: referenceURL)
+    }
+
+    private var modelOptions: [String] {
+        var options = model.settingsStore.settings.llmAvailableModels
+        let current = model.settingsStore.settings.llmModel
+        if !current.isEmpty, !options.contains(current) {
+            options.insert(current, at: 0)
+        }
+        return options
+    }
+
     private func pathRow(title: String, path: Binding<String>, chooseDirectory: Bool, exists: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
@@ -485,15 +763,9 @@ struct SettingsView: View {
         let key = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         model.settingsStore.saveAPIKey(key)
         do {
-            guard var base = URL(string: model.settingsStore.settings.llmBaseURL) else {
+            guard let base = LLMModelCatalog.modelsURL(baseURL: model.settingsStore.settings.llmBaseURL) else {
                 llmStatus = .failed(model.t("error.net.badURL"))
                 return
-            }
-            if base.path.hasSuffix("/chat/completions") {
-                base.deleteLastPathComponent()
-            }
-            if !base.path.hasSuffix("/models") {
-                base.appendPathComponent("models")
             }
             var request = URLRequest(url: base)
             request.timeoutInterval = 15
@@ -516,6 +788,114 @@ struct SettingsView: View {
         }
     }
 
+    private func fetchModels() async {
+        guard !isFetchingModels else { return }
+        isFetchingModels = true
+        modelFetchFailed = false
+        modelFetchMessage = nil
+        defer { isFetchingModels = false }
+
+        guard let url = LLMModelCatalog.modelsURL(baseURL: model.settingsStore.settings.llmBaseURL) else {
+            modelFetchFailed = true
+            modelFetchMessage = model.t("error.net.badURL")
+            return
+        }
+        let draft = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = draft.isEmpty ? model.settingsStore.apiKey : draft
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        if !key.isEmpty {
+            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        }
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                throw NSError(domain: "GadgetCut.LLM", code: 0, userInfo: [
+                    NSLocalizedDescriptionKey: model.t("settings.llm.test.noHTTP")
+                ])
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                throw NSError(domain: "GadgetCut.LLM", code: http.statusCode, userInfo: [
+                    NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"
+                ])
+            }
+            let models = try LLMModelCatalog.parse(data)
+            model.settingsStore.settings.llmAvailableModels = models
+            modelFetchMessage = model.t("settings.llm.modelsLoaded")
+                .replacingOccurrences(of: "{count}", with: "\(models.count)")
+            model.logger.info("Settings", "LLM models fetched · \(models.count) · \(url.absoluteString)")
+        } catch {
+            modelFetchFailed = true
+            modelFetchMessage = model.t("settings.llm.modelsFailed") + " " + error.localizedDescription
+            model.logger.warn("Settings", "LLM model fetch failed: \(error.localizedDescription)")
+        }
+    }
+
+    private func loadReferenceScript() {
+        let path = model.settingsStore.settings.voiceRefTextPath
+        guard loadedScriptPath != path else { return }
+        loadedScriptPath = path
+        if let text = try? String(contentsOfFile: path, encoding: .utf8),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            refScript = text
+        } else {
+            refScript = model.t("settings.voice.recordScriptDefault")
+        }
+    }
+
+    private func startReferenceRecording() {
+        recordingError = nil
+        voiceRecorder.clearError()
+        let settings = model.settingsStore.settings
+        let audioURL = URL(fileURLWithPath: settings.voiceRefPath)
+        let textURL = URL(fileURLWithPath: settings.voiceRefTextPath)
+        Task { @MainActor in
+            do {
+                try await voiceRecorder.start(
+                    script: refScript,
+                    audioDestination: audioURL,
+                    textDestination: textURL
+                )
+                loadedScriptPath = settings.voiceRefTextPath
+            } catch let appError as AppError {
+                recordingError = appError
+                model.logger.error("Settings", "\(appError.code) reference recording failed: \(appError.detail)")
+            } catch {
+                recordingError = AppError(.audio, 6, messageKey: "error.audio.recording", detail: error.localizedDescription)
+                model.logger.error("Settings", "reference recording failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func addPronunciation() {
+        let source = newPronunciationSource.trimmingCharacters(in: .whitespacesAndNewlines)
+        let spoken = newPronunciationSpoken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let example = newPronunciationExample.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !source.isEmpty, !spoken.isEmpty else { return }
+        let entries = model.settingsStore.settings.pronunciationEntries
+        guard !entries.contains(where: { $0.source.caseInsensitiveCompare(source) == .orderedSame }) else {
+            dictionaryNotice = model.t("settings.voice.dictionaryDuplicate")
+            return
+        }
+        model.settingsStore.settings.pronunciationEntries.append(
+            PronunciationEntry(source: source, spoken: spoken, example: example)
+        )
+        newPronunciationSource = ""
+        newPronunciationSpoken = ""
+        newPronunciationExample = ""
+        dictionaryNotice = model.t("settings.voice.dictionaryAdded")
+            .replacingOccurrences(of: "{source}", with: source)
+            .replacingOccurrences(of: "{spoken}", with: spoken)
+        model.logger.info("Settings", "pronunciation entry added · \(source) → \(spoken)")
+    }
+
+    private func removePronunciation(_ entry: PronunciationEntry) {
+        model.settingsStore.settings.pronunciationEntries.removeAll { $0.id == entry.id }
+        dictionaryNotice = nil
+        model.logger.info("Settings", "pronunciation entry removed · \(entry.source)")
+    }
+
     private func testVoice() {
         voiceStatus = .testing
         let settings = model.settingsStore.settings
@@ -530,7 +910,8 @@ struct SettingsView: View {
                 language: language.resolvedCode == "ko" ? "Korean" : "English",
                 speed: settings.ttsSpeed,
                 applyDictionary: settings.ttsNormalizationEnabled,
-                allowFallback: settings.ttsFallbackEnabled
+                allowFallback: settings.ttsFallbackEnabled,
+                pronunciationEntries: settings.pronunciationEntries
             )
             let service = TTSService()
             let started = Date()
@@ -561,42 +942,6 @@ struct SettingsView: View {
                 }
                 model.logger.warn("Settings", "voice test failed: \(error.localizedDescription)")
             }
-        }
-    }
-
-    private func copyReferenceFromGadgetMaker() {
-        let sourceDir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/GadgetMaker/tts/voice-ref")
-        let sourceWav = sourceDir.appendingPathComponent("ref.wav")
-        let sourceTxt = sourceDir.appendingPathComponent("ref.txt")
-        guard FileManager.default.fileExists(atPath: sourceWav.path) else {
-            refCopyMessage = model.t("settings.voice.copyMissing")
-            return
-        }
-        let destinationDir = URL(fileURLWithPath: model.settingsStore.settings.voiceRefPath).deletingLastPathComponent()
-        let destinationWav = destinationDir.appendingPathComponent("ref.wav")
-        let destinationTxt = destinationDir.appendingPathComponent("ref.txt")
-        do {
-            try FileManager.default.createDirectory(at: destinationDir, withIntermediateDirectories: true)
-            var copied: [String] = []
-            if !FileManager.default.fileExists(atPath: destinationWav.path) {
-                try FileManager.default.copyItem(at: sourceWav, to: destinationWav)
-                copied.append("ref.wav")
-            }
-            if FileManager.default.fileExists(atPath: sourceTxt.path),
-               !FileManager.default.fileExists(atPath: destinationTxt.path) {
-                try FileManager.default.copyItem(at: sourceTxt, to: destinationTxt)
-                copied.append("ref.txt")
-            }
-            if copied.isEmpty {
-                refCopyMessage = model.t("settings.voice.copyExists")
-            } else {
-                refCopyMessage = model.t("settings.voice.copyDone") + " " + copied.joined(separator: ", ")
-                model.logger.info("Settings", "copied voice reference: \(copied.joined(separator: ","))")
-            }
-        } catch {
-            refCopyMessage = error.localizedDescription
-            model.logger.error("Settings", "voice reference copy failed: \(error.localizedDescription)")
         }
     }
 }

@@ -138,8 +138,7 @@ struct ComposeView: View {
 
     @ViewBuilder
     private func sceneThumb(_ scene: Scene) -> some View {
-        if let id = scene.mediaID,
-           let asset = model.product?.media.first(where: { $0.id == id }),
+        if let asset = model.mediaAsset(for: scene),
            let image = asset.kind == .video ? model.mediaLibrary.videoThumbnail(for: asset) : model.mediaLibrary.image(for: asset) {
             Image(nsImage: image).resizable().scaledToFill()
         } else {
@@ -704,15 +703,20 @@ struct ComposeView: View {
     }
 
     private func mediaPicker(_ scene: Scene) -> some View {
-        let media = Array(model.product?.media.filter { $0.status == .ready }.prefix(4) ?? [])
+        let product = model.product(for: scene)
+        let media = Array(product?.media.filter { $0.status == .ready }.prefix(4) ?? [])
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 SectionLabel(text: model.t("compose.inspector.media"))
                 Spacer()
+                if let product, model.isRoundup {
+                    Badge(text: model.t("compose.inspector.mediaOf")
+                        .replacingOccurrences(of: "{name}", with: NarrationText.shortTitle(product.source.resolvedTitle)), color: Theme.text2)
+                }
                 AppButton(title: model.t("compose.broll.auto"), systemName: "film.stack", kind: .ghost, compact: true) {
                     applyAutoBroll()
                 }
-                .disabled(model.product == nil)
+                .disabled(model.importProducts.isEmpty)
                 .help(model.t("compose.broll.help"))
             }
             if let brollNotice {

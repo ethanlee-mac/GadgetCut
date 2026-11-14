@@ -84,4 +84,46 @@ final class ExportExtrasTests: XCTestCase {
         XCTAssertTrue(text.contains("Product link: https://example.com/item"))
         XCTAssertTrue(text.contains("#gadgets"))
     }
+
+    func testRoundupDescriptionListsEveryProductWithRankAndLink() {
+        var firstPayload = PickPayload(
+            v: 2,
+            url: "https://example.com/alpha",
+            marketplace: "aliexpress",
+            title: "Alpha charger",
+            brand: "Alpha",
+            priceText: "USD 10",
+            images: ["https://example.com/a.jpg"],
+            features: [],
+            videos: []
+        )
+        firstPayload.affiliateUrl = "https://affiliate.example.com/alpha"
+        let secondPayload = PickPayload(
+            v: 2,
+            url: "https://example.com/beta",
+            marketplace: "amazon",
+            title: "Beta cable",
+            priceText: "USD 20",
+            images: ["https://example.com/b.jpg"],
+            features: [],
+            videos: []
+        )
+        let project = Project(
+            title: "Top 2 gadgets",
+            products: [Product(source: firstPayload, media: []), Product(source: secondPayload, media: [])],
+            scenes: []
+        )
+
+        let text = ExportExtras.description(project: project, language: .ko)
+
+        XCTAssertTrue(text.hasPrefix("Top 2 gadgets\n\n"))
+        XCTAssertTrue(text.contains("이 영상의 상품"))
+        XCTAssertTrue(text.contains("1. Alpha charger — USD 10 · ALIEXPRESS"))
+        XCTAssertTrue(text.contains("https://affiliate.example.com/alpha"))
+        XCTAssertTrue(text.contains("2. Beta cable — USD 20 · AMAZON"))
+        XCTAssertTrue(text.contains("https://example.com/beta"))
+        XCTAssertTrue(text.contains("#GadgetCut"))
+        XCTAssertTrue(text.contains("#Alpha"))
+        XCTAssertFalse(text.contains("#BRAND"))
+    }
 }
