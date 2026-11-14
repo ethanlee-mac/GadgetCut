@@ -255,18 +255,37 @@ struct SettingsView: View {
     // MARK: Voice / TTS
 
     private var voiceTab: some View {
-        let report = TTSService().setupReport(configuration: model.voiceConfiguration)
+        let configuration = model.voiceConfiguration
+        let report = TTSService().setupReport(configuration: configuration)
+        let engine = configuration.engine
         return Form {
+            Section(model.t("settings.voice.engine")) {
+                Picker(model.t("settings.voice.engineLabel"), selection: binding(\.ttsEngine)) {
+                    ForEach(TTSEngine.allCases) { option in
+                        Text(option.displayName).tag(option)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Text(model.t("settings.voice.engineHint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section(model.t("settings.voice.model")) {
                 pathRow(
-                    title: model.t("settings.voice.modelPath"),
-                    path: binding(\.ttsModelPath),
+                    title: engine == .voxcpm2
+                        ? model.t("settings.voice.vox.modelPath")
+                        : model.t("settings.voice.modelPath"),
+                    path: engine == .voxcpm2 ? binding(\.ttsVoxModelPath) : binding(\.ttsModelPath),
                     chooseDirectory: true,
                     exists: report.resolvedModelPath != nil
                 )
                 if let resolved = report.resolvedModelPath, report.usesFallbackModel {
                     Label(
-                        model.t("settings.voice.modelFallback").replacingOccurrences(of: "{path}", with: resolved),
+                        (engine == .voxcpm2 && model.settingsStore.settings.ttsVoxModelPath.isEmpty
+                            ? model.t("settings.voice.autoResolved")
+                            : model.t("settings.voice.modelFallback")
+                        ).replacingOccurrences(of: "{path}", with: resolved),
                         systemImage: "arrow.triangle.branch"
                     )
                     .font(.caption)
@@ -282,10 +301,14 @@ struct SettingsView: View {
                     chooseDirectory: true,
                     exists: report.pythonPath != nil
                 )
-                Text(model.t("settings.voice.modelHint"))
+                Text(model.t(engine == .voxcpm2
+                    ? "settings.voice.vox.modelHint"
+                    : "settings.voice.modelHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            engineOptions(engine)
 
             Section(model.t("settings.voice.record")) {
                 Text(model.t("settings.voice.recordHint"))
@@ -348,6 +371,14 @@ struct SettingsView: View {
                     }
                     .disabled(!referenceExists || voiceRecorder.isRecording)
 
+                    Button {
+                        testVoice(referenceScript: refScript)
+                    } label: {
+                        Label(model.t("settings.voice.recordPreview"), systemImage: "speaker.wave.2")
+                    }
+                    .disabled(!referenceExists || voiceRecorder.isRecording || voiceRecorder.isPlaying || voiceStatus == .testing)
+                    .help(model.t("settings.voice.recordPreviewHint"))
+
                     if voiceRecorder.isPlaying {
                         Text(model.t("settings.voice.recordPlaying"))
                             .font(.caption)
@@ -355,6 +386,7 @@ struct SettingsView: View {
                     }
                     Spacer()
                 }
+                statusView(voiceStatus)
                 if let last = voiceRecorder.lastRecording {
                     Label(
                         model.t("settings.voice.recordSaved")
@@ -405,13 +437,6 @@ struct SettingsView: View {
                     chooseDirectory: false,
                     exists: report.refTextExists
                 )
-                HStack {
-                    Button(model.t("settings.voice.test")) {
-                        testVoice()
-                    }
-                    statusView(voiceStatus)
-                    Spacer()
-                }
                 Text(model.t("settings.voice.refHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -536,6 +561,162 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    // MARK: Engine options
+
+    @ViewBuilder
+    private func engineOptions(_ engine: TTSEngine) -> some View {
+        switch engine {
+        case .qwen:
+            qwenOptionsSection
+        case .voxcpm2:
+            voxOptionsSection
+        }
+    }
+
+    private var qwenOptionsSection: some View {
+        Section {
+            Picker(model.t("settings.voice.qwen.language"), selection: binding(\.qwenLanguage)) {
+                Text(model.t("settings.voice.qwen.language.app")).tag("app")
+                Text(model.t("settings.voice.qwen.language.auto")).tag("auto")
+                Text(model.t("settings.voice.qwen.language.korean")).tag("korean")
+                Text(model.t("settings.voice.qwen.language.english")).tag("english")
+            }
+            sliderRow(
+                title: model.t("settings.voice.qwen.temperature"),
+                value: binding(\.qwenTemperature),
+                range: 0.10...1.20,
+                step: 0.05,
+                format: "%.2f"
+            )
+            sliderRow(
+                title: model.t("settings.voice.qwen.topP"),
+                value: binding(\.qwenTopP),
+                range: 0.50...1.00,
+                step: 0.01,
+                format: "%.2f"
+            )
+            sliderRow(
+                title: model.t("settings.voice.qwen.repetition"),
+                value: binding(\.qwenRepetitionPenalty),
+                range: 1.0...2.0,
+                step: 0.05,
+                format: "%.2f"
+            )
+            Stepper(
+                value: binding(\.qwenTopK),
+                in: 0...200,
+                step: 10
+            ) {
+                HStack {
+                    Text(model.t("settings.voice.qwen.topK"))
+                    Spacer()
+                    Text(model.settingsStore.settings.qwenTopK == 0
+                        ? model.t("settings.voice.auto")
+                        : "\(model.settingsStore.settings.qwenTopK)")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Stepper(
+                value: binding(\.qwenMaxTokens),
+                in: 0...4096,
+                step: 128
+            ) {
+                HStack {
+                    Text(model.t("settings.voice.qwen.maxTokens"))
+                    Spacer()
+                    Text(model.settingsStore.settings.qwenMaxTokens == 0
+                        ? model.t("settings.voice.auto")
+                        : "\(model.settingsStore.settings.qwenMaxTokens)")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text(model.t("settings.voice.qwen.options"))
+        } footer: {
+            Text(model.t("settings.voice.qwen.optionsHint"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var voxOptionsSection: some View {
+        Section {
+            Picker(model.t("settings.voice.vox.steps"), selection: binding(\.voxInferenceSteps)) {
+                ForEach([8, 10, 12, 16, 20, 24], id: \.self) { steps in
+                    Text("\(steps)").tag(steps)
+                }
+            }
+            sliderRow(
+                title: model.t("settings.voice.vox.cfg"),
+                value: binding(\.voxCFG),
+                range: 2.0...4.0,
+                step: 0.1,
+                format: "%.1f"
+            )
+            Stepper(value: binding(\.voxWarmupPatches), in: 0...4) {
+                HStack {
+                    Text(model.t("settings.voice.vox.warmup"))
+                    Spacer()
+                    Text(model.settingsStore.settings.voxWarmupPatches == 0
+                        ? model.t("settings.voice.off")
+                        : "\(model.settingsStore.settings.voxWarmupPatches)")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Stepper(value: binding(\.voxMaxTokens), in: 0...4096, step: 128) {
+                HStack {
+                    Text(model.t("settings.voice.vox.maxTokens"))
+                    Spacer()
+                    Text(model.settingsStore.settings.voxMaxTokens == 0
+                        ? model.t("settings.voice.auto")
+                        : "\(model.settingsStore.settings.voxMaxTokens)")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Toggle(model.t("settings.voice.vox.design"), isOn: binding(\.voxVoiceDesignEnabled))
+            if model.settingsStore.settings.voxVoiceDesignEnabled {
+                TextField(
+                    model.t("settings.voice.vox.designPrompt"),
+                    text: binding(\.voxVoiceDesign),
+                    axis: .vertical
+                )
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(2...4)
+                Text(model.t("settings.voice.vox.designHint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text(model.t("settings.voice.vox.options"))
+        } footer: {
+            Text(model.t("settings.voice.vox.optionsHint"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func sliderRow(
+        title: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        step: Double,
+        format: String
+    ) -> some View {
+        HStack {
+            Slider(value: value, in: range, step: step) {
+                Text(title)
+            }
+            Text(String(format: format, value.wrappedValue))
+                .font(.system(.caption, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(width: 44, alignment: .trailing)
+        }
     }
 
     // MARK: Output
@@ -907,34 +1088,29 @@ struct SettingsView: View {
         model.logger.info("Settings", "pronunciation entry removed · \(entry.source)")
     }
 
-    private func testVoice() {
+    private func testVoice(referenceScript: String? = nil) {
+        guard voiceStatus != .testing else { return }
         voiceStatus = .testing
         let settings = model.settingsStore.settings
         let language = model.settingsStore.language
-        let sentence = L10n.string("settings.voice.testSentence", language: language)
+        let script = referenceScript?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let sentence = script.isEmpty
+            ? L10n.string("settings.voice.testSentence", language: language)
+            : script
         Task { @MainActor in
-            let configuration = TTSService.Configuration(
-                modelPath: settings.ttsModelPath,
-                venvPath: settings.ttsVenvPath,
-                refAudioPath: settings.voiceRefPath,
-                refTextPath: settings.voiceRefTextPath,
-                language: language.resolvedCode == "ko" ? "Korean" : "English",
-                speed: settings.ttsSpeed,
-                applyDictionary: settings.ttsNormalizationEnabled,
-                allowFallback: settings.ttsFallbackEnabled,
-                pronunciationEntries: settings.pronunciationEntries
-            )
+            let configuration = TTSService.configuration(settings: settings, language: language)
             let service = TTSService()
             let started = Date()
             do {
                 let result = try await service.synthesize(text: sentence, configuration: configuration)
                 await service.shutdown()
-                let engine = result.engine == .qwen ? "Qwen3-TTS" : "macOS say"
+                let engine = result.usedFallback ? "macOS say" : result.engine.displayName
                 let wall = Date().timeIntervalSince(started)
                 voiceStatus = .ok(String(
                     format: "%@ · %.1fs audio · %.1fs wall",
                     engine, result.duration, wall
                 ))
+                voicePreview?.stop()
                 if let sound = NSSound(contentsOf: result.url, byReference: true) {
                     voicePreview = sound
                     sound.play()

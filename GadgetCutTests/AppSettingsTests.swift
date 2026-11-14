@@ -47,6 +47,41 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(decoded.pronunciationEntries.first?.spoken, "가제트컷")
     }
 
+    func testLegacyPayloadDefaultsToQwenWithItsMeasuredSampling() throws {
+        let json = """
+        {"ttsModelPath":"/tmp/model","ttsSpeed":1.0}
+        """.data(using: .utf8)!
+        let settings = try JSONDecoder().decode(AppSettings.self, from: json)
+
+        XCTAssertEqual(settings.ttsEngine, .qwen)
+        XCTAssertEqual(settings.ttsVoxModelPath, "")
+        XCTAssertEqual(settings.qwenLanguage, "app")
+        XCTAssertEqual(settings.qwenTemperature, 0.70, accuracy: 0.001)
+        XCTAssertEqual(settings.qwenTopP, 0.90, accuracy: 0.001)
+        XCTAssertEqual(settings.qwenRepetitionPenalty, 1.5, accuracy: 0.001)
+        XCTAssertEqual(settings.voxInferenceSteps, 10)
+        XCTAssertEqual(settings.voxCFG, 2.0, accuracy: 0.001)
+        XCTAssertFalse(settings.voxVoiceDesignEnabled)
+    }
+
+    func testEngineOptionsRoundTrip() throws {
+        var original = AppSettings()
+        original.ttsEngine = .voxcpm2
+        original.ttsVoxModelPath = "/tmp/vox"
+        original.voxInferenceSteps = 16
+        original.voxCFG = 2.4
+        original.voxVoiceDesignEnabled = true
+        original.voxVoiceDesign = "차분한 남성 리뷰어"
+        original.qwenTopK = 40
+
+        let decoded = try JSONDecoder().decode(
+            AppSettings.self,
+            from: JSONEncoder().encode(original)
+        )
+
+        XCTAssertEqual(decoded, original)
+    }
+
     func testRoundTripPreservesPronunciationAndModelList() throws {
         var original = AppSettings()
         original.llmAvailableModels = ["big-pickle", "glm-5.3-flash-free"]

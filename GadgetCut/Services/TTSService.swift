@@ -15,11 +15,70 @@ import Foundation
 actor TTSService {
     enum Engine: String {
         case qwen
+        case voxcpm2
         case system
+
+        init(_ engine: TTSEngine) {
+            switch engine {
+            case .qwen: self = .qwen
+            case .voxcpm2: self = .voxcpm2
+            }
+        }
+
+        var displayName: String {
+            switch self {
+            case .qwen: return TTSEngine.qwen.displayName
+            case .voxcpm2: return TTSEngine.voxcpm2.displayName
+            case .system: return "macOS say"
+            }
+        }
+    }
+
+    struct QwenOptions {
+        /// "app" follows the UI language; otherwise "auto"/"korean"/"english".
+        var language: String = "app"
+        var temperature: Double = 0.70
+        var topP: Double = 0.90
+        var topK: Int = 0
+        var repetitionPenalty: Double = 1.5
+        var maxTokens: Int = 0
+
+        var cacheToken: String {
+            [language, String(format: "%.2f", temperature), String(format: "%.2f", topP),
+             "\(topK)", String(format: "%.2f", repetitionPenalty), "\(maxTokens)"]
+                .joined(separator: ",")
+        }
+    }
+
+    struct VoxOptions {
+        static let defaultInferenceSteps = 10
+        static let defaultCFG = 2.0
+
+        var inferenceSteps: Int = defaultInferenceSteps
+        var cfgValue: Double = defaultCFG
+        var warmupPatches: Int = 0
+        var maxTokens: Int = 0
+        var voiceDesignEnabled: Bool = false
+        var voiceDesign: String = ""
+
+        var instruction: String? {
+            guard voiceDesignEnabled else { return nil }
+            let trimmed = voiceDesign.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+
+        var cacheToken: String {
+            ["\(inferenceSteps)", String(format: "%.2f", cfgValue), "\(warmupPatches)",
+             "\(maxTokens)", instruction ?? "clone"]
+                .joined(separator: ",")
+        }
     }
 
     struct Configuration {
+        var engine: TTSEngine = .qwen
         var modelPath: String
+        /// Empty means "scan the known folders" for a VoxCPM2 model.
+        var voxModelPath: String = ""
         var venvPath: String
         var refAudioPath: String
         var refTextPath: String
@@ -28,6 +87,59 @@ actor TTSService {
         var applyDictionary: Bool
         var allowFallback: Bool
         var pronunciationEntries: [PronunciationEntry] = PronunciationDictionary.defaults
+        var qwen: QwenOptions = QwenOptions()
+        var vox: VoxOptions = VoxOptions()
+
+        /// Empty config path means "find the model in the known folders".
+        func modelPath(for engine: TTSEngine) -> String {
+            switch engine {
+            case .qwen: return modelPath
+            case .voxcpm2: return voxModelPath
+            }
+        }
+
+        /// Qwen wants a language code; the UI may say "follow the app".
+        var resolvedQwenLanguage: String {
+            let configured = qwen.language.trimmingCharacters(in: .whitespacesAndNewlines)
+            if configured.isEmpty || configured == "app" {
+                return language
+            }
+            return configured
+        }
+    }
+
+    /// Single place that maps persisted settings to a synthesis request, so
+    /// Settings, Compose previews and Export cannot drift apart.
+    static func configuration(settings: AppSettings, language: AppLanguage) -> Configuration {
+        Configuration(
+            engine: settings.ttsEngine,
+            modelPath: settings.ttsModelPath,
+            voxModelPath: settings.ttsVoxModelPath,
+            venvPath: settings.ttsVenvPath,
+            refAudioPath: settings.voiceRefPath,
+            refTextPath: settings.voiceRefTextPath,
+            language: language.resolvedCode == "ko" ? "Korean" : "English",
+            speed: settings.ttsSpeed,
+            applyDictionary: settings.ttsNormalizationEnabled,
+            allowFallback: settings.ttsFallbackEnabled,
+            pronunciationEntries: settings.pronunciationEntries,
+            qwen: QwenOptions(
+                language: settings.qwenLanguage,
+                temperature: settings.qwenTemperature,
+                topP: settings.qwenTopP,
+                topK: settings.qwenTopK,
+                repetitionPenalty: settings.qwenRepetitionPenalty,
+                maxTokens: settings.qwenMaxTokens
+            ),
+            vox: VoxOptions(
+                inferenceSteps: settings.voxInferenceSteps,
+                cfgValue: settings.voxCFG,
+                warmupPatches: settings.voxWarmupPatches,
+                maxTokens: settings.voxMaxTokens,
+                voiceDesignEnabled: settings.voxVoiceDesignEnabled,
+                voiceDesign: settings.voxVoiceDesign
+            )
+        )
     }
 
     struct Result {
@@ -41,6 +153,7 @@ actor TTSService {
     /// actually resolved by scanning the configured folder, not merely the
     /// path typed into Settings.
     struct SetupReport {
+        var engine: TTSEngine
         var configuredModelPath: String
         var resolvedModelPath: String?
         var pythonPath: String?
@@ -50,8 +163,11 @@ actor TTSService {
         var refAudioExists: Bool
         var refTextExists: Bool
 
+        var refTextRequired: Bool { engine.requiresReferenceTranscript }
+
         var isReady: Bool {
-            resolvedModelPath != nil && pythonPath != nil && scriptPath != nil && refAudioExists && refTextExists
+            resolvedModelPath != nil && pythonPath != nil && scriptPath != nil
+                && refAudioExists && (refTextExists || !refTextRequired)
         }
 
         var usesFallbackModel: Bool {
@@ -65,7 +181,7 @@ actor TTSService {
             if pythonPath == nil { keys.append("venv") }
             if scriptPath == nil { keys.append("script") }
             if !refAudioExists { keys.append("refAudio") }
-            if !refTextExists { keys.append("refText") }
+            if refTextRequired && !refTextExists { keys.append("refText") }
             return keys
         }
     }
@@ -103,14 +219,18 @@ actor TTSService {
             return Result(url: cacheURL, duration: duration, engine: engine(for: cacheKey), usedFallback: cacheKey.hasPrefix("say-"))
         }
 
-        if let model = resolveModel(configured: configuration.modelPath),
+        let engine = configuration.engine
+        let refTextReady = !engine.requiresReferenceTranscript
+            || FileManager.default.fileExists(atPath: configuration.refTextPath)
+        if let model = resolveModel(for: engine, configured: configuration.modelPath(for: engine)),
            let python = resolvePython(configured: configuration.venvPath),
            let script = sidecarScript(),
            FileManager.default.fileExists(atPath: configuration.refAudioPath),
-           FileManager.default.fileExists(atPath: configuration.refTextPath) {
+           refTextReady {
             do {
-                let result = try await synthesizeWithQwen(
+                let result = try await synthesizeWithSidecar(
                     text: spoken,
+                    engine: engine,
                     model: model,
                     python: python,
                     script: script,
@@ -119,11 +239,14 @@ actor TTSService {
                 )
                 return result
             } catch {
-                DebugLogger.shared.warn("TTS", "Qwen failed: \(error.localizedDescription)")
+                DebugLogger.shared.warn("TTS", "\(engine.displayName) failed: \(error.localizedDescription)")
                 await stopClient()
             }
         } else {
-            DebugLogger.shared.warn("TTS", "Qwen unavailable · model/venv/reference incomplete")
+            DebugLogger.shared.warn(
+                "TTS",
+                "\(engine.displayName) unavailable · model/venv/reference incomplete"
+            )
         }
 
         guard configuration.allowFallback else {
@@ -147,9 +270,11 @@ actor TTSService {
     }
 
     nonisolated func setupReport(configuration: Configuration) -> SetupReport {
-        SetupReport(
-            configuredModelPath: configuration.modelPath,
-            resolvedModelPath: resolveModel(configured: configuration.modelPath),
+        let engine = configuration.engine
+        return SetupReport(
+            engine: engine,
+            configuredModelPath: configuration.modelPath(for: engine),
+            resolvedModelPath: resolveModel(for: engine, configured: configuration.modelPath(for: engine)),
             pythonPath: resolvePython(configured: configuration.venvPath),
             scriptPath: sidecarScript(),
             refAudioPath: configuration.refAudioPath,
@@ -159,17 +284,18 @@ actor TTSService {
         )
     }
 
-    // MARK: Qwen
+    // MARK: Sidecar
 
-    private func synthesizeWithQwen(
+    private func synthesizeWithSidecar(
         text: String,
+        engine: TTSEngine,
         model: String,
         python: String,
         script: String,
         configuration: Configuration,
         destination: URL
     ) async throws -> Result {
-        let key = "\(python)|\(script)|\(model)|\(configuration.refAudioPath)"
+        let key = "\(python)|\(script)|\(engine.rawValue)|\(model)|\(configuration.refAudioPath)"
         if client == nil || clientKey != key {
             await stopClient()
             let newClient = TTSClient()
@@ -182,6 +308,7 @@ actor TTSService {
             throw TTSClient.ClientError.launch("no client")
         }
         let started = Date()
+        let options = Self.clientOptions(engine: engine, configuration: configuration)
         var final: Result?
         for attempt in 0..<2 {
             let temporary = cacheDirectory.appendingPathComponent("tmp-\(UUID().uuidString).wav")
@@ -190,51 +317,95 @@ actor TTSService {
                 try? FileManager.default.removeItem(at: temporary)
                 try? FileManager.default.removeItem(at: output)
             }
+            var attemptOptions = options
+            if engine == .qwen && attempt == 1 {
+                attemptOptions.temperature = 0.45
+            }
             let response = try await client.synthesize(
                 text: text,
+                engine: engine,
                 model: model,
                 out: temporary,
-                language: configuration.language,
+                language: configuration.resolvedQwenLanguage,
                 refAudio: configuration.refAudioPath,
-                refText: Self.referenceText(at: configuration.refTextPath),
+                refText: engine.requiresReferenceTranscript
+                    ? Self.referenceText(at: configuration.refTextPath)
+                    : nil,
                 timeout: firstRequest ? 300 : 120,
-                temperature: attempt == 0 ? 0.70 : 0.45
+                options: attemptOptions
             )
             firstRequest = false
             guard response.ok, FileManager.default.fileExists(atPath: temporary.path) else {
                 throw TTSClient.ClientError.badResponse(response.error ?? "missing output")
             }
-            let duration = try Self.convertToStandardWav(source: temporary, destination: output)
+            var duration = try Self.convertToStandardWav(source: temporary, destination: output)
+            if abs(configuration.speed - 1.0) > 0.001 {
+                duration = try Self.applySpeed(to: output, factor: configuration.speed)
+            }
             let plausible = Self.isPlausible(duration: duration, for: text)
             if plausible || attempt == 1 {
                 if FileManager.default.fileExists(atPath: destination.path) {
                     try FileManager.default.removeItem(at: destination)
                 }
                 try FileManager.default.moveItem(at: output, to: destination)
-                final = Result(url: destination, duration: duration, engine: .qwen, usedFallback: false)
+                final = Result(url: destination, duration: duration, engine: Engine(engine), usedFallback: false)
                 if !plausible {
                     DebugLogger.shared.warn(
                         "TTS",
-                        String(format: "Qwen output still looks degenerate · %.2fs for %d chars", duration, text.count)
+                        String(
+                            format: "%@ output still looks degenerate · %.2fs for %d chars",
+                            engine.displayName, duration, text.count
+                        )
                     )
                 }
                 break
             }
             DebugLogger.shared.warn(
                 "TTS",
-                String(format: "Qwen output looks degenerate · %.2fs for %d chars · retrying at lower temperature", duration, text.count)
+                String(
+                    format: "%@ output looks degenerate · %.2fs for %d chars · retrying",
+                    engine.displayName, duration, text.count
+                )
             )
         }
         guard let final else {
-            throw TTSClient.ClientError.badResponse("no qwen result")
+            throw TTSClient.ClientError.badResponse("no \(engine.rawValue) result")
         }
         let wall = Date().timeIntervalSince(started)
         let rtf = wall / max(final.duration, 0.001)
-        DebugLogger.shared.perf("TTS", String(format: "qwen %.2fs audio in %.2fs · RTF %.3f", final.duration, wall, rtf))
+        DebugLogger.shared.perf(
+            "TTS",
+            String(format: "%@ %.2fs audio in %.2fs · RTF %.3f", engine.logName, final.duration, wall, rtf)
+        )
         if rtf > 1.0 {
             DebugLogger.shared.warn("TTS", String(format: "RTF %.2f above the 1.0 ceiling", rtf))
         }
         return final
+    }
+
+    /// Only the selected engine's parameters are sent, so a stale option for
+    /// the other engine can never leak into synthesis or the cache key.
+    nonisolated static func clientOptions(engine: TTSEngine, configuration: Configuration) -> TTSClient.Options {
+        switch engine {
+        case .qwen:
+            let qwen = configuration.qwen
+            return TTSClient.Options(
+                temperature: qwen.temperature,
+                topP: qwen.topP,
+                topK: qwen.topK > 0 ? qwen.topK : nil,
+                repetitionPenalty: qwen.repetitionPenalty,
+                maxTokens: qwen.maxTokens > 0 ? qwen.maxTokens : nil
+            )
+        case .voxcpm2:
+            let vox = configuration.vox
+            return TTSClient.Options(
+                maxTokens: vox.maxTokens > 0 ? vox.maxTokens : nil,
+                inferenceSteps: vox.inferenceSteps,
+                cfgValue: vox.cfgValue,
+                warmupPatches: vox.warmupPatches > 0 ? vox.warmupPatches : nil,
+                instruct: vox.instruction
+            )
+        }
     }
 
     /// The model wants the transcript itself, not the transcript's file path.
@@ -350,54 +521,100 @@ actor TTSService {
         return FileManager.default.isExecutableFile(atPath: candidate.path) ? candidate.path : nil
     }
 
-    private nonisolated func resolveModel(configured: String) -> String? {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let modelsRoot = "\(home)/Library/Application Support/GadgetCut/tts/models"
-        var candidates: [String] = [configured, modelsRoot]
-        if let names = try? FileManager.default.contentsOfDirectory(atPath: modelsRoot) {
-            for name in names.sorted() {
-                candidates.append("\(modelsRoot)/\(name)")
+    private nonisolated func resolveModel(for engine: TTSEngine, configured: String) -> String? {
+        var candidates: [String] = []
+        if !configured.isEmpty {
+            candidates.append(configured)
+        }
+        for root in Self.modelSearchRoots() {
+            candidates.append(root)
+            if let names = try? FileManager.default.contentsOfDirectory(atPath: root) {
+                for name in names.sorted() where !name.hasPrefix(".") {
+                    candidates.append("\(root)/\(name)")
+                }
             }
         }
         var seen = Set<String>()
         for path in candidates where !path.isEmpty {
             guard seen.insert(path).inserted else { continue }
-            if isUsableModel(at: path) {
+            if Self.isUsableModel(at: path, engine: engine) {
                 return path
             }
         }
         return nil
     }
 
-    /// config.json alone is not enough to load Qwen3-TTS: the MLX loader also
-    /// needs weights and the speech tokenizer directory.
-    private nonisolated func isUsableModel(at path: String) -> Bool {
-        let manager = FileManager.default
-        let hasConfig = manager.fileExists(atPath: path + "/config.json")
-        let hasWeights = manager.fileExists(atPath: path + "/model.safetensors")
-            || manager.fileExists(atPath: path + "/model.safetensors.index.json")
-        let hasSpeechTokenizer = manager.fileExists(atPath: path + "/speech_tokenizer")
-        return hasConfig && hasWeights && hasSpeechTokenizer
+    /// Folders that are scanned when the configured path is empty or wrong.
+    /// Both the app-owned models folder and the external models library the
+    /// user already keeps are checked; nothing is copied.
+    nonisolated static func modelSearchRoots() -> [String] {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return [
+            "\(home)/Library/Application Support/GadgetCut/tts/models",
+            "\(home)/Documents/Files/TTS-MLX-Audio-Models",
+            "\(home)/Documents/Files",
+        ]
     }
 
-    private func cacheKey(text: String, configuration: Configuration) -> String {
-        let model = resolveModel(configured: configuration.modelPath) ?? configuration.modelPath
+    /// Qwen3-TTS needs config.json, weights and the speech tokenizer folder.
+    /// VoxCPM2 keeps its audio VAE inside the weights, so the architecture
+    /// string in config.json is what identifies it.
+    nonisolated static func isUsableModel(at path: String, engine: TTSEngine) -> Bool {
+        let manager = FileManager.default
+        guard manager.fileExists(atPath: path + "/config.json") else { return false }
+        let hasWeights = manager.fileExists(atPath: path + "/model.safetensors")
+            || manager.fileExists(atPath: path + "/model.safetensors.index.json")
+        guard hasWeights else { return false }
+        switch engine {
+        case .qwen:
+            return manager.fileExists(atPath: path + "/speech_tokenizer")
+        case .voxcpm2:
+            return modelArchitecture(at: path) == "voxcpm2"
+        }
+    }
+
+    /// Reads `architecture` (or the older `model_type`) without a full JSON
+    /// decoder; the value is metadata, not model state.
+    nonisolated static func modelArchitecture(at path: String) -> String? {
+        guard let data = FileManager.default.contents(atPath: path + "/config.json"),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        let value = (object["architecture"] as? String) ?? (object["model_type"] as? String)
+        return value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    nonisolated func cacheKey(text: String, configuration: Configuration) -> String {
+        let engine = configuration.engine
+        let model = resolveModel(for: engine, configured: configuration.modelPath(for: engine))
+            ?? configuration.modelPath(for: engine)
         let stamp = Self.fileStamp(at: configuration.refAudioPath)
         let textStamp = Self.fileStamp(at: configuration.refTextPath)
-        let engine = resolvePython(configured: configuration.venvPath) == nil ? "say" : "qwen"
+        let fallback = resolvePython(configured: configuration.venvPath) == nil
         let dictionary = configuration.applyDictionary
             ? configuration.pronunciationEntries
                 .map { "\($0.source)=\($0.spoken)" }
                 .joined(separator: ";")
             : "off"
+        let options: String
+        switch engine {
+        case .qwen: options = configuration.qwen.cacheToken
+        case .voxcpm2: options = configuration.vox.cacheToken
+        }
         let raw = [
-            "tts-v3", engine, text, model,
+            "tts-v4", fallback ? "say" : engine.rawValue, text, model,
             configuration.refAudioPath, stamp,
             configuration.refTextPath, textStamp,
-            configuration.language, String(format: "%.2f", configuration.speed), dictionary
+            configuration.language, String(format: "%.2f", configuration.speed), dictionary, options
         ].joined(separator: "|")
         let digest = SHA256.hash(data: Data(raw.utf8))
-        return (engine == "say" ? "say-" : "") + digest.map { String(format: "%02x", $0) }.joined()
+        let prefix: String
+        if fallback {
+            prefix = "say-"
+        } else {
+            prefix = engine == .voxcpm2 ? "vox-" : "qwen-"
+        }
+        return prefix + digest.map { String(format: "%02x", $0) }.joined()
     }
 
     private static func fileStamp(at path: String) -> String {
@@ -410,7 +627,8 @@ actor TTSService {
     }
 
     private func engine(for cacheKey: String) -> Engine {
-        cacheKey.hasPrefix("say-") ? .system : .qwen
+        if cacheKey.hasPrefix("say-") { return .system }
+        return cacheKey.hasPrefix("vox-") ? .voxcpm2 : .qwen
     }
 
     // MARK: Audio conversion
@@ -468,5 +686,107 @@ actor TTSService {
         )
         try output.write(from: outputBuffer)
         return Double(outputBuffer.frameLength) / 48_000
+    }
+
+    /// Time-stretches a file in place with the pitch preserved.
+    ///
+    /// Neither engine applies the Settings speed itself (Qwen3-TTS documents
+    /// `speed` as unsupported; VoxCPM2 has no such parameter), so one
+    /// post-process keeps the slider honest for both.
+    @discardableResult
+    static func applySpeed(to url: URL, factor: Double) throws -> Double {
+        guard factor > 0.01, abs(factor - 1.0) > 0.001 else {
+            return duration(of: url) ?? 0
+        }
+        let temporary = url.deletingLastPathComponent()
+            .appendingPathComponent("tmp-speed-\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: temporary) }
+
+        let format: AVAudioFormat
+        let sourceBuffer: AVAudioPCMBuffer
+        let inputFrames: AVAudioFramePosition
+        do {
+            let input = try AVAudioFile(forReading: url)
+            format = input.processingFormat
+            inputFrames = input.length
+            guard inputFrames > 0,
+                  let buffer = AVAudioPCMBuffer(
+                    pcmFormat: format,
+                    frameCapacity: AVAudioFrameCount(inputFrames)
+                  ) else {
+                throw AppError(.audio, 1, messageKey: "error.audio.tts", detail: "empty audio")
+            }
+            sourceBuffer = buffer
+            try input.read(into: buffer)
+        }
+        let engine = AVAudioEngine()
+        let player = AVAudioPlayerNode()
+        let timePitch = AVAudioUnitTimePitch()
+        timePitch.rate = Float(max(0.25, min(factor, 4.0)))
+        engine.attach(player)
+        engine.attach(timePitch)
+        engine.connect(player, to: timePitch, format: format)
+        engine.connect(timePitch, to: engine.mainMixerNode, format: format)
+
+        let chunk: AVAudioFrameCount = 4_096
+        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: chunk)
+        guard let renderBuffer = AVAudioPCMBuffer(
+            pcmFormat: engine.manualRenderingFormat,
+            frameCapacity: chunk
+        ) else {
+            throw AppError(.audio, 1, messageKey: "error.audio.tts", detail: "cannot allocate render buffer")
+        }
+
+        let sampleRate = format.sampleRate
+        let expectedFrames = AVAudioFramePosition((Double(inputFrames) / factor).rounded())
+        var renderedFrames: AVAudioFramePosition = 0
+        do {
+            let output = try AVAudioFile(
+                forWriting: temporary,
+                settings: format.settings,
+                commonFormat: .pcmFormatFloat32,
+                interleaved: false
+            )
+            player.scheduleBuffer(sourceBuffer, at: nil, options: [])
+            try engine.start()
+            player.play()
+            var finished = false
+            var guardCount = 0
+            while !finished && renderedFrames < expectedFrames && guardCount < 20_000 {
+                guardCount += 1
+                let status = try engine.renderOffline(chunk, to: renderBuffer)
+                switch status {
+                case .success:
+                    let remaining = expectedFrames - renderedFrames
+                    if renderBuffer.frameLength == 0 || remaining <= 0 {
+                        finished = true
+                    } else {
+                        // The effect keeps returning full buffers with silence
+                        // after the player ends, so trim to the exact length the
+                        // rate implies.
+                        renderBuffer.frameLength = min(
+                            renderBuffer.frameLength,
+                            AVAudioFrameCount(remaining)
+                        )
+                        try output.write(from: renderBuffer)
+                        renderedFrames += AVAudioFramePosition(renderBuffer.frameLength)
+                    }
+                case .insufficientDataFromInputNode, .cannotDoInCurrentContext:
+                    continue
+                case .error:
+                    throw AppError(.audio, 1, messageKey: "error.audio.tts", detail: "time pitch render failed")
+                @unknown default:
+                    finished = true
+                }
+            }
+            engine.stop()
+        }
+
+        guard renderedFrames > 0 else {
+            throw AppError(.audio, 1, messageKey: "error.audio.tts", detail: "time pitch produced no audio")
+        }
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.moveItem(at: temporary, to: url)
+        return Double(renderedFrames) / sampleRate
     }
 }

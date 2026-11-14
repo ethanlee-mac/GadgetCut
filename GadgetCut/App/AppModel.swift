@@ -166,18 +166,7 @@ final class AppModel: ObservableObject {
     /// The same configuration Export uses, so a successful preview really
     /// means the film will use this voice.
     var voiceConfiguration: TTSService.Configuration {
-        let settings = settingsStore.settings
-        return TTSService.Configuration(
-            modelPath: settings.ttsModelPath,
-            venvPath: settings.ttsVenvPath,
-            refAudioPath: settings.voiceRefPath,
-            refTextPath: settings.voiceRefTextPath,
-            language: settingsStore.language.resolvedCode == "ko" ? "Korean" : "English",
-            speed: settings.ttsSpeed,
-            applyDictionary: settings.ttsNormalizationEnabled,
-            allowFallback: settings.ttsFallbackEnabled,
-            pronunciationEntries: settings.pronunciationEntries
-        )
+        TTSService.configuration(settings: settingsStore.settings, language: settingsStore.language)
     }
 
     /// Reuses one service so the Qwen model stays warm between scene previews.

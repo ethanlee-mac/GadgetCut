@@ -8,8 +8,26 @@ struct AppSettings: Codable, Equatable {
     var llmModel: String = "glm-5.3-flash"
     var llmAvailableModels: [String] = []
     var llmTemperature: Double = 0.7
+    var ttsEngine: TTSEngine = .qwen
     var ttsModelPath: String = NSString(string: "~/Library/Application Support/GadgetCut/tts/models").expandingTildeInPath
+    /// Empty means "scan the known model folders" and use the first VoxCPM2.
+    var ttsVoxModelPath: String = ""
     var ttsVenvPath: String = NSString(string: "~/Library/Application Support/GadgetCut/tts/venv").expandingTildeInPath
+    // Qwen3-TTS sampling. `qwenLanguage` is "app" (follow the UI language),
+    // "auto", "korean" or "english".
+    var qwenLanguage: String = "app"
+    var qwenTemperature: Double = 0.70
+    var qwenTopP: Double = 0.90
+    var qwenTopK: Int = 0
+    var qwenRepetitionPenalty: Double = 1.5
+    var qwenMaxTokens: Int = 0
+    // VoxCPM2 generation.
+    var voxInferenceSteps: Int = 10
+    var voxCFG: Double = 2.0
+    var voxWarmupPatches: Int = 0
+    var voxMaxTokens: Int = 0
+    var voxVoiceDesignEnabled: Bool = false
+    var voxVoiceDesign: String = ""
     var voiceRefPath: String = NSString(string: "~/Library/Application Support/GadgetCut/tts/voice-ref/ref.wav").expandingTildeInPath
     var voiceRefTextPath: String = NSString(string: "~/Library/Application Support/GadgetCut/tts/voice-ref/ref.txt").expandingTildeInPath
     var outputFolder: String = NSString(string: "~/Movies/GadgetCut").expandingTildeInPath
@@ -48,7 +66,21 @@ struct AppSettings: Codable, Equatable {
         llmAvailableModels = try container.decodeIfPresent([String].self, forKey: .llmAvailableModels) ?? llmAvailableModels
         llmTemperature = try container.decodeIfPresent(Double.self, forKey: .llmTemperature) ?? llmTemperature
         ttsModelPath = try container.decodeIfPresent(String.self, forKey: .ttsModelPath) ?? ttsModelPath
+        ttsEngine = try container.decodeIfPresent(TTSEngine.self, forKey: .ttsEngine) ?? ttsEngine
+        ttsVoxModelPath = try container.decodeIfPresent(String.self, forKey: .ttsVoxModelPath) ?? ttsVoxModelPath
         ttsVenvPath = try container.decodeIfPresent(String.self, forKey: .ttsVenvPath) ?? ttsVenvPath
+        qwenLanguage = try container.decodeIfPresent(String.self, forKey: .qwenLanguage) ?? qwenLanguage
+        qwenTemperature = try container.decodeIfPresent(Double.self, forKey: .qwenTemperature) ?? qwenTemperature
+        qwenTopP = try container.decodeIfPresent(Double.self, forKey: .qwenTopP) ?? qwenTopP
+        qwenTopK = try container.decodeIfPresent(Int.self, forKey: .qwenTopK) ?? qwenTopK
+        qwenRepetitionPenalty = try container.decodeIfPresent(Double.self, forKey: .qwenRepetitionPenalty) ?? qwenRepetitionPenalty
+        qwenMaxTokens = try container.decodeIfPresent(Int.self, forKey: .qwenMaxTokens) ?? qwenMaxTokens
+        voxInferenceSteps = try container.decodeIfPresent(Int.self, forKey: .voxInferenceSteps) ?? voxInferenceSteps
+        voxCFG = try container.decodeIfPresent(Double.self, forKey: .voxCFG) ?? voxCFG
+        voxWarmupPatches = try container.decodeIfPresent(Int.self, forKey: .voxWarmupPatches) ?? voxWarmupPatches
+        voxMaxTokens = try container.decodeIfPresent(Int.self, forKey: .voxMaxTokens) ?? voxMaxTokens
+        voxVoiceDesignEnabled = try container.decodeIfPresent(Bool.self, forKey: .voxVoiceDesignEnabled) ?? voxVoiceDesignEnabled
+        voxVoiceDesign = try container.decodeIfPresent(String.self, forKey: .voxVoiceDesign) ?? voxVoiceDesign
         voiceRefPath = try container.decodeIfPresent(String.self, forKey: .voiceRefPath) ?? voiceRefPath
         voiceRefTextPath = try container.decodeIfPresent(String.self, forKey: .voiceRefTextPath) ?? voiceRefTextPath
         outputFolder = try container.decodeIfPresent(String.self, forKey: .outputFolder) ?? outputFolder

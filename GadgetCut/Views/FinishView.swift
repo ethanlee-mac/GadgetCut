@@ -914,7 +914,10 @@ struct FinishView: View {
                 HStack(spacing: 5) {
                     statusChip(model.t("finish.voice.venv"), ok: report.pythonPath != nil)
                     statusChip(model.t("finish.voice.script"), ok: report.scriptPath != nil)
-                    statusChip(model.t("finish.voice.refText"), ok: report.refTextExists)
+                    statusChip(
+                        model.t("finish.voice.refText"),
+                        ok: report.refTextExists || !report.refTextRequired
+                    )
                 }
                 Text(voiceTitle(report))
                     .font(.system(size: 10, weight: .medium))
@@ -968,11 +971,11 @@ struct FinishView: View {
         case .working:
             return model.t("finish.voice.testing")
         case .ok:
-            return report.isReady ? "Qwen3-TTS" : model.t("finish.voice.fallbackBadge")
+            return report.isReady ? report.engine.displayName : model.t("finish.voice.fallbackBadge")
         case .failed:
             return model.t("finish.voice.failed")
         case .idle:
-            if report.isReady { return "Qwen3-TTS" }
+            if report.isReady { return report.engine.displayName }
             return model.settingsStore.settings.ttsFallbackEnabled
                 ? model.t("finish.voice.fallbackBadge")
                 : model.t("finish.voice.setupNeeded")
@@ -1034,14 +1037,20 @@ struct FinishView: View {
                 let wall = Date().timeIntervalSince(started)
                 let duration = String(format: "%.1fs", result.duration)
                 let message: String
-                if result.engine == .qwen {
+                if result.usedFallback {
+                    message = String(format: model.t("finish.voice.status.say"), duration)
+                } else if result.engine == .voxcpm2 {
+                    message = String(
+                        format: model.t("finish.voice.status.vox"),
+                        duration,
+                        String(format: "%.1fs", wall)
+                    )
+                } else {
                     message = String(
                         format: model.t("finish.voice.status.qwen"),
                         duration,
                         String(format: "%.1fs", wall)
                     )
-                } else {
-                    message = String(format: model.t("finish.voice.status.say"), duration)
                 }
                 voiceStatus = .ok(message)
                 model.logger.info(

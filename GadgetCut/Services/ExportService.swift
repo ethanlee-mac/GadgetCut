@@ -56,17 +56,7 @@ final class ExportService {
 
         // 1. Voice
         progress(0.02, "export.stage.voice")
-        let voiceConfig = TTSService.Configuration(
-            modelPath: settings.ttsModelPath,
-            venvPath: settings.ttsVenvPath,
-            refAudioPath: settings.voiceRefPath,
-            refTextPath: settings.voiceRefTextPath,
-            language: language.resolvedCode == "ko" ? "Korean" : "English",
-            speed: settings.ttsSpeed,
-            applyDictionary: settings.ttsNormalizationEnabled,
-            allowFallback: settings.ttsFallbackEnabled,
-            pronunciationEntries: settings.pronunciationEntries
-        )
+        let voiceConfig = TTSService.configuration(settings: settings, language: language)
         var prepared: [PreparedScene] = []
         var fallbackUsed = false
         let realCount = max(project.scenes.count, 1)
