@@ -46,6 +46,10 @@ struct RootView: View {
         .sheet(isPresented: $model.showExportSheet) {
             ExportCompleteSheet()
         }
+        .sheet(isPresented: $model.showURLImport) {
+            URLImportView()
+                .environmentObject(model)
+        }
         .task(id: model.banner?.id) {
             guard model.banner != nil else { return }
             try? await Task.sleep(nanoseconds: 6_000_000_000)

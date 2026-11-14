@@ -77,6 +77,11 @@ struct ImportView: View {
                           kind: .standard, wide: true) {
                     model.openJSONPanel()
                 }
+                AppButton(title: model.t("import.button.url"), systemName: "link",
+                          kind: .standard, wide: true) {
+                    model.showURLImport = true
+                }
+                .help(model.t("import.url.help"))
                 AppButton(title: model.t("import.button.roundup"), systemName: "square.stack.3d.up",
                           kind: .ghost, compact: true, wide: true) {
                     model.openRoundupPanel()

@@ -71,6 +71,36 @@
 "import.button.again" = "다른 JSON 가져오기";
 "import.button.exploreSample" = "샘플 둘러보기";
 "import.button.generate" = "대본 만들기";
+
+/* Batch export */
+
+/* Free music catalog */
+
+/* Translation and dubbing */
+
+/* URL import */
+"import.button.url" = "링크에서 가져오기";
+"import.url.help" = "상품 링크를 열고 제목·가격·이미지를 자동으로 채웁니다.";
+"import.url.title" = "링크에서 가져오기";
+"import.url.subtitle" = "상품 페이지를 앱 안에서 열어 정보를 추출합니다.";
+"import.url.placeholder" = "https://…";
+"import.url.hint" = "페이지에 상품 정보(JSON-LD 또는 메타 태그)가 있어야 제목·가격·이미지를 채울 수 있습니다.";
+"import.url.sourceLabel" = "사용하는 정보";
+"import.url.sourceHint" = "JSON-LD Product → Open Graph → 페이지 텍스트 순서로 찾고, 400px 미만 이미지는 제외합니다.";
+"import.url.loading" = "페이지를 여는 중…";
+"import.url.loadingHint" = "일부 상품 페이지는 이미지가 늦게 불러집니다. 조금 더 기다릴 수 있습니다.";
+"import.url.failed" = "상품 정보를 찾지 못했습니다.";
+"import.url.failedHint" = "다른 링크를 시도하거나, JSON 파일로 가져오세요. 로그인해야 하는 페이지는 열지 못합니다.";
+"import.url.invalidURL" = "http로 시작하는 주소가 아닙니다.";
+"import.url.again" = "다른 링크";
+"import.url.apply" = "프로젝트로 가져오기";
+"import.url.fetch" = "페이지 열기";
+"import.url.field.title" = "제목";
+"import.url.field.price" = "가격";
+"import.url.field.brand" = "브랜드";
+"import.url.field.market" = "판매처";
+"import.url.field.media" = "미디어";
+"import.url.field.mediaValue" = "이미지 {i}개 · 영상 {v}개";
 "import.options.title" = "가져오기 옵션";
 "import.option.download.title" = "미디어 다운로드";
 "import.option.download.hint" = "이미지와 MP4를 로컬에 캐시합니다";
@@ -251,6 +281,7 @@
 "finish.bgm.file" = "음악 파일";
 "finish.bgm.choose" = "음악 선택…";
 "finish.bgm.license" = "사용 권한이 있는 음악만 사용하세요. 음악 파일은 앱에 포함되어 있지 않습니다.";
+
 "finish.bgm.volume" = "음악 크기";
 "finish.bgm.ducking" = "내레이션에서 덕킹";
 "finish.bgm.note" = "내레이션 구간에서 12dB 낮추고 200ms 동안 부드럽게 전환합니다.";
@@ -579,6 +610,8 @@
 "error.net.llm" = "대본 생성 프로바이더가 응답하지 않습니다. 엔드포인트·모델·API 키를 확인해 주세요.";
 "error.net.noKey" = "API 키가 없습니다. 설정에서 추가하거나 로컬 초안을 사용하세요.";
 "error.net.badURL" = "프로바이더의 기본 URL이 올바르지 않습니다.";
+"error.net.timeout" = "페이지를 열지 못했습니다. 주소를 확인하고 다시 시도해 주세요.";
+"error.net.extract" = "페이지 정보를 읽지 못했습니다.";
 "error.net.prompt" = "대본 프롬프트 리소스가 앱 번들에 없습니다.";
 "error.net.script" = "생성된 대본이 올바른 JSON이 아닙니다. 다시 생성하거나 직접 수정해 주세요.";
 "error.audio.tts" = "이 문장의 음성 합성에 실패했습니다. 다시 시도하거나 폴백 음성을 사용해 주세요.";

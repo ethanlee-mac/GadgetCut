@@ -71,6 +71,36 @@
 "import.button.again" = "Import another JSON";
 "import.button.exploreSample" = "Explore with the sample";
 "import.button.generate" = "Generate script";
+
+/* Batch export */
+
+/* Free music catalog */
+
+/* Translation and dubbing */
+
+/* URL import */
+"import.button.url" = "Import from a link";
+"import.url.help" = "Opens a product page and fills in the title, price and images.";
+"import.url.title" = "Import from a link";
+"import.url.subtitle" = "Opens the product page inside the app and extracts the product data.";
+"import.url.placeholder" = "https://…";
+"import.url.hint" = "The page needs product data (JSON-LD or meta tags) for the title, price and images to be found.";
+"import.url.sourceLabel" = "What is used";
+"import.url.sourceHint" = "Looks for JSON-LD Product, then Open Graph, then page text. Images under 400px are skipped.";
+"import.url.loading" = "Opening the page…";
+"import.url.loadingHint" = "Some product pages load their gallery late. This can take a moment.";
+"import.url.failed" = "No product data was found.";
+"import.url.failedHint" = "Try another link, or import a JSON file. Pages that need a login cannot be opened.";
+"import.url.invalidURL" = "The address does not start with http.";
+"import.url.again" = "Another link";
+"import.url.apply" = "Import into the project";
+"import.url.fetch" = "Open page";
+"import.url.field.title" = "Title";
+"import.url.field.price" = "Price";
+"import.url.field.brand" = "Brand";
+"import.url.field.market" = "Marketplace";
+"import.url.field.media" = "Media";
+"import.url.field.mediaValue" = "{i} images · {v} videos";
 "import.options.title" = "Import options";
 "import.option.download.title" = "Download media";
 "import.option.download.hint" = "Cache images and MP4 files locally";
@@ -251,6 +281,7 @@
 "finish.bgm.file" = "Music file";
 "finish.bgm.choose" = "Choose music…";
 "finish.bgm.license" = "Use only music you have the rights to. No music is bundled with the app.";
+
 "finish.bgm.volume" = "Music level";
 "finish.bgm.ducking" = "Duck under narration";
 "finish.bgm.note" = "Ducking lowers the music by 12 dB under narration, with a 200 ms fade.";
@@ -579,6 +610,8 @@
 "error.net.llm" = "The script provider did not respond. Check the endpoint, the model and the API key.";
 "error.net.noKey" = "No API key is configured. Add one in Settings or use the local draft.";
 "error.net.badURL" = "The provider base URL is not valid.";
+"error.net.timeout" = "The page could not be opened. Check the address and try again.";
+"error.net.extract" = "The page data could not be read.";
 "error.net.prompt" = "The script prompt resource is missing from the app bundle.";
 "error.net.script" = "The generated script was not valid JSON. Regenerate or edit it manually.";
 "error.audio.tts" = "Voice synthesis failed for this sentence. Try again or use the fallback voice.";

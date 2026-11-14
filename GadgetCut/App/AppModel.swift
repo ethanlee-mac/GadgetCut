@@ -69,6 +69,8 @@ final class AppModel: ObservableObject {
     @Published var exportStartedAt: Date?
     @Published var exportRenderStartedAt: Date?
     @Published var showExportSheet = false
+    /// URL import sheet (WKWebView based product page extraction).
+    @Published var showURLImport = false
     @Published var exportUsedFallbackVoice = false
     @Published var banner: AppError?
     @Published var showDebugPanel = false
@@ -507,6 +509,12 @@ final class AppModel: ObservableObject {
         } catch {
             failImport(AppError(.input, 2, messageKey: "error.input.clipboard", detail: error.localizedDescription))
         }
+    }
+
+    /// Entry point for payloads that did not come from a file (URL extraction).
+    func importPayload(_ payload: PickPayload, name: String) {
+        sourceName = name
+        load(payload: payload, isSample: false)
     }
 
     private func load(payload: PickPayload, isSample: Bool) {
