@@ -11,11 +11,14 @@ Turn a product JSON into a narrated gadget video on macOS — with your own clon
 ## Features
 
 - Import a product JSON (title, price, images, videos, features, description)
+- Paste a product link and let the app open the page and extract the data
 - Generate a scene-based script with an OpenAI-compatible provider
+- Translate and dub the script (the original wording is kept and restorable)
 - Synthesize narration locally with Qwen3-TTS or VoxCPM2 and your own voice reference
 - Edit sentences, scene order, media, and duration — no timeline UI required
 - Style captions and drag them directly on the preview (16:9 and 9:16 separately)
-- Add intro/outro clips and BGM with automatic ducking
+- Add intro/outro clips, BGM with automatic ducking, and free public-domain music
+- Export several projects in a row from one queue
 - Export 1080p30 MP4 for YouTube and Shorts
 
 ## Design principles

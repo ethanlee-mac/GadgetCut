@@ -3,7 +3,6 @@
 규칙: `rules/design/mockup.md` (HTML 단일 파일, L2, 승인 후 구현)
 
 ## Editor (P0.5)
-
 | 플로우 | 파일 | 상태 | 비고 |
 |---|---|---|---|
 | 목록 | `editor/index.html` | approved | 흐름 카드 · 상태 링크 · P0 반영 · 토큰 |
@@ -18,6 +17,19 @@
 - 비율: `?ratio=169|916` · 목업 크롬 숨김: `?bar=0`
 - 스크린샷 22장: `editor/shots/` (1280×800, **로컬 리뷰 전용 · gitignore**)
 - 승인 태그: `design-editor-v1`
+
+## Features (P3 확장 화면, 2026-11-15)
+
+| 플로우 | 파일 | 상태 | 비고 |
+|---|---|---|---|
+| 목록 | `features/index.html` | review | T-043/047/048/049 요약 |
+| 링크 가져오기 | `features/01-url-import.html` | review | URL → JSON-LD/Open Graph 추출, 4상태 |
+| 무료 음원 | `features/02-music-catalog.html` | review | Openverse 검색 · 미리듣기 · BGM 사용 |
+| 배치 내보내기 | `features/03-batch-export.html` | review | 큐 · 진행 · 실패 격리 |
+| 번역·더빙 | `features/04-compose-translate.html` | review | 구성 화면 대본 카드 아래 막대 |
+
+- 토큰은 `editor/tokens.css`를 공유한다. 언어 `?lang=ko|en`, 상태 `?state=…`(화면별 다름).
+- 구현은 이 목업을 기준으로 했고, 상태 표시(`review`)는 사용자 승인 대기다.
 
 ## 검토 포인트
 

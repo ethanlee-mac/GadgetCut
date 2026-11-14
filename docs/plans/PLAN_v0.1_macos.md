@@ -129,6 +129,7 @@ struct Scene: Identifiable, Codable {
     var mediaID: UUID?
     var mediaStart: Double?         // 영상 시작점(초). 없으면 0
     var imageScale: Double?         // 상품 카드 크기 배율. 없으면 1.0
+    var originalText: String?       // 번역 전 문장. 번역·더빙에서 채움
     var duration: Double            // TTS 길이로 확정, 수동 가감 가능
     var subtitle: SubtitleOverride?
     var motion: MotionKind          // none | kenBurns | punchIn
@@ -180,9 +181,14 @@ GadgetCut/
   Models/         Project, Product, Scene, MediaAsset, StylePreset, VoiceProfile, TTSEngine
   Services/
     PickImportService      JSON 검증·정규화
+    ProductPageExtractor   상품 페이지 파싱(JSON-LD·Open Graph·이미지 크기)
+    ProductPageLoader      WKWebView 로딩·DOM 수집
     MediaLibrary           다운로드(Referer)·해시 캐시·프로브·썸네일
     ScriptService          OpenAI 호환·프롬프트·JSON 검증·재시도
     LLMModelCatalog        OpenAI 호환 /models 조회
+    TranslationService     장면 대본 번역(LLM)·응답 검증
+    StockMusicService      Openverse 무료 음원 검색·다운로드
+    BatchExportQueue       프로젝트 배치 내보내기(순차·실패 격리)
     TTSService             사이드카 IPC·엔진 선택·캐시·속도 적용
     PronunciationDictionary 발음 사전 정규화
     BrollPlanner           특징 장면별 영상 배치·시작점 분산

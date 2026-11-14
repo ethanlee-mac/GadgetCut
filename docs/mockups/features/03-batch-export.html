@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<!-- mockup
+feature: features
+screen: 03-batch-export
+level: L2
+platform: macos
+viewport: 720x520
+states: empty, queued, running, done, failed
+lang: ko|en
+theme: dark
+status: review
+note: T-043 저장된 프로젝트를 큐에 담아 순서대로 내보낸다.
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=720, initial-scale=1">
+<title>GadgetCut — 배치 내보내기</title>
+<link rel="stylesheet" href="../editor/tokens.css">
+<style>
+  body { overflow: auto; }
+  .win { width: 720px; height: 520px; margin: 24px auto; background: var(--bg);
+    border: 1px solid var(--stroke-strong); border-radius: var(--r-l); overflow: hidden;
+    display: flex; flex-direction: column; box-shadow: var(--shadow); }
+  .head { display: flex; gap: 10px; align-items: center; padding: 16px; }
+  .ico { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+    background: rgba(109,94,248,0.16); color: var(--accent); }
+  .ico svg { width: 15px; height: 15px; }
+  .t1 { font-size: 14px; font-weight: 600; }
+  .t2 { font-size: 10px; color: var(--text2); }
+  .grow { flex: 1; }
+  .bar { height: 1px; background: var(--stroke); }
+  .tool { display: flex; gap: 8px; align-items: center; padding: 12px; }
+  .seg { display: flex; gap: 2px; padding: 2px; background: rgba(0,0,0,0.22); border: 1px solid var(--stroke); border-radius: 7px; }
+  .seg span { font-size: 9.5px; padding: 3px 8px; border-radius: 5px; color: var(--text3); }
+  .seg span.on { background: rgba(255,255,255,0.10); color: var(--text); }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px;
+    border-radius: 7px; font-size: 11.5px; font-weight: 500; border: 1px solid var(--stroke);
+    background: rgba(255,255,255,0.035); color: var(--text); }
+  .btn.primary { background: var(--accent); border-color: transparent; color: #fff; font-weight: 600; }
+  .btn.ghost { background: none; color: var(--text2); border-color: transparent; }
+  .btn.sm { height: 24px; padding: 0 8px; font-size: 10.5px; }
+  .btn svg { width: 11px; height: 11px; }
+  .list { flex: 1; overflow: auto; padding: 8px 10px; }
+  .row { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 8px;
+    background: var(--surface); border: 1px solid var(--stroke); margin-bottom: 4px; }
+  .st { width: 18px; height: 18px; display: grid; place-items: center; font-size: 11px; }
+  .st.q { color: var(--text3); }
+  .st.r { color: var(--accent); }
+  .st.d { color: var(--success); }
+  .st.f { color: var(--danger); }
+  .name { font-size: 10.5px; font-weight: 500; }
+  .msg { font-family: var(--mono); font-size: 8.5px; color: var(--text3); margin-top: 3px; }
+  .msg.err { color: var(--danger); }
+  .prog { height: 3px; width: 260px; background: rgba(255,255,255,0.08); border-radius: 2px; margin-top: 4px; overflow: hidden; }
+  .prog i { display: block; height: 100%; background: var(--accent); }
+  .badge { font-size: 8px; font-weight: 700; padding: 2px 6px; border-radius: 4px; }
+  .badge.q { background: rgba(255,255,255,0.07); color: var(--text3); }
+  .badge.d { background: rgba(48,209,88,0.14); color: var(--success); }
+  .badge.f { background: rgba(255,69,58,0.14); color: var(--danger); }
+  .badge.r { background: rgba(109,94,248,0.16); color: var(--accent); }
+  .foot { display: flex; gap: 8px; align-items: center; padding: 14px; border-top: 1px solid var(--stroke); }
+  .sum { font-size: 9.5px; color: var(--text3); }
+  .center { display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 8px; height: 100%; text-align: center; color: var(--text2); font-size: 10.5px; }
+</style>
+</head>
+<body data-state="running" data-lang="ko">
+<div class="win">
+  <div class="head">
+    <div class="ico"><svg class="i" viewBox="0 0 24 24"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg></div>
+    <div>
+      <div class="t1" data-ko="배치 내보내기" data-en="Batch export">배치 내보내기</div>
+      <div class="t2" data-ko="저장된 프로젝트를 순서대로 내보냅니다. 실패한 항목은 다음 작업을 막지 않습니다." data-en="Exports saved projects one after another. A failed project never stops the queue.">저장된 프로젝트를 순서대로 내보냅니다. 실패한 항목은 다음 작업을 막지 않습니다.</div>
+    </div>
+    <div class="grow"></div>
+  </div>
+  <div class="bar"></div>
+
+  <div class="tool">
+    <div class="btn"><span data-ko="프로젝트 추가" data-en="Add projects">프로젝트 추가</span></div>
+    <div class="seg">
+      <span data-ko="현재 비율" data-en="Current ratio">현재 비율</span><span class="on">16:9</span><span>9:16</span><span data-ko="둘 다" data-en="Both">둘 다</span>
+    </div>
+    <div class="grow"></div>
+    <div class="btn ghost" data-ko="실패만 다시 시도" data-en="Retry failed">실패만 다시 시도</div>
+    <div class="btn primary"><span data-ko="모두 내보내기" data-en="Export all">모두 내보내기</span></div>
+  </div>
+  <div class="bar"></div>
+
+  <div class="list">
+    <div class="row">
+      <div class="st d">✔</div>
+      <div style="flex:1;min-width:0">
+        <div class="name">140W 충전 스테이션</div>
+        <div class="msg">18.4s · 4 files</div>
+      </div>
+      <div class="badge d" data-ko="완료" data-en="Done">완료</div>
+      <div class="btn sm ghost" data-ko="결과 보기" data-en="Show files">결과 보기</div>
+    </div>
+    <div class="row">
+      <div class="st r">⟳</div>
+      <div style="flex:1;min-width:0">
+        <div class="name">무선 마우스 RX3</div>
+        <div class="prog"><i style="width:62%"></i></div>
+      </div>
+      <div class="badge r" data-ko="진행" data-en="Running">진행</div>
+    </div>
+    <div class="row">
+      <div class="st f">!</div>
+      <div style="flex:1;min-width:0">
+        <div class="name">USB-C 허브 7 in 1</div>
+        <div class="msg err">E-MAC-RENDER-0001 · project.json 을 읽을 수 없습니다</div>
+      </div>
+      <div class="badge f" data-ko="실패" data-en="Failed">실패</div>
+      <div class="btn sm ghost" data-ko="결과 보기" data-en="Show files">결과 보기</div>
+    </div>
+    <div class="row">
+      <div class="st q">○</div>
+      <div style="flex:1;min-width:0"><div class="name">게이밍 마우스 G-Pro</div></div>
+      <div class="badge q" data-ko="대기" data-en="Queued">대기</div>
+    </div>
+  </div>
+
+  <div class="bar"></div>
+  <div class="foot">
+    <div class="sum" data-ko="큐 4개 · 완료 1개 · 실패 1개" data-en="4 queued · 1 done · 1 failed">큐 4개 · 완료 1개 · 실패 1개</div>
+    <div class="grow"></div>
+    <div class="btn ghost" data-ko="취소" data-en="Cancel">취소</div>
+    <div class="btn ghost" data-ko="결과 폴더 열기" data-en="Open folder">결과 폴더 열기</div>
+  </div>
+</div>
+
+<script>
+  const params = new URLSearchParams(location.search);
+  const state = params.get('state');
+  if (state) document.body.dataset.state = state;
+  const lang = params.get('lang');
+  if (lang) {
+    document.body.dataset.lang = lang;
+    document.documentElement.lang = lang;
+    document.querySelectorAll('[data-ko]').forEach((el) => { el.textContent = el.dataset[lang]; });
+  }
+</script>
+<!-- SPEC
+platform: macos
+viewport: 720x520 (window)
+states: empty, queued, running, done, failed
+behaviour:
+  - "프로젝트 추가"로 .gadgetcut 패키지를 큐에 넣는다(중복 패키지는 무시).
+  - "모두 내보내기"는 현재 설정(비율·출력 폴더·TTS)을 그대로 써서 순차 실행한다.
+  - 실패한 항목은 멈추지 않고 다음 항목으로 넘어가며, "실패만 다시 시도"는 실패 항목만 다시 돌린다.
+  - 결과는 프로젝트 폴더에 MP4·SRT·YouTube 설명문·썸네일로 저장된다.
+i18n keys: batch.*, menu.batchExport
+out of scope: 병렬 렌더링, 프로젝트 자동 저장
+-->
+</body>
+</html>

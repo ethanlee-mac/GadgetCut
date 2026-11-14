@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<!-- mockup
+feature: features
+screen: 01-url-import
+level: L2
+platform: macos
+viewport: 620x560
+states: idle, loading, ready, failed
+lang: ko|en
+theme: dark
+status: review
+note: T-047 상품 URL에서 제목·가격·이미지를 뽑아 Pick JSON v2로 가져온다.
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=620, initial-scale=1">
+<title>GadgetCut — 링크에서 가져오기</title>
+<link rel="stylesheet" href="../editor/tokens.css">
+<style>
+  body { overflow: auto; }
+  .sheet {
+    width: 620px; height: 560px; margin: 24px auto; background: var(--bg);
+    border: 1px solid var(--stroke-strong); border-radius: var(--r-l); overflow: hidden;
+    display: flex; flex-direction: column; box-shadow: var(--shadow);
+  }
+  .head { display: flex; gap: 10px; align-items: center; padding: 16px; }
+  .ico { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+         background: rgba(34, 211, 238, 0.12); color: var(--cyan); }
+  .ico svg { width: 15px; height: 15px; }
+  .t1 { font-size: 14px; font-weight: 600; }
+  .t2 { font-size: 10px; color: var(--text2); }
+  .grow { flex: 1; }
+  .x { color: var(--text3); font-size: 12px; }
+  .body { flex: 1; padding: 16px; overflow: auto; }
+  .foot { display: flex; gap: 8px; align-items: center; padding: 14px; border-top: 1px solid var(--stroke); }
+  .field { width: 100%; background: var(--surface); border: 1px solid var(--stroke); border-radius: 7px;
+           padding: 7px 10px; font-size: 12px; color: var(--text); }
+  .field::placeholder { color: var(--text3); }
+  .hint { font-size: 9.5px; color: var(--text3); margin-top: 8px; line-height: 1.5; }
+  .label { font-size: 10px; color: var(--text3); margin-bottom: 6px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px;
+         border-radius: 7px; font-size: 11.5px; font-weight: 500; border: 1px solid var(--stroke);
+         background: rgba(255,255,255,0.035); color: var(--text); }
+  .btn.primary { background: var(--accent); border-color: transparent; color: #fff; font-weight: 600; }
+  .btn.ghost { background: none; color: var(--text2); border-color: transparent; }
+  .btn svg { width: 11px; height: 11px; }
+  .state { display: none; }
+  body[data-state="idle"] .state[data-for="idle"] { display: block; }
+  body[data-state="loading"] .state[data-for="loading"] { display: block; }
+  body[data-state="ready"] .state[data-for="ready"] { display: block; }
+  body[data-state="failed"] .state[data-for="failed"] { display: block; }
+  body:not([data-state="ready"]) .foot .ready-only { display: none; }
+  body[data-state="ready"] .foot .idle-only { display: none; }
+  .center { display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: 10px; height: 100%; text-align: center; }
+  .spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--stroke-strong);
+          border-top-color: var(--accent); animation: sp 0.9s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .warn { background: rgba(255,214,10,0.08); border: 1px solid rgba(255,214,10,0.3);
+          border-radius: 9px; padding: 10px; display: flex; gap: 9px; align-items: flex-start; }
+  .warn svg { width: 12px; height: 12px; color: var(--warning); margin-top: 1px; }
+  .row { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--stroke); }
+  .row:last-child { border-bottom: 0; }
+  .row .k { width: 88px; font-size: 10px; color: var(--text3); }
+  .row .v { font-size: 10.5px; font-weight: 500; }
+  .bar { height: 1px; background: var(--stroke); }
+</style>
+</head>
+<body data-state="ready" data-lang="ko">
+<div class="sheet">
+  <div class="head">
+    <div class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></div>
+    <div>
+      <div class="t1" data-ko="링크에서 가져오기" data-en="Import from a link">링크에서 가져오기</div>
+      <div class="t2" data-ko="상품 페이지를 앱 안에서 열어 정보를 추출합니다." data-en="Opens the product page inside the app and extracts the product data.">상품 페이지를 앱 안에서 열어 정보를 추출합니다.</div>
+    </div>
+    <div class="grow"></div>
+    <div class="x">✕</div>
+  </div>
+  <div class="bar"></div>
+
+  <div class="body">
+    <div class="state" data-for="idle">
+      <input class="field" value="https://www.aliexpress.com/item/1005006XXXXXXXX.html" readonly>
+      <div class="hint" data-ko="페이지에 상품 정보(JSON-LD 또는 메타 태그)가 있어야 제목·가격·이미지를 채울 수 있습니다." data-en="The page needs product data (JSON-LD or meta tags) for the title, price and images to be found.">페이지에 상품 정보(JSON-LD 또는 메타 태그)가 있어야 제목·가격·이미지를 채울 수 있습니다.</div>
+      <div style="margin-top:18px" class="label" data-ko="사용하는 정보" data-en="What is used">사용하는 정보</div>
+      <div class="hint" style="margin-top:0" data-ko="JSON-LD Product → Open Graph → 페이지 텍스트 순서로 찾고, 400px 미만 이미지는 제외합니다." data-en="Looks for JSON-LD Product, then Open Graph, then page text. Images under 400px are skipped.">JSON-LD Product → Open Graph → 페이지 텍스트 순서로 찾고, 400px 미만 이미지는 제외합니다.</div>
+    </div>
+
+    <div class="state" data-for="loading">
+      <div class="center">
+        <div class="spin"></div>
+        <div class="t1" style="font-size:11px" data-ko="페이지를 여는 중…" data-en="Opening the page…">페이지를 여는 중…</div>
+        <div class="hint" style="margin:0" data-ko="일부 상품 페이지는 이미지가 늦게 불러옵니다. 조금 더 기다릴 수 있습니다." data-en="Some product pages load their gallery late. This can take a moment.">일부 상품 페이지는 이미지가 늦게 불러옵니다. 조금 더 기다릴 수 있습니다.</div>
+      </div>
+    </div>
+
+    <div class="state" data-for="ready">
+      <div class="row"><div class="k" data-ko="제목" data-en="Title">제목</div><div class="v">140W GaN 충전 스테이션 3포트</div></div>
+      <div class="row"><div class="k" data-ko="가격" data-en="Price">가격</div><div class="v">46.10 USD</div></div>
+      <div class="row"><div class="k" data-ko="브랜드" data-en="Brand">브랜드</div><div class="v">ASOMETECH</div></div>
+      <div class="row"><div class="k" data-ko="판매처" data-en="Marketplace">판매처</div><div class="v">ALIEXPRESS</div></div>
+      <div class="row"><div class="k" data-ko="미디어" data-en="Media">미디어</div><div class="v">이미지 8개 · 영상 1개</div></div>
+      <div class="hint" data-ko="140W PD3.1 고속 충전을 지원합니다. 4개의 USB-C 케이블이 들어 있습니다." data-en="Supports 140W PD3.1 fast charging. Comes with 4 USB-C cables.">140W PD3.1 고속 충전을 지원합니다. 4개의 USB-C 케이블이 들어 있습니다.</div>
+    </div>
+
+    <div class="state" data-for="failed">
+      <div class="warn">
+        <svg class="i" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+        <div>
+          <div class="t1" style="font-size:11.5px" data-ko="상품 정보를 찾지 못했습니다." data-en="No product data was found.">상품 정보를 찾지 못했습니다.</div>
+          <div class="hint" style="margin-top:4px" data-ko="다른 링크를 시도하거나, JSON 파일로 가져오세요. 로그인해야 하는 페이지는 열지 못합니다." data-en="Try another link, or import a JSON file. Pages that need a login cannot be opened.">다른 링크를 시도하거나, JSON 파일로 가져오세요. 로그인해야 하는 페이지는 열지 못합니다.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bar"></div>
+  <div class="foot">
+    <div class="idle-only btn ghost" data-ko="취소" data-en="Cancel">취소</div>
+    <div class="ready-only btn ghost" data-ko="다른 링크" data-en="Another link">다른 링크</div>
+    <div class="grow"></div>
+    <div class="btn ghost" data-ko="취소" data-en="Cancel">취소</div>
+    <div class="idle-only btn primary"><span data-ko="페이지 열기" data-en="Open page">페이지 열기</span></div>
+    <div class="ready-only btn primary"><span data-ko="프로젝트로 가져오기" data-en="Import into the project">프로젝트로 가져오기</span></div>
+  </div>
+</div>
+
+<script>
+  // ?state=idle|loading|ready|failed &lang=ko|en
+  const params = new URLSearchParams(location.search);
+  const state = params.get('state');
+  if (state) document.body.dataset.state = state;
+  const lang = params.get('lang');
+  if (lang) {
+    document.body.dataset.lang = lang;
+    document.documentElement.lang = lang;
+    document.querySelectorAll('[data-ko]').forEach((el) => {
+      el.textContent = el.dataset[lang];
+    });
+  }
+</script>
+<!-- SPEC
+platform: macos
+viewport: 620x560 (sheet)
+states: idle, loading, ready, failed
+behaviour:
+  - 링크를 넣고 "페이지 열기" → WKWebView가 페이지를 열고 JSON-LD/Open Graph/<img>를 수집한다.
+  - 400px 미만 이미지는 제외한다. 영상이면 mp4만 담는다.
+  - "프로젝트로 가져오기" → Pick JSON v2로 만들어 기존 가져오기 파이프라인(검증 → 미디어 다운로드)을 탄다.
+i18n keys: import.button.url, import.url.*
+out of scope: 로그인 페이지, 쿠키 인증이 필요한 사이트, 스크래핑 우회
+-->
+</body>
+</html>

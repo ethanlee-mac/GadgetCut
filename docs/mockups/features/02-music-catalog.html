@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<!-- mockup
+feature: features
+screen: 02-music-catalog
+level: L2
+platform: macos
+viewport: 620x560
+states: idle, searching, results, failed
+lang: ko|en
+theme: dark
+status: review
+note: T-049 앱에 음악을 담지 않고 공개 도메인 음원을 골라 BGM으로 쓴다.
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=620, initial-scale=1">
+<title>GadgetCut — 무료 음원 찾기</title>
+<link rel="stylesheet" href="../editor/tokens.css">
+<style>
+  body { overflow: auto; }
+  .sheet { width: 620px; height: 560px; margin: 24px auto; background: var(--bg);
+    border: 1px solid var(--stroke-strong); border-radius: var(--r-l); overflow: hidden;
+    display: flex; flex-direction: column; box-shadow: var(--shadow); }
+  .head { display: flex; gap: 10px; align-items: center; padding: 16px; }
+  .ico { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+    background: rgba(34, 211, 238, 0.12); color: var(--cyan); }
+  .ico svg { width: 15px; height: 15px; }
+  .t1 { font-size: 14px; font-weight: 600; }
+  .t2 { font-size: 10px; color: var(--text2); }
+  .grow { flex: 1; }
+  .x { color: var(--text3); font-size: 12px; }
+  .search { display: flex; gap: 8px; padding: 12px; align-items: center; }
+  .field { flex: 1; background: var(--surface); border: 1px solid var(--stroke); border-radius: 7px;
+    padding: 7px 10px; font-size: 12px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px;
+    border-radius: 7px; font-size: 11.5px; font-weight: 500; border: 1px solid var(--stroke);
+    background: rgba(255,255,255,0.035); color: var(--text); }
+  .btn.primary { background: var(--accent); border-color: transparent; color: #fff; font-weight: 600; }
+  .btn.ghost { background: none; color: var(--text2); border-color: transparent; }
+  .btn.sm { height: 24px; padding: 0 8px; font-size: 10.5px; }
+  .btn svg { width: 11px; height: 11px; }
+  .list { flex: 1; overflow: auto; padding: 8px 10px; }
+  .item { display: flex; gap: 9px; align-items: center; padding: 7px 8px; border-radius: 8px;
+    background: var(--surface); border: 1px solid var(--stroke); margin-bottom: 4px; }
+  .item.sel { background: var(--accent-soft); border-color: var(--accent-line); }
+  .play { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+    background: rgba(255,255,255,0.06); color: var(--text2); }
+  .play.on { color: var(--cyan); }
+  .play svg { width: 9px; height: 9px; }
+  .name { font-size: 10.5px; font-weight: 500; }
+  .meta { display: flex; gap: 5px; align-items: center; font-size: 8.5px; color: var(--text3); margin-top: 2px; }
+  .badge { font-size: 8px; font-weight: 700; letter-spacing: .3px; padding: 1px 5px; border-radius: 4px;
+    background: rgba(48,209,88,0.14); color: var(--success); }
+  .dur { font-family: var(--mono); font-size: 9px; color: var(--text3); }
+  .foot { display: flex; gap: 8px; align-items: center; padding: 14px; border-top: 1px solid var(--stroke); }
+  .note { font-size: 8.5px; color: var(--text3); line-height: 1.45; max-width: 430px; }
+  .bar { height: 1px; background: var(--stroke); }
+  .state { display: none; }
+  body[data-state="idle"] .state[data-for="idle"], body[data-state="searching"] .state[data-for="searching"],
+  body[data-state="results"] .state[data-for="results"], body[data-state="failed"] .state[data-for="failed"] { display: block; }
+  .center { display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 9px; height: 100%; text-align: center; color: var(--text2); font-size: 10.5px; }
+  .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--stroke-strong);
+    border-top-color: var(--accent); animation: sp 0.9s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body data-state="results" data-lang="ko">
+<div class="sheet">
+  <div class="head">
+    <div class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+    <div>
+      <div class="t1" data-ko="무료 음원 찾기" data-en="Free music">무료 음원 찾기</div>
+      <div class="t2" data-ko="공개 도메인 음악을 골라 BGM으로 사용합니다." data-en="Pick a public-domain track and use it as BGM.">공개 도메인 음악을 골라 BGM으로 사용합니다.</div>
+    </div>
+    <div class="grow"></div>
+    <div class="x">✕</div>
+  </div>
+  <div class="bar"></div>
+
+  <div class="search">
+    <input class="field" value="upbeat" readonly>
+    <div class="btn sm ghost" data-ko="전체 보기" data-en="Show all">전체 보기</div>
+    <div class="btn primary"><span data-ko="검색" data-en="Search">검색</span></div>
+  </div>
+  <div class="bar"></div>
+
+  <div class="list">
+    <div class="state" data-for="idle">
+      <div class="center" data-ko="검색 결과가 없습니다. 다른 말로 검색해 보세요." data-en="Nothing found. Try a different word.">검색 결과가 없습니다. 다른 말로 검색해 보세요.</div>
+    </div>
+    <div class="state" data-for="searching">
+      <div class="center"><div class="spin"></div><span data-ko="검색 중…" data-en="Searching…">검색 중…</span></div>
+    </div>
+    <div class="state" data-for="failed">
+      <div class="center" data-ko="음원을 불러오지 못했습니다." data-en="The music could not be loaded.">음원을 불러오지 못했습니다.</div>
+    </div>
+    <div class="state" data-for="results">
+      <div class="item">
+        <div class="play on"><svg class="i" viewBox="0 0 24 24"><rect x="6" y="6" width="4" height="12" fill="currentColor" stroke="none"/></svg></div>
+        <div style="flex:1;min-width:0">
+          <div class="name">Upbeat Piano Loop</div>
+          <div class="meta"><span class="badge">CC0 1.0</span><span>deadrobotmusic</span><span>· freesound</span></div>
+        </div>
+        <div class="dur">0:58</div>
+        <div class="btn sm" data-ko="BGM으로 사용" data-en="Use as BGM">BGM으로 사용</div>
+      </div>
+      <div class="item sel">
+        <div class="play"><svg class="i" viewBox="0 0 24 24"><path d="M7 4l12 8-12 8z" fill="currentColor" stroke="none"/></svg></div>
+        <div style="flex:1;min-width:0">
+          <div class="name">Upbeat loop</div>
+          <div class="meta"><span class="badge">CC0 1.0</span><span>mistermender</span><span>· freesound</span></div>
+        </div>
+        <div class="dur">0:57</div>
+        <div class="btn sm" data-ko="BGM으로 사용" data-en="Use as BGM">BGM으로 사용</div>
+      </div>
+      <div class="item">
+        <div class="play"><svg class="i" viewBox="0 0 24 24"><path d="M7 4l12 8-12 8z" fill="currentColor" stroke="none"/></svg></div>
+        <div style="flex:1;min-width:0">
+          <div class="name">Upbeat Piano Loop [87bpm]</div>
+          <div class="meta"><span class="badge">PDM</span><span>zPianodude</span><span>· freesound</span></div>
+        </div>
+        <div class="dur">1:43</div>
+        <div class="btn sm" data-ko="BGM으로 사용" data-en="Use as BGM">BGM으로 사용</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bar"></div>
+  <div class="foot">
+    <div class="note" data-ko="앱에는 음악이 포함되어 있지 않습니다. 검색 결과는 Openverse의 공개 도메인(CC0·PDM) 음원이며, 사용 시 제작자와 라이선스를 함께 기록합니다." data-en="The app ships no music. Results come from Openverse (CC0 and public-domain tracks), and the creator and license are stored with the track.">앱에는 음악이 포함되어 있지 않습니다. 검색 결과는 Openverse의 공개 도메인(CC0·PDM) 음원이며, 사용 시 제작자와 라이선스를 함께 기록합니다.</div>
+    <div class="grow"></div>
+    <div class="btn ghost" data-ko="취소" data-en="Cancel">취소</div>
+  </div>
+</div>
+
+<script>
+  const params = new URLSearchParams(location.search);
+  const state = params.get('state');
+  if (state) document.body.dataset.state = state;
+  const lang = params.get('lang');
+  if (lang) {
+    document.body.dataset.lang = lang;
+    document.documentElement.lang = lang;
+    document.querySelectorAll('[data-ko]').forEach((el) => { el.textContent = el.dataset[lang]; });
+  }
+</script>
+<!-- SPEC
+platform: macos
+viewport: 620x560 (sheet)
+states: idle, searching, results, failed
+behaviour:
+  - 검색은 Openverse 오디오 API(license=cc0,pdm)를 호출한다. 앱 번들에 음악 파일을 두지 않는다.
+  - 미리듣기는 원격 URL을 스트리밍하고, "BGM으로 사용"은 로컬 캐시(~/Library/Application Support/GadgetCut/music)로 내려받는다.
+  - 사용한 음원의 제목·제작자·라이선스를 BGM 참조에 저장해 다듬기 화면에 표시한다.
+i18n keys: music.*, finish.bgm.catalog, finish.bgm.attribution
+out of scope: 앱에 음악 번들(라이선스), CC-BY 등 저작자 표시가 필요한 라이선스
+-->
+</body>
+</html>

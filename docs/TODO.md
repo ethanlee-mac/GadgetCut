@@ -175,10 +175,11 @@
   - `CaptionChunker`가 장면 문장을 어절 단위 청크로 나누고, 장면 길이에 비례한 글자 수 가중치로 현재 청크를 고른다. 마지막 청크는 장면 끝까지 유지한다.
   - `FrameComposer`와 `PreviewCanvas` 오버레이가 같은 청크를 사용하고 Export도 동일 경로다. 다듬기 자막 인스펙터에 토글·단어 수 세그먼트·안내를 추가했다.
   - 검증: `CaptionChunkerTests` 6 + `WordCaptionRenderTests` 2(단어 모드에서 자막 영역 픽셀 변화, 끄면 동일 영역 불변) + 전체 95개 중 94 통과(1 skip, 29.2s). 실앱 AX에서 토글·힌트 표시 확인.
-- [ ] **T-043** 배치 큐 (선택)
+- [x] **T-043** 배치 큐
   - 저장된 프로젝트 여러 개를 큐에 담아 현재 Export 설정으로 순차 내보낸다. 실패한 항목만 남기고 재시도하며, 완료 시 폴더를 연다.
   - 완료 기준: 3개 프로젝트를 큐에 넣으면 MP4·SRT·YouTube 설명문·썸네일이 프로젝트별로 생성되고, 중간 실패가 다음 항목을 막지 않는다.
-  - 단일 프로젝트 Export가 완료된 뒤에만 착수한다(앱 완료 기준과 무관한 편의 기능).
+  - **구현**: `BatchExportQueue`(MainActor ObservableObject)가 `.gadgetcut` 패키지를 큐에 담고 `ExportService`를 순차 호출한다. 항목마다 대기·진행·완료·실패 상태와 진행률을 갖고, 실패는 원인을 저장한 뒤 다음 항목으로 넘어간다. 창은 `⇧⌘E`(배치 내보내기)로 열고, 비율은 현재/16:9/9:16/둘 다를 고른다.
+  - 검증: `BatchExportQueueTests` 5(중복 무시·제목 읽기·실패 격리·실패만 재시도·완료 항목 비우기). 전체 188개 중 187 통과(1 skip). 목업 `docs/mockups/features/03-batch-export.html`.
 - [x] **T-039** 상품 영상 자동 B-roll
   - `BrollPlanner`가 ready 상태이며 0.5초보다 긴 상품 영상만 골라 특징(feature) 장면 최대 3개에 배치한다. 슬롯별 시작점은 영상의 남는 구간에서 0%/35%/65%로 나눠 같은 인트로가 반복되지 않게 한다.
   - 사용자가 이미 지정한 영상은 유지하고, 남는 특징 장면을 채운다. 영상이 여러 개면 슬롯 순서대로 번갈아 사용한다. 같은 상태에서 다시 실행하면 변경 0으로 끝난다.
@@ -186,9 +187,22 @@
   - 검증: `BrollPlannerTests` 8(오프셋 0/12.92/23.99·영상 없음·명시적 영상 유지·2개 교대·멱등·종류/최대 개수·짧은 영상·SceneFactory 통합) + 전체 103개 중 102 통과(1 skip, 29.2s). 실앱 AX에서 사용자 9장면 프로젝트에 적용 → 특징 2·3·4장면이 영상(시작 0/13.87/28.9s), 재클릭 시 변경 0 확인 후 자동 저장 원본 복원.
 
 ## P3 — 완료 후 선택
-- [ ] 앱 내 URL 직접 추출(WKWebView+JS)
-- [ ] 번역·더빙
-- [ ] 스톡 음악
+- [x] **T-047** 앱 내 URL 직접 추출 (WKWebView + JS)
+  - 상품 URL을 앱 안의 WKWebView로 열어 JSON-LD(`Product`)·Open Graph·`<img>` 실제 크기를 수집하고 Pick JSON v2로 변환한다. 기존 가져오기 검증·미디어 다운로드 경로를 그대로 재사용한다.
+  - 완료 기준: 링크 1개로 제목·가격·이미지 목록이 채워지고, 저해상도(400px 미만) 이미지는 자동으로 제외된다. 파싱 실패 시 원본 URL·HTML을 저장해 수동 보완할 수 있다.
+  - **구현**: `ProductPageExtractor`(순수 파싱·테스트 가능) + `ProductPageLoader`(WKWebView, 타임아웃 30초). 추출 순서는 JSON-LD Product → Open Graph → 페이지 텍스트. 이미지는 렌더 크기를 확인해 400px 미만이면 제외하고, 영상은 mp4만 담는다. `URLImportView` 시트에서 결과를 확인한 뒤 "프로젝트로 가져오기"를 누르면 기존 가져오기 파이프라인으로 들어간다.
+  - 검증: `ProductPageExtractorTests` 10(JSON-LD·Open Graph·페이지 타이틀 폴백·저해상도 제외·상대 경로 해석·mp4만 수집·텍스트 가격 탐지·판매처 판정). 목업 `docs/mockups/features/01-url-import.html`.
+- [x] **T-048** 번역·더빙
+  - 장면 대본을 설정한 LLM으로 목표 언어(영어/한국어)에 번역하고, 번역문을 그대로 장면 문장으로 써 TTS 더빙·자막에 반영한다. 원문은 `originalText`로 보관해 되돌릴 수 있다.
+  - 음성 합성 언어는 더빙 언어로 고정하고, 발음 사전은 한글 문장에만 적용한다.
+  - 완료 기준: 5개 장면 번역 후 미리보기 음성이 목표 언어로 나오고, 원문으로 되돌리면 원래 문장과 자막으로 돌아온다.
+  - **구현**: `TranslationService`(ScriptService의 chat 호출 재사용, JSON 배열 응답 검증). 번역문은 `Scene.text`를 대체하므로 내레이션과 자막이 같은 문장이 되고, 원문은 `Scene.originalText`에 남는다. `Project.translationTarget`이 있으면 TTS 언어를 목표로 고정하고(`dubbingLanguage`), "원문으로"를 누르면 음성 언어도 되돌아간다. 발음 사전은 한글 문장에만 적용한다.
+  - 검증: `TranslationTests` 9(응답 디코딩·코드펜스·개수 불일치 거부·되돌리기·프로젝트 직렬화·레거시 디코드·더빙 언어·한글 판정). 목업 `docs/mockups/features/04-compose-translate.html`.
+- [x] **T-049** 무료 음원 카탈로그 (스톡 음악 대체)
+  - 앱 번들에 음악을 넣지 않고(라이선스), Openverse의 CC0·퍼블릭 도메인 음원을 런타임에 검색해 BGM으로 쓴다. 출처·라이선스·제작자를 UI와 함께 기록한다.
+  - 완료 기준: 검색 → 미리듣기 → `BGM으로 사용`이 되고, 사용한 음원의 제작자·라이선스가 화면에 남는다.
+  - **구현**: `StockMusicService`가 `api.openverse.org/v1/audio`를 `license=cc0,pdm`로 조회하고, 선택한 트랙은 `~/Library/Application Support/GadgetCut/music`로 내려받는다. `BGMRef`에 제목·제작자·라이선스를 추가해 다듬기 화면에 표시한다. 앱 번들에는 음악 파일이 없다.
+  - 검증: `StockMusicServiceTests` 5(응답 매핑·기본값·라이선스 기본값·파일명 안전성·캐시 폴더). 목업 `docs/mockups/features/02-music-catalog.html`.
 
 > YouTube 직접 업로드는 진행하지 않는다. Export(MP4·SRT·YouTube 설명문·썸네일)가 앱의 완료 지점이다.
 > 릴리즈 준비(공증·DMG·배포)는 TODO에서 제외한다. 사용자가 원할 때 별도로 진행한다.

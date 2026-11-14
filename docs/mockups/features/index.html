@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<!-- mockup
+feature: features
+level: L2
+platform: macos
+viewport: 1280x800
+theme: dark
+status: review
+note: P3 확장 화면 모음 — 링크 가져오기 · 무료 음원 · 배치 내보내기 · 번역·더빙
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280, initial-scale=1">
+<title>GadgetCut — 확장 화면 목업</title>
+<link rel="stylesheet" href="../editor/tokens.css">
+<style>
+  body { overflow: auto; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 48px 24px 80px; }
+  h1 { font-size: 24px; font-weight: 600; letter-spacing: -.2px; }
+  .lead { color: var(--text2); font-size: 12.5px; margin-top: 8px; line-height: 1.6; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 28px; }
+  .card { background: var(--surface); border: 1px solid var(--stroke); border-radius: var(--r-m);
+    padding: 16px; display: block; }
+  .card:hover { border-color: var(--accent-line); }
+  .no { font-family: var(--mono); font-size: 9px; color: var(--text3); }
+  .ttl { font-size: 14px; font-weight: 600; margin-top: 6px; }
+  .desc { font-size: 11px; color: var(--text2); margin-top: 6px; line-height: 1.55; }
+  .meta { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-size: 9px; color: var(--text3); }
+  .tag { font-size: 8.5px; font-weight: 700; letter-spacing: .3px; padding: 2px 6px; border-radius: 4px;
+    background: rgba(255,214,10,0.14); color: var(--warning); }
+  .tag.ok { background: rgba(48,209,88,0.14); color: var(--success); }
+  .links { margin-top: 30px; font-size: 11px; color: var(--text2); }
+  .links a { color: var(--cyan); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>GadgetCut — 확장 화면</h1>
+  <p class="lead">v0.1 이후 추가된 화면 4개. 실제 구현과 같은 문구·토큰·간격을 쓴 L2 목업이며, 상태별로 전환해 볼 수 있습니다.</p>
+
+  <div class="grid">
+    <a class="card" href="01-url-import.html">
+      <div class="no">01-url-import</div>
+      <div class="ttl">링크에서 가져오기</div>
+      <div class="desc">상품 URL을 앱 안에서 열어 JSON-LD·Open Graph·이미지 크기를 읽고 Pick JSON v2로 가져옵니다.</div>
+      <div class="meta"><span class="tag">T-047</span><span>macOS sheet 620×560</span><span>idle · loading · ready · failed</span></div>
+    </a>
+    <a class="card" href="02-music-catalog.html">
+      <div class="no">02-music-catalog</div>
+      <div class="ttl">무료 음원 찾기</div>
+      <div class="desc">앱에 음악을 담지 않고 공개 도메인(CC0·PDM) 음원을 골라 BGM으로 씁니다. 제작자와 라이선스를 함께 기록합니다.</div>
+      <div class="meta"><span class="tag">T-049</span><span>macOS sheet 620×560</span><span>idle · searching · results · failed</span></div>
+    </a>
+    <a class="card" href="03-batch-export.html">
+      <div class="no">03-batch-export</div>
+      <div class="ttl">배치 내보내기</div>
+      <div class="desc">저장된 프로젝트 여러 개를 큐에 담아 순서대로 내보냅니다. 실패한 항목은 다음 작업을 막지 않습니다.</div>
+      <div class="meta"><span class="tag">T-043</span><span>macOS window 720×520</span><span>empty · queued · running · done · failed</span></div>
+    </a>
+    <a class="card" href="04-compose-translate.html">
+      <div class="no">04-compose-translate</div>
+      <div class="ttl">번역·더빙 막대</div>
+      <div class="desc">구성 화면의 대본 카드 아래. 대본을 목표 언어로 번역해 그대로 내레이션과 자막에 씁니다.</div>
+      <div class="meta"><span class="tag">T-048</span><span>구성 화면 일부</span><span>idle · translating · translated · failed</span></div>
+    </a>
+  </div>
+
+  <div class="links">
+    · 상태 전환: 각 파일에 <code>?state=…</code> · 언어 전환: <code>?lang=ko|en</code><br>
+    · 기존 화면 목업: <a href="../editor/index.html">editor</a>
+  </div>
+</div>
+</body>
+</html>

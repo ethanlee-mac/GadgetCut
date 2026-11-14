@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<!-- mockup
+feature: features
+screen: 04-compose-translate
+level: L2
+platform: macos
+viewport: 660x260
+states: idle, translating, translated, failed
+lang: ko|en
+theme: dark
+status: review
+note: T-048 구성 화면의 대본 카드 아래에 붙는 번역·더빙 막대(실제 구현 위치).
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=660, initial-scale=1">
+<title>GadgetCut — 구성: 번역·더빙</title>
+<link rel="stylesheet" href="../editor/tokens.css">
+<style>
+  body { overflow: auto; }
+  .wrap { width: 660px; margin: 24px auto; }
+  .card { background: var(--surface); border: 1px solid var(--stroke); border-radius: 10px; overflow: hidden; }
+  .chead { display: flex; gap: 6px; align-items: center; padding: 8px 10px; }
+  .kind { font-size: 8px; font-weight: 700; letter-spacing: .3px; padding: 2px 6px; border-radius: 4px;
+    background: rgba(109,94,248,0.16); color: var(--accent); }
+  .scene { font-size: 10.5px; font-weight: 600; }
+  .count { font-family: var(--mono); font-size: 8.5px; color: var(--text3); }
+  .grow { flex: 1; }
+  .btn { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px;
+    border-radius: 7px; font-size: 10.5px; font-weight: 500; border: 1px solid var(--stroke);
+    background: rgba(255,255,255,0.035); color: var(--text); }
+  .btn.ghost { background: none; color: var(--text2); border-color: transparent; }
+  .btn svg { width: 10px; height: 10px; }
+  .editor { margin: 0 7px; height: 52px; border-radius: 6px; background: rgba(0,0,0,0.35);
+    padding: 8px 9px; font-size: 11.5px; line-height: 1.45; }
+  .foot { display: flex; gap: 4px; align-items: center; padding: 6px 10px 8px; font-size: 8.5px; color: var(--text3); }
+  .bar { display: flex; gap: 8px; align-items: center; margin-top: 8px; padding: 0 10px; height: 30px;
+    border-radius: 8px; background: var(--surface); border: 1px solid var(--stroke); }
+  .globe { color: var(--text3); font-size: 10px; }
+  .tlabel { font-size: 9.5px; color: var(--text2); }
+  .seg { display: flex; gap: 2px; padding: 2px; background: rgba(0,0,0,0.22); border: 1px solid var(--stroke); border-radius: 7px; }
+  .seg span { font-size: 9.5px; padding: 2px 7px; border-radius: 5px; color: var(--text3); }
+  .seg span.on { background: rgba(255,255,255,0.10); color: var(--text); }
+  .badge { font-size: 8px; font-weight: 700; padding: 2px 6px; border-radius: 4px;
+    background: rgba(34,211,238,0.14); color: var(--cyan); }
+  .note { font-size: 8.5px; color: var(--text3); margin-left: auto; }
+  .err { font-size: 8.5px; color: var(--danger); margin-left: auto; font-family: var(--mono); }
+</style>
+</head>
+<body data-lang="ko">
+<div class="wrap">
+  <div class="card">
+    <div class="chead">
+      <div class="kind" data-ko="특징" data-en="Feature">특징</div>
+      <div class="scene" data-ko="장면 03" data-en="Scene 03">장면 03</div>
+      <div class="count">48 / 80</div>
+      <div class="grow"></div>
+      <div class="btn" data-ko="목소리 듣기" data-en="Hear voice">목소리 듣기</div>
+      <div class="btn" data-ko="다시 쓰기" data-en="Rewrite">다시 쓰기</div>
+    </div>
+    <div class="editor" data-ko="140W 고속 충전이라 배터리가 10분 만에 차올라요." data-en="With 140W fast charging the battery fills in just 10 minutes.">140W 고속 충전이라 배터리가 10분 만에 차올라요.</div>
+    <div class="foot">
+      <span>↵</span><span data-ko="Enter 키로 자막 줄을 나눌 수 있습니다" data-en="Press Enter to break the caption line">Enter 키로 자막 줄을 나눌 수 있습니다</span>
+      <div class="grow"></div>
+      <span>· kenBurns</span><span>· 3.10s</span>
+    </div>
+  </div>
+
+  <div class="bar">
+    <span class="globe">◎</span>
+    <span class="tlabel" data-ko="번역·더빙" data-en="Translate & dub">번역·더빙</span>
+    <div class="seg"><span class="on" data-ko="영어" data-en="English">영어</span><span data-ko="한국어" data-en="Korean">한국어</span></div>
+    <div class="btn" data-ko="번역하기" data-en="Translate">번역하기</div>
+    <div class="badge" data-ko="번역됨" data-en="Translated">번역됨</div>
+    <div class="btn ghost" data-ko="원문으로" data-en="Original">원문으로</div>
+    <div class="note" data-ko="번역문을 읽습니다. 원문은 따로 보관됩니다." data-en="The translated wording is spoken. The original is kept.">번역문을 읽습니다. 원문은 따로 보관됩니다.</div>
+  </div>
+</div>
+
+<script>
+  const params = new URLSearchParams(location.search);
+  const lang = params.get('lang');
+  if (lang) {
+    document.body.dataset.lang = lang;
+    document.documentElement.lang = lang;
+    document.querySelectorAll('[data-ko]').forEach((el) => { el.textContent = el.dataset[lang]; });
+  }
+</script>
+<!-- SPEC
+platform: macos
+viewport: 660x260 (구성 화면 일부)
+states: idle, translating, translated, failed
+behaviour:
+  - "번역하기"는 설정된 LLM으로 프로젝트의 모든 대본 장면을 목표 언어로 번역한다.
+  - 번역문은 장면 문장을 대체하므로 내레이션과 자막이 같은 문장이 된다. 원문은 originalText에 남는다.
+  - 번역 상태에서는 TTS 언어(음성 합성 언어)도 목표 언어로 바뀐다. "원문으로"를 누르면 음성 언어도 되돌아간다.
+  - 실패하면 가짜 번역을 만들지 않고 오류 문구만 보여 준다.
+i18n keys: translate.*, error.net.translate
+out of scope: 일본어·중국어 등 다국어 더빙(엔진 언어 지원 범위 밖)
+-->
+</body>
+</html>

@@ -20,6 +20,20 @@ GadgetCut은 자체 서버가 없다. 외부 통신은 사용자가 설정한 �
 - `Referer` 헤더 주입(CDN 핫링크 보호 대응)
 - 해시 파일명으로 프로젝트 패키지에 캐시
 
+## 4. 상품 페이지 추출 (앱 내 WKWebView)
+- 앱 안의 `WKWebView`가 상품 URL을 열고 렌더된 DOM·`<img>` 실제 크기·비디오 소스를 수집한다.
+- 추출 순서: JSON-LD `Product` → Open Graph(`og:*`) → 페이지 텍스트.
+- 400px 미만 이미지는 제외, 영상은 mp4만 수집한다. 결과는 Pick JSON v2로 만들어 기존 가져오기 검증·다운로드로 이어진다.
+
+## 5. 번역 (LLM)
+- 같은 OpenAI 호환 `chat/completions`를 쓴다. 요청은 `{"translations": [...]}` JSON 객체, 응답 개수가 입력 개수와 다르면 실패로 처리한다.
+- 실패 시 가짜 번역을 만들지 않고 오류만 보여 준다.
+
+## 6. 무료 음원 카탈로그 (Openverse)
+- `GET https://api.openverse.org/v1/audio/?q=…&license=cc0,pdm&page_size=25` (키 불필요)
+- 결과마다 제목·제작자·라이선스·길이·직접 오디오 URL·원본 링크가 온다.
+- 앱은 음악을 번들에 담지 않는다. 선택한 트랙만 `~/Library/Application Support/GadgetCut/music`에 내려받아 BGM으로 쓴다.
+
 ## 금지
 - 마켓 공식 API, 스크래핑, 어필리에이트 링크 교체는 v0.1 범위 밖.
 - 텔레메트리·분석 전송 없음.
