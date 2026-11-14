@@ -415,8 +415,11 @@ final class FrameComposer {
             counter = (attributed, attributed.size())
             counterCache[key] = counter
         }
-        let center = CGPoint(x: width - margin - 40 * scale, y: height - (isPortrait ? 300 : 52) * scale)
-        counter.text.draw(at: NSPoint(x: center.x - counter.size.width / 2, y: center.y - counter.size.height / 2))
+        // Top-right, under the marketplace badge. The bottom is reserved for
+        // the subtitle block, which can reach the counter when the caption is
+        // dragged low (the old position put the counter behind the text).
+        let y = (isPortrait ? 96 : 76) * scale
+        counter.text.draw(at: NSPoint(x: width - margin - counter.size.width, y: y))
     }
 
     private func drawProgress(overall: Double) {

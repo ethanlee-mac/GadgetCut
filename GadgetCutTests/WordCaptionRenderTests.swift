@@ -74,7 +74,8 @@ final class WordCaptionRenderTests: XCTestCase {
 
         let firstFrame = try XCTUnwrap(composer.render(at: 0.5))
         let secondFrame = try XCTUnwrap(composer.render(at: 2.5))
-        let changed = try changedPixels(firstFrame, secondFrame, verticalRange: 0.93...0.975)
+        // The counter sits top-right, under the marketplace badge.
+        let changed = try changedPixels(firstFrame, secondFrame, verticalRange: 0.06...0.10)
         XCTAssertGreaterThan(changed, 5, "counter must advance between scenes")
     }
 

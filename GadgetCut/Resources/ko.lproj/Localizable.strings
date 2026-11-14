@@ -191,6 +191,7 @@
 "compose.rewriting" = "다시 쓰는 중…";
 "compose.regenerate.help" = "이 장면만 다시 씁니다. API 키가 있으면 LLM을, 없으면 로컬 대안을 사용하며 나머지 장면은 그대로 둡니다.";
 "compose.keyword.hint" = "자막 안에서 강조됩니다";
+"compose.lineBreak.hint" = "Enter 키로 자막 줄을 나눌 수 있습니다";
 "compose.title.label" = "영상 제목";
 "compose.title.placeholder" = "YouTube에 올릴 제목";
 "compose.title.help" = "영상 상단, 인트로 카드, 내보내기 파일 이름과 YouTube 설명문에 함께 쓰입니다.";

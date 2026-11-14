@@ -20,6 +20,14 @@ struct ComposeView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        .onAppear {
+            // The title field is the first focusable control in this screen.
+            // macOS would otherwise focus and select it on launch, so the next
+            // keystroke would replace the video title.
+            DispatchQueue.main.async {
+                NSApp.keyWindow?.makeFirstResponder(nil)
+            }
+        }
     }
 
     // MARK: Scene list
@@ -502,16 +510,27 @@ struct ComposeView: View {
             .padding(.top, 8)
             .padding(.bottom, 6)
 
-            TextEditor(text: Binding(
-                get: { scene.text },
-                set: { model.updateSceneText(scene.id, text: $0) }
-            ))
-            .font(.system(size: 12))
-            .foregroundStyle(Theme.text)
-            .scrollContentBackground(.hidden)
+            SceneTextEditor(
+                text: Binding(
+                    get: { scene.text },
+                    set: { model.updateSceneText(scene.id, text: $0) }
+                ),
+                maxLength: 80
+            )
             .padding(.horizontal, 7)
             .frame(height: 52)
             .background(RoundedRectangle(cornerRadius: 6).fill(Theme.bg.opacity(0.55)))
+
+            HStack(spacing: 4) {
+                Image(systemName: "return")
+                    .font(.system(size: 8))
+                Text(model.t("compose.lineBreak.hint"))
+                    .font(.system(size: 8.5))
+                Spacer()
+            }
+            .foregroundStyle(Theme.text3)
+            .padding(.horizontal, 10)
+            .padding(.top, 3)
 
             HStack(spacing: 6) {
                 if let keyword = scene.keyword, !keyword.isEmpty {

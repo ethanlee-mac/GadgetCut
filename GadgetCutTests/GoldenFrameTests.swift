@@ -22,6 +22,9 @@ final class GoldenFrameTests: XCTestCase {
             .deletingLastPathComponent()
             .appendingPathComponent("Golden", isDirectory: true)
         try FileManager.default.createDirectory(at: goldenDirectory, withIntermediateDirectories: true)
+        let updateGoldens = FileManager.default.fileExists(
+            atPath: goldenDirectory.appendingPathComponent(".update-goldens").path
+        )
 
         for aspect in Aspect.allCases {
             for (index, item) in cases.enumerated() {
@@ -46,9 +49,11 @@ final class GoldenFrameTests: XCTestCase {
                 let name = "\(item.kind.rawValue)-\(aspect.rawValue)"
                 let url = goldenDirectory.appendingPathComponent("\(name).png")
 
-                guard FileManager.default.fileExists(atPath: url.path) else {
+                guard !updateGoldens, FileManager.default.fileExists(atPath: url.path) else {
                     try writePNG(image, to: url)
-                    XCTFail("Created missing golden \(name).png — review it, commit it, then rerun.")
+                    if !updateGoldens {
+                        XCTFail("Created missing golden \(name).png — review it, commit it, then rerun.")
+                    }
                     continue
                 }
 

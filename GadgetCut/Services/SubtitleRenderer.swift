@@ -17,6 +17,11 @@ final class SubtitleRenderer {
         let fontSize: CGFloat
     }
 
+    struct Layout: Equatable {
+        let lines: [String]
+        let fontSize: CGFloat
+    }
+
     private struct GlyphPath {
         let path: CGPath
         let color: NSColor
@@ -32,26 +37,26 @@ final class SubtitleRenderer {
         }
     }
 
-    private func renderLocked(text: String, keyword: String?, style: SubtitleStyle, aspect: Aspect) -> Output? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        let key = cacheKey(text: trimmed, keyword: keyword, style: style, aspect: aspect)
-        if let cached = cache[key] { return cached }
-
-        let canvasWidth = aspect.pixelSize.width
-        let maxWidth = canvasWidth * CGFloat(style.maxWidthRatio)
-        var fontSize = CGFloat(style.fontSize)
-        let minFont: CGFloat = 30
-        var lines: [String] = []
-
-        while fontSize >= minFont {
-            lines = balancedLines(trimmed, fontSize: fontSize, maxWidth: maxWidth, maxLines: 2)
-            if lines.count <= 2, lines.allSatisfy({ lineWidth($0, fontSize: fontSize) <= maxWidth }) {
-                break
-            }
-            fontSize -= 2
+    /// Exposed for tests: returns the lines that will actually be drawn.
+    /// No input text is dropped, even when the font has to go below the
+    /// preferred size.
+    func layout(text: String, style: SubtitleStyle, aspect: Aspect) -> Layout? {
+        RenderGate.synchronized {
+            layoutLocked(lines: normalizedLines(text), style: style, aspect: aspect)
         }
-        guard !lines.isEmpty else { return nil }
+    }
+
+    private func renderLocked(text: String, keyword: String?, style: SubtitleStyle, aspect: Aspect) -> Output? {
+        let logicalLines = normalizedLines(text)
+        guard !logicalLines.isEmpty else { return nil }
+        let normalizedText = logicalLines.joined(separator: "\n")
+        let key = cacheKey(text: normalizedText, keyword: keyword, style: style, aspect: aspect)
+        if let cached = cache[key] { return cached }
+        guard let layout = layoutLocked(lines: logicalLines, style: style, aspect: aspect) else { return nil }
+
+        let fontSize = layout.fontSize
+        let lines = layout.lines
+        let maxWidth = aspect.pixelSize.width * CGFloat(style.maxWidthRatio)
 
         let font = NSFont.systemFont(ofSize: fontSize, weight: .black)
         let lineSpacing = fontSize * CGFloat(max(style.lineHeight, 1.0) - 1.0)
@@ -181,47 +186,92 @@ final class SubtitleRenderer {
         return output
     }
 
-    // MARK: Wrapping
+    // MARK: Layout / wrapping
 
-    private func balancedLines(_ text: String, fontSize: CGFloat, maxWidth: CGFloat, maxLines: Int) -> [String] {
-        if lineWidth(text, fontSize: fontSize) <= maxWidth || maxLines == 1 {
-            return [text]
+    /// Shrinks the requested font until the text fits the line budget.
+    /// 9:16 gets three lines, 16:9 gets two. Explicit newlines in the script
+    /// start a new subtitle line; long hard lines are wrapped further. If the
+    /// minimum size still needs more lines, every line is kept instead of
+    /// silently truncating the sentence.
+    private func layoutLocked(lines logicalLines: [String], style: SubtitleStyle, aspect: Aspect) -> Layout? {
+        guard !logicalLines.isEmpty else { return nil }
+        let maxWidth = aspect.pixelSize.width * CGFloat(style.maxWidthRatio)
+        let maxLines = aspect == .portrait ? 3 : 2
+        let minFont: CGFloat = 28
+        var fontSize = max(CGFloat(style.fontSize), minFont)
+        var wrapped = wrappedLines(logicalLines, fontSize: fontSize, maxWidth: maxWidth)
+
+        while fontSize > minFont, wrapped.count > maxLines {
+            fontSize = max(fontSize - 2, minFont)
+            wrapped = wrappedLines(logicalLines, fontSize: fontSize, maxWidth: maxWidth)
         }
-        let words = text.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
-        guard words.count > 1 else {
-            return characterWrap(text, fontSize: fontSize, maxWidth: maxWidth, maxLines: maxLines)
-        }
-        var best: (lines: [String], score: CGFloat)?
-        for i in 1..<words.count {
-            let left = words[0..<i].joined(separator: " ")
-            let right = words[i...].joined(separator: " ")
-            let leftWidth = lineWidth(left, fontSize: fontSize)
-            let rightWidth = lineWidth(right, fontSize: fontSize)
-            guard leftWidth <= maxWidth, rightWidth <= maxWidth else { continue }
-            let score = max(leftWidth, rightWidth)
-            if best == nil || score < best!.score {
-                best = ([left, right], score)
-            }
-        }
-        if let best { return best.lines }
-        return characterWrap(text, fontSize: fontSize, maxWidth: maxWidth, maxLines: maxLines)
+        guard !wrapped.isEmpty else { return nil }
+        return Layout(lines: wrapped, fontSize: fontSize)
     }
 
-    private func characterWrap(_ text: String, fontSize: CGFloat, maxWidth: CGFloat, maxLines: Int) -> [String] {
+    /// Wraps each hard line independently so a newline typed in the script
+    /// editor survives, then never discards characters. A word wider than the
+    /// line is split by character; the remaining text continues on the next
+    /// line.
+    private func wrappedLines(_ logicalLines: [String], fontSize: CGFloat, maxWidth: CGFloat) -> [String] {
+        var result: [String] = []
+        for line in logicalLines {
+            result.append(contentsOf: wrappedLines(line, fontSize: fontSize, maxWidth: maxWidth))
+        }
+        return result
+    }
+
+    private func wrappedLines(_ text: String, fontSize: CGFloat, maxWidth: CGFloat) -> [String] {
+        if lineWidth(text, fontSize: fontSize) <= maxWidth {
+            return [text]
+        }
+        let words = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+        guard !words.isEmpty else { return [text] }
+
         var lines: [String] = []
         var current = ""
-        for character in text {
-            let candidate = current + String(character)
-            if lineWidth(candidate, fontSize: fontSize) > maxWidth, !current.isEmpty {
-                lines.append(current)
-                current = String(character)
-                if lines.count == maxLines - 1 { break }
-            } else {
+        for word in words {
+            let candidate = current.isEmpty ? word : current + " " + word
+            if lineWidth(candidate, fontSize: fontSize) <= maxWidth {
                 current = candidate
+                continue
             }
+            if !current.isEmpty {
+                lines.append(current)
+                current = ""
+            }
+            if lineWidth(word, fontSize: fontSize) <= maxWidth {
+                current = word
+                continue
+            }
+            var chunk = ""
+            for character in word {
+                let next = chunk + String(character)
+                if lineWidth(next, fontSize: fontSize) > maxWidth, !chunk.isEmpty {
+                    lines.append(chunk)
+                    chunk = String(character)
+                } else {
+                    chunk = next
+                }
+            }
+            current = chunk
         }
         if !current.isEmpty { lines.append(current) }
-        return Array(lines.prefix(maxLines))
+        return lines
+    }
+
+    /// Splits on hard newlines and collapses repeated spaces inside each line.
+    /// Empty lines are ignored so a stray newline does not create a blank
+    /// subtitle row.
+    private func normalizedLines(_ text: String) -> [String] {
+        text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { line in
+                line.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+            }
+            .filter { !$0.isEmpty }
     }
 
     private func lineWidth(_ text: String, fontSize: CGFloat) -> CGFloat {
