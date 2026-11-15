@@ -17,6 +17,7 @@
 - 비율: `?ratio=169|916` · 목업 크롬 숨김: `?bar=0`
 - 스크린샷 22장: `editor/shots/` (1280×800, **로컬 리뷰 전용 · gitignore**)
 - 승인 태그: `design-editor-v1`
+- 토큰 인라인: 2026-11-15 `tokens.css`를 4개 파일의 `<style>`에 복사했다(외부 CSS 0, 인라인 전후 렌더 픽셀 동일).
 
 ## Features (P3 확장 화면, 2026-11-15)
 
@@ -36,12 +37,13 @@
 
 | 플로우 | 파일 | 상태 | 비고 |
 |---|---|---|---|
-| 목록 | `library/index.html` | review | 라이브러리 → 문서 창 → 내보내기 큐 요약 |
-| 라이브러리 | `library/01-library.html` | review | 카드·검색·이름 변경·휴지통, 시작 화면 |
-| 내보내기 큐 | `library/02-export-queue.html` | review | 전역 1창, 직렬 렌더, 실패 격리 |
-| 문서 창 가져오기 | `library/03-document-import.html` | review | 최근·샘플 제거, 소스 3경로만 |
+| 목록 | `library/index.html` | approved | 라이브러리 → 문서 창 → 내보내기 큐 요약 |
+| 라이브러리 | `library/01-library.html` | approved | 카드·검색·이름 변경·휴지통, 시작 화면 |
+| 내보내기 큐 | `library/02-export-queue.html` | approved | 전역 1창, 직렬 렌더, 실패 격리 |
+| 문서 창 가져오기 | `library/03-document-import.html` | approved | 최근·샘플 제거, 소스 3경로만 |
 
-- 토큰은 features와 같이 각 파일에 인라인한다.
+- 토큰은 features와 같이 각 파일에 인라인한다(외부 CSS 의존 0).
+- 2026-11-15 사용자 승인. 태그: `design-library-v1`.
 - 라이브러리 기본 위치: `~/Documents/GadgetCut` (설정에서 변경).
 - 문서 창은 프로젝트마다 하나, 자동 저장도 프로젝트별.
 
