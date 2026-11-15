@@ -5,8 +5,8 @@ import Foundation
 
 // MARK: - MediaLibrary
 
-/// Resolves Pick media to local files. `sample://` assets come from the app bundle;
-/// remote assets are cached under Application Support by URL hash.
+/// Resolves Pick media to local files. Remote assets are cached under
+/// Application Support by URL hash.
 @MainActor
 final class MediaLibrary: ObservableObject {
     /// One instance for the whole app: the download cache is shared by every
@@ -48,24 +48,6 @@ final class MediaLibrary: ObservableObject {
         }
         guard let remote = asset.remoteURL else {
             result.status = .failed
-            return result
-        }
-
-        if remote.hasPrefix("sample://") {
-            let name = String(remote.dropFirst("sample://".count))
-            if let url = Bundle.main.url(forResource: name, withExtension: nil, subdirectory: "SampleMedia")
-                ?? Bundle.main.url(forResource: name, withExtension: nil) {
-                result.localPath = url.path
-                result.status = .ready
-                probe(&result)
-                if result.isLowResolution && imageSize(url) < 400 {
-                    result.isSelected = false
-                }
-                DebugLogger.shared.cache("Media", "sample \(name) → \(result.dimensionsText)")
-            } else {
-                result.status = .failed
-                DebugLogger.shared.error("Media", "Sample asset missing: \(name)")
-            }
             return result
         }
 
@@ -186,11 +168,6 @@ final class MediaLibrary: ObservableObject {
         }
     }
 
-    private func imageSize(_ url: URL) -> Int {
-        guard let image = NSImage(contentsOf: url), let rep = image.representations.first else { return 0 }
-        return max(rep.pixelsWide, rep.pixelsHigh)
-    }
-
     // MARK: Images
 
     func image(for asset: MediaAsset) -> NSImage? {
@@ -227,11 +204,6 @@ final class MediaLibrary: ObservableObject {
             return image
         }
         return nil
-    }
-
-    func sampleImage(named name: String) -> NSImage? {
-        guard let url = Bundle.main.url(forResource: name, withExtension: nil, subdirectory: "SampleMedia") else { return nil }
-        return NSImage(contentsOf: url)
     }
 
     nonisolated static func hash(_ string: String) -> String {
