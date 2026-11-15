@@ -277,6 +277,7 @@ struct FinishView: View {
                         sceneIndex: model.selectedSceneIndex ?? 0,
                         sceneCount: project.scenes.count,
                         showGuides: showGuides,
+                        safeZoneInset: model.settingsStore.settings.safeZoneInset,
                         isSubtitleSelected: true,
                         isEditable: true,
                         isActive: !model.isExporting,

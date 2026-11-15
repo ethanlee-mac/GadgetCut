@@ -258,7 +258,8 @@ struct ExportWindow: View {
         panel.directoryURL = app.library.root
         panel.message = app.t("batch.addHint")
         guard panel.runModal() == .OK else { return }
-        let aspects = aspectChoice.aspects.isEmpty ? Aspect.allCases : aspectChoice.aspects
+        // `.current` means "render each package in its own saved ratio".
+        let aspects = aspectChoice.aspects.isEmpty ? nil : aspectChoice.aspects
         coordinator.enqueue(
             packages: panel.urls,
             aspects: aspects,

@@ -1,6 +1,6 @@
 # docs/api — 외부 인터페이스
 
-GadgetCut은 자체 서버가 없다. 외부 통신은 사용자가 설정한 두 가지뿐이다.
+GadgetCut은 자체 서버가 없다. 외부 통신은 아래 인터페이스로 한정된다.
 
 ## 1. LLM (OpenAI 호환)
 - `POST {baseURL}/chat/completions`
@@ -18,7 +18,7 @@ GadgetCut은 자체 서버가 없다. 외부 통신은 사용자가 설정한 �
 ## 3. 미디어 다운로드
 - 상품 이미지·영상 URL을 `URLSession`으로 다운로드
 - `Referer` 헤더 주입(CDN 핫링크 보호 대응)
-- 해시 파일명으로 프로젝트 패키지에 캐시
+- 내려받은 파일은 공유 캐시 `~/Library/Application Support/GadgetCut/media`에 URL 해시 파일명으로 저장하고, 프로젝트를 저장할 때 `media/`로 복사한다.
 
 ## 4. 상품 페이지 추출 (앱 내 WKWebView)
 - 앱 안의 `WKWebView`가 상품 URL을 열고 렌더된 DOM·`<img>` 실제 크기·비디오 소스를 수집한다.
@@ -35,5 +35,5 @@ GadgetCut은 자체 서버가 없다. 외부 통신은 사용자가 설정한 �
 - 앱은 음악을 번들에 담지 않는다. 선택한 트랙만 `~/Library/Application Support/GadgetCut/music`에 내려받아 BGM으로 쓴다.
 
 ## 금지
-- 마켓 공식 API, 스크래핑, 어필리에이트 링크 교체는 v0.1 범위 밖.
+- 마켓 공식 API·다중 페이지 크롤링·어필리에이트 링크 교체는 v0.1 범위 밖. (사용자가 입력한 상품 링크 1개를 앱 안 WKWebView로 여는 §4 추출은 예외.)
 - 텔레메트리·분석 전송 없음.

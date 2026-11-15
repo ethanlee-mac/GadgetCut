@@ -74,7 +74,7 @@
 "batch.addHint" = ".gadgetcut 패키지 폴더를 선택하세요.";
 "batch.empty" = "큐가 비어 있습니다. 저장된 프로젝트를 추가하면 순서대로 내보냅니다.";
 "batch.openFolder" = "결과 폴더 열기";
-"batch.aspect.current" = "현재 비율";
+"batch.aspect.current" = "각 프로젝트 비율";
 "batch.aspect.169" = "16:9";
 "batch.aspect.916" = "9:16";
 "batch.aspect.both" = "둘 다";
@@ -432,7 +432,7 @@
 "settings.autoDownload" = "원격 미디어 자동 다운로드";
 "settings.includeVideo" = "상품 영상 포함";
 "settings.skipLowRes" = "저해상도 이미지 자동 제외";
-"settings.import.hint" = "샘플 미디어는 앱에 포함되어 있어 오프라인에서도 동작합니다. 원격 미디어는 URL 해시로 캐시합니다.";
+"settings.import.hint" = "원격 상품 미디어는 한 번만 내려받아 URL 해시로 캐시하므로 다음부터는 오프라인에서도 씁니다.";
 "settings.preset" = "기본 자막 프리셋";
 "settings.safeZone" = "세이프 존 여백";
 "settings.introOutro" = "인트로·아웃트로 포함";

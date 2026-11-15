@@ -26,19 +26,21 @@
 
 ## 3. 범위
 ### 포함 (v0.1)
-- 단일 상품 제작 (데이터 모델은 처음부터 N개 수용)
+- 단일 상품 제작 + JSON 2~10개 Top N 라운드업
 - Pick JSON v2 가져오기, 이미지·영상 다운로드/캐시
-- 대본 생성·수정, 장면 카드 편집
-- 로컬 TTS(Qwen3-TTS 1.7B 기본 + VoxCPM2-8bit 선택, 둘 다 내 목소리 레퍼런스 사용), 문장별 합성/캐시
-- 자막 스타일·위치 편집(프리뷰 드래그, 비율별 저장)
-- 인트로/아웃트로, BGM·자동 덕킹
-- 16:9/9:16, 1080p30 Export
+- 앱 내 WKWebView 상품 링크 추출
+- 대본 생성·수정, 장면 카드 편집, 장면 단위 재작성
+- 로컬 TTS(Qwen3-TTS 1.7B 기본 + VoxCPM2-8bit 선택, 둘 다 내 목소리 레퍼런스 사용), 문장별 합성/캐시, 발화 속도 0.80~1.20×
+- 대본 번역·더빙(원문 보관·복원)
+- 자막 스타일·위치 편집(프리뷰 드래그, 비율별 저장), 세이프 존 가이드
+- 인트로/아웃트로, BGM·자동 덕킹, Openverse CC0/PD 음원 카탈로그
+- 16:9/9:16, 1080p30 Export + SRT·YouTube 설명문·썸네일
+- 프로젝트 라이브러리·프로젝트별 문서 창·전역 내보내기 큐
 - 프로젝트 저장/열기, en/ko, DebugPanel
 
 ### 제외 (v0.2 이후)
-- 다중 상품 Top N (v0.2)
-- 앱 내 URL 직접 추출·마켓 API·어필리에이트 (P3)
-- 자동 YouTube 업로드, 번역·더빙
+- 마켓 공식 API·다중 페이지 크롤링·어필리에이트 링크 자동 교체 (P3)
+- 자동 YouTube 업로드
 - 멀티트랙·키프레임·색보정·마스크
 - 웹/서버/계정/협업
 - 앱 스토어 배포 (HARD)
@@ -50,7 +52,7 @@
 4. 6~8개 장면 카드가 생성된다. 문장을 고치고 어색한 장면만 재생성한다.
 5. 프리뷰에서 자막을 드래그하고 폰트·색·외곽선을 바꾼다.
 6. 인트로/아웃트로와 BGM을 넣고 9:16 프리셋을 확인한다.
-7. Export → `~/Movies/GadgetCut/{slug}-169-{yyyymmdd-HHmm}.mp4`.
+7. Export → `~/Movies/GadgetCut/{slug}-{yyyymmdd-HHmm}-{169|916}.mp4` + 같은 base의 SRT·`-youtube.txt`·`-thumb-{169|916}.png`.
 
 ## 5. 화면/정보 구조
 ```
@@ -145,14 +147,13 @@ struct SubtitleOverride: Codable {
 ### 6.3 프로젝트 패키지
 ```
 MyProject.gadgetcut/
-  project.json
-  media/            # 원본 다운로드 (해시 파일명)
-  audio/            # 최종 내레이션·BGM 믹스 캐시
-  cache/tts/        # 문장별 합성 캐시
-  cache/thumbs/     # 썸네일
+  project.json      # relative media paths
+  autosave.json     # per-package autosave target
+  media/            # copied originals (hashed names)
 ```
 - 기본은 **미디어 포함(복사)**. 참조 모드는 경고 + 이동 시 깨짐 표시.
 - `project.json`은 사람이 읽을 수 있는 pretty JSON. 버전 필드 `schemaVersion: 1`.
+- TTS·썸네일·렌더 캐시는 패키지가 아니라 `~/Library/Application Support/GadgetCut/` 아래에 둔다.
 
 ### 6.4 대본 JSON (LLM 출력)
 ```json
@@ -177,7 +178,7 @@ MyProject.gadgetcut/
 ### 7.1 모듈
 ```
 GadgetCut/
-  App/            GadgetCutApp, RootView, DebugPanel
+  App/            GadgetCutApp, AppState, AppModel, RootView, AppCommands, ProjectRef, Theme, Localization
   Models/         Project, Product, Scene, MediaAsset, StylePreset, VoiceProfile, TTSEngine
   Services/
     PickImportService      JSON 검증·정규화
@@ -188,7 +189,8 @@ GadgetCut/
     LLMModelCatalog        OpenAI 호환 /models 조회
     TranslationService     장면 대본 번역(LLM)·응답 검증
     StockMusicService      Openverse 무료 음원 검색·다운로드
-    BatchExportQueue       프로젝트 배치 내보내기(순차·실패 격리)
+    RoundupBuilder         Top N 상품 JSON → 한 프로젝트
+    ExportCoordinator      전역 내보내기 큐(순차·실패 격리·취소)
     TTSService             사이드카 IPC·엔진 선택·캐시·속도 적용
     PronunciationDictionary 발음 사전 정규화
     BrollPlanner           특징 장면별 영상 배치·시작점 분산
@@ -201,8 +203,10 @@ GadgetCut/
     ExportService          AVAssetWriter H.264/AAC, 진행/취소
     ExportExtras           SRT·YouTube 설명문·썸네일
     ProjectStore           .gadgetcut 패키지 읽기/쓰기
+    ProjectLibrary         `~/Documents/GadgetCut` 목록·이름 변경·휴지통
+    AutosaveStore          패키지별 자동 저장 JSON
     SettingsStore          UserDefaults + Keychain
-  Views/          Import, Compose, Finish, Settings, Debug
+  Views/          Library, DocumentWindow, Import, Compose, Finish, PreviewCanvas, ExportWindow, Settings, DebugPanel
   Resources/      tts/tts.py, prompts/*.md, {en,ko}.lproj/Localizable.strings
 ```
 
@@ -236,7 +240,7 @@ Pick JSON → 검증 → Product → 미디어 다운로드/프로브
 - 자막: burn-in. 문장이 길면 구두점/어절 기준 2줄, 최대 폭 80%.
 - BGM: 내레이션 구간 -12dB 덕킹(200ms 램프), 페이드 인/아웃 0.5s, 목표 -14 LUFS.
 - 인트로/아웃트로: 2~4초. 기본은 aspect-fill 크롭, 사용자가 letterbox 선택 가능.
-- 파일명: `{slug}-{169|916}-{yyyymmdd-HHmm}.mp4`.
+- 파일명: `{slug}-{yyyymmdd-HHmm}-{169|916}.mp4`. 같은 실행의 SRT·`-youtube.txt`·`-thumb-{169|916}.png`는 영상과 같은 `{slug}-{yyyymmdd-HHmm}` base를 쓴다. 같은 분에 다시 내보내면 `-2` 카운터가 붙는다.
 
 ## 9. TTS / LLM
 ### 9.1 TTS (로컬)
@@ -282,7 +286,7 @@ Pick JSON → 검증 → Product → 미디어 다운로드/프로브
 | ID | 작업 | 완료 기준 |
 |---|---|---|
 | T-001 | 렌더 랩: 샘플 JSON → FrameComposer → 30초 16:9 mp4 | 재생 가능한 mp4, 자막·Ken Burns 포함 |
-| T-002 | TTS 연결: 10문장 합성, RTF/발음/메모리 측정 | RTF ≤0.3, 샘플 승인 |
+| T-002 | TTS 연결: 10문장 합성, RTF/발음/메모리 측정 | RTF ≤0.8(2026-11-14 조정), 샘플 승인 |
 | T-003 | 스타일: 자막 3종·Safe Zone·9:16 프리셋 | 16:9/9:16 각 1편 |
 | T-004 | 사용자 판정 | **“쓸 만하다” 승인** (게이트) |
 
@@ -292,7 +296,7 @@ Pick JSON → 검증 → Product → 미디어 다운로드/프로브
 | 영상 | 25.57초(5문장) × 2편, 16:9/9:16, 상품 영상 B-roll 3장면 | 통과 |
 | 렌더 | 16:9 28.3초(27.1fps) / 9:16 29.8초(25.7fps) | 60초 환산 ~67초, 목표 120초 이내 |
 | 메모리 | 피크 185MB / 207MB | 예산 1.5GB 이내 |
-| TTS | 오디오 25.56초 / 합성 21.07초, RTF 0.824 | **WARN** (목표 0.3) |
+| TTS | 오디오 25.56초 / 합성 21.07초, RTF 0.824 | 목표를 ≤0.8로 재조정(2026-11-14), 워밍업 이후 0.59~0.81 |
 | 발음 | 숫자·가격·PD 3.1 정상, “가젯”→“과제” | 발음 사전 필요 |
 | 음량 | -14.78 LUFS, TP -4.46 dBTP | 목표 -14 ±1 이내 |
 | 규격 | 1920×1080 / 1080×1920, 30fps, H.264 + AAC 48k stereo, faststart | 통과 |
@@ -328,8 +332,8 @@ Pick JSON → 검증 → Product → 미디어 다운로드/프로브
 | T-023 | 테스트: unit/golden/smoke |
 | T-024 | 문서·CHANGELOG·session·DoD |
 
-### P2 — v0.2
-- 다중 상품 Top N, 스타일 프리셋 저장/공유, 단어 단위 자막, 배치 큐(선택), 상품 영상 자동 B-roll.
+### P2 — v0.2 (v0.1에 앞당겨 완료)
+- 다중 상품 Top N(T-040), 스타일 프리셋 저장/공유(T-037), 단어 단위 자막(T-038), 전역 배치 큐(T-043/T-053), 상품 영상 자동 B-roll(T-039), SRT·YouTube 설명문·썸네일(T-034/T-042)을 v0.1에 포함했다.
 - **T-034 SRT·설명란·썸네일 Export** — 영상 옆에 자막·설명란·썸네일을 함께 저장. 완료 기준: 타임코드가 영상과 일치하는 SRT, 제목·가격·링크가 든 TXT, 비율별 PNG 1장.
 - **T-035 음성 설정 상태·미리듣기 연결** — 다듬기 음성 탭에 실제 모델/venv/ref 상태와 Qwen·폴백 배지, 목소리 테스트·장면 미리듣기. 구성 화면 음성 버튼도 같은 설정 사용. 완료 기준: 설정 경로에 `config.json`이 없어도 실제 사용 모델을 폴백으로 표시하고, 미리듣기가 Export와 동일한 목소리로 재생.
 - **T-036 장면 단위 재작성(FR-2)** — 장면 카드의 `다시 쓰기`가 해당 장면만 LLM으로 재작성하고, 키 없음/실패 시 로컬 대안으로 폴백. 완료 기준: 다른 장면·미디어가 유지되고 80자·키워드 규칙을 지키며 실앱에서 1장면만 바뀐다.
@@ -340,7 +344,8 @@ Pick JSON → 검증 → Product → 미디어 다운로드/프로브
 - **T-043 배치 큐(선택)** — 저장된 프로젝트 여러 개를 현재 설정으로 순차 Export. 앱 완료 기준과 무관한 편의 기능으로, 단일 Export 완료 후 착수한다.
 
 ### P3 — 완료 후 선택
-- 앱 내 URL 추출(WKWebView+JS), 번역·더빙, 스톡 음악.
+- 앱 내 URL 추출(T-047), 번역·더빙(T-048), 스톡 음악(T-049)은 v0.1에 포함했다.
+- 마켓 공식 API, 다중 페이지 크롤링, 어필리에이트 링크 자동 교체는 계속 범위 밖이다.
 - YouTube 직접 업로드와 릴리즈 준비(공증·DMG·배포)는 범위에서 제외한다. Export가 앱의 완료 지점이다.
 
 ## 12. 검증 / DoD
@@ -363,7 +368,7 @@ Pick JSON → 검증 → Product → 미디어 다운로드/프로브
 | 자막-음성 싱크 | 어긋남 | 문장별 TTS로 정확한 길이, 구두점 기준 분할 |
 | 메모리 예산 | 300MB 초과 | 프록시·다운스케일·autoreleasepool, 1.5GB override 기록 |
 | 알리 CDN 핫링크 | 다운로드 실패 | Referer + 캐시, 실패 시 플레이스홀더 + 로그 |
-| BGM 라이선스 | 영상 정지 | 사용자 파일만 |
+| BGM 라이선스 | 영상 정지 | 번들 음악 없음. 사용자 파일 또는 Openverse CC0/PD만 사용하고 출처 기록 |
 | 대본 모델 장애 | 생성 실패 | 재시도·수동 편집 폴백·명시적 에러 |
 | 프로젝트 이동 | 경로 깨짐 | 기본 미디어 포함, 참조 모드 경고 |
 

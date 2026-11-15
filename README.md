@@ -6,21 +6,23 @@ Turn a product JSON into a narrated gadget video on macOS — with your own clon
 
 [한국어](README.ko.md)
 
-> **Status: v0.1 in progress.** The full pipeline works end to end on macOS: import → script → voice → preview → 16:9/9:16 export, including video-frame preview and per-scene start trimming. Remaining polish items are tracked in [TODO](docs/TODO.md) (golden frames, TTS speed).
+> **Status: v0.1 in progress.** The full pipeline works end to end on macOS: import → script → voice → preview → 16:9/9:16 export, including video-frame preview, per-scene start trimming, golden-frame render tests, and adjustable TTS speed. Remaining items are tracked in [TODO](docs/TODO.md).
 
 ## Features
 
 - Import a product JSON (title, price, images, videos, features, description)
 - Paste a product link and let the app open the page and extract the data
+- Assemble a Top N roundup from 2–10 product JSONs, one project per ranking
 - Generate a scene-based script with an OpenAI-compatible provider
 - Translate and dub the script (the original wording is kept and restorable)
 - Synthesize narration locally with Qwen3-TTS or VoxCPM2 and your own voice reference
 - Edit sentences, scene order, media, and duration — no timeline UI required
 - Style captions and drag them directly on the preview (16:9 and 9:16 separately)
+- Toggle a safe-zone guide in the preview and set its inset (2–12 %) in Settings
 - Add intro/outro clips, BGM with automatic ducking, and free public-domain music
 - Project library in `~/Documents/GadgetCut`, one window per project (T-052)
 - App-wide export queue — keep editing other projects while it runs (T-043/T-053)
-- Export 1080p30 MP4 for YouTube and Shorts
+- Export 1080p30 MP4 for YouTube and Shorts, plus SRT, a YouTube description, and thumbnails (T-034/T-042)
 
 ## Design principles
 

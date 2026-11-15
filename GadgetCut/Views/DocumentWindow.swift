@@ -9,6 +9,10 @@ struct DocumentWindow: View {
     @EnvironmentObject private var app: AppState
     @StateObject private var model: AppModel
     private let ref: ProjectRef?
+    /// The value this window already applied. `onAppear` can run more than
+    /// once when SwiftUI re-inserts the view; reloading the package each time
+    /// would silently discard unsaved edits.
+    @State private var openedRef: ProjectRef?
 
     init(ref: ProjectRef?, app: AppState) {
         self.ref = ref
@@ -35,6 +39,9 @@ struct DocumentWindow: View {
                 app.register(model)
                 openIfNeeded()
             }
+            .onChange(of: ref) { _, _ in
+                openIfNeeded()
+            }
             .onDisappear {
                 // Closing the window must not lose the last edit while the
                 // 1.5 s autosave debounce is still waiting.
@@ -44,8 +51,11 @@ struct DocumentWindow: View {
     }
 
     private func openIfNeeded() {
-        guard let ref, case .open(let url) = ref else { return }
-        model.openProject(from: url)
+        guard let ref, openedRef != ref else { return }
+        openedRef = ref
+        if case .open(let url) = ref {
+            model.openProject(from: url)
+        }
     }
 }
 
