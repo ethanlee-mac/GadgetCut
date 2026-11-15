@@ -403,7 +403,7 @@
 "finish.io.choose" = "Choose file…";
 "finish.io.length" = "Intro and outro";
 "finish.io.enabled" = "Include intro and outro";
-"finish.io.note" = "Default 2.0s intro and 2.5s outro. Brand colors come from the preset.";
+"finish.io.note" = "Default 2.0s intro and 2.5s outro. Images and videos use a dark scrim with white text; video loops or trims to fit.";
 "finish.io.extras" = "Export extras";
 "finish.io.srt" = "Subtitle SRT";
 "finish.io.description" = "YouTube description";
@@ -593,9 +593,9 @@
 "export.stage.sidecars" = "Writing subtitles, description and thumbnail…";
 "export.stage.mux" = "Writing the MP4…";
 "export.stage.done" = "Done";
-"export.intro.kicker" = "TODAY'S GADGET";
-"export.outro.thanks" = "Thanks for watching";
-"export.outro.cta" = "Like and subscribe for more gadgets";
+"export.intro.kicker" = "GIFT TO ME";
+"export.outro.thanks" = "Did today's gift hit the spot?";
+"export.outro.cta" = "Links in the pinned comment · Subscribe for the next gift";
 "export.card.products" = "{n} products compared";
 "roundup.title" = "Top {n} gadgets";
 "roundup.source" = "Top {n} · ranked by file name";

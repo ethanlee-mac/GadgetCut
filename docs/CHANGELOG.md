@@ -1,5 +1,23 @@
 # CHANGELOG — GadgetCut
 
+## 2026-11-15 — 인트로·아웃트로 브랜드 카드와 MP4 배경 (T-056~T-058)
+
+### 추가
+- **브랜드 카드(T-056)**: 인트로/아웃트로가 GiftToMe 팔레트(크림 `#FBF4EA`, 잉크 `#43302B`, 리본 `#D9514A`, 골드 `#E9A13B`)를 쓴다. 사용자 미디어가 없으면 크림 카드 + 브라운 텍스트, 있으면 기존 검정 62% 스크림 + 흰 텍스트로 분기한다. 앱 UI는 그대로다.
+- **브랜드 배경(T-057)**: `tools/brand/make-brand-backgrounds.swift`가 `~/Pictures/GadgetCut/brand/`에 1920×1080·1080×1920 다크 배경을 만든다. 앱 번들에는 포함하지 않는다.
+- **MP4 배경(T-058)**: 인트로/아웃트로 선택기에 넣은 영상이 프리뷰·Export에서 실제로 재생된다. 카드보다 짧으면 반복하고 길면 앞부분을 쓴다. 손상된 영상은 경고 1회 후 크림 카드로 폴백한다.
+
+### 수정
+- **카피**: `GIFT TO ME` 킥커, `오늘의 선물, 마음에 드셨나요?` / `Did today's gift hit the spot?`, `제품 링크는 고정댓글에 · 구독하면 다음 선물 알림` / `Links in the pinned comment · Subscribe for the next gift`.
+- **영상 분류**: `.mp4` 문자열 비교 대신 UTType `.movie`로 `.mov`·`.m4v`·`.webm`도 영상으로 인식한다. 선택 시 길이·픽셀 크기를 프로브하고, 목록 썸네일도 영상 프레임을 보여 준다.
+- **한글 줄바꿈**: 9:16 카드에서 `lineBreakStrategy = .hangulWordPriority`로 음절 단위 고아 줄바꿈을 막았다.
+
+### 검증
+- `CardBrandTests`: 팔레트 픽셀·대비·긴 한글 제목·아웃트로 양 비율·영상 프레임/루프·손상 폴백·컨테이너 판별.
+- `GoldenFrameTests.testCardGoldenFrames`: intro/outro × 16:9/9:16 4장 추가.
+- 전체 226개 중 225 통과·1 skip, 0 실패. Debug 빌드 성공.
+- 스틸 검토: `~/Pictures/GadgetCut/brand/preview/` (크림·다크 변형). 실앱 확인은 사용자 직접 테스트 대기.
+
 ## 2026-11-15 — 문서 전환·비동기 경합·Export 세부 수정 (T-055)
 
 ### 수정
