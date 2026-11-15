@@ -65,7 +65,82 @@ final class GoldenFrameTests: XCTestCase {
         }
     }
 
+    func testCardGoldenFrames() throws {
+        let project = try makeCardProject()
+        let goldenDirectory = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("Golden", isDirectory: true)
+        try FileManager.default.createDirectory(at: goldenDirectory, withIntermediateDirectories: true)
+        let updateGoldens = FileManager.default.fileExists(
+            atPath: goldenDirectory.appendingPathComponent(".update-goldens").path
+        )
+
+        for aspect in Aspect.allCases {
+            var intro = Scene(kind: .intro, text: project.title, duration: 2.0)
+            intro.transition = .cut
+            var outro = Scene(
+                kind: .outro,
+                text: L10n.string("export.outro.cta", language: .ko),
+                duration: 2.5
+            )
+            outro.transition = .cut
+            let timeline = TimelineBuilder.build(scenes: [intro, outro])
+            let composer = FrameComposer(
+                project: project,
+                aspect: aspect,
+                timeline: timeline,
+                size: aspect.previewSize,
+                useVideoFrames: false,
+                language: .ko,
+                channelName: "GIFT TO ME",
+                drawsSubtitles: false
+            )
+
+            let frames = [
+                ("intro", 0.6),
+                ("outro", 2.0 + 1.0)
+            ]
+            for (name, time) in frames {
+                let image = try XCTUnwrap(composer.render(at: time), "card render failed for \(name)-\(aspect.rawValue)")
+                let goldenName = "card-\(name)-\(aspect.rawValue)"
+                let url = goldenDirectory.appendingPathComponent("\(goldenName).png")
+
+                guard !updateGoldens, FileManager.default.fileExists(atPath: url.path) else {
+                    try writePNG(image, to: url)
+                    if !updateGoldens {
+                        XCTFail("Created missing golden \(goldenName).png — review it, commit it, then rerun.")
+                    }
+                    continue
+                }
+
+                let golden = try loadPNG(url)
+                let diff = try compare(image, golden)
+                XCTAssertLessThan(diff.meanAbsoluteError, 1.0, "\(goldenName): mean channel error too high")
+                XCTAssertLessThan(diff.changedFraction, 0.005, "\(goldenName): too many changed pixels")
+            }
+        }
+    }
+
     // MARK: Fixture
+
+    private func makeCardProject() throws -> Project {
+        let heroURL = try XCTUnwrap(
+            TestFixtures.mediaURL("product-hero", extension: "jpg"),
+            "test fixture media missing"
+        )
+        var hero = MediaAsset(localPath: heroURL.path, kind: .image)
+        hero.status = .ready
+        hero.pixelWidth = 1200
+        hero.pixelHeight = 1200
+        hero.fileName = "product-hero.jpg"
+
+        let product = Product(source: TestFixtures.payload, media: [hero])
+        return Project(
+            title: "ASOMETECH 140W 충전 스테이션",
+            products: [product],
+            scenes: []
+        )
+    }
 
     private func makeProject() throws -> Project {
         let heroURL = try XCTUnwrap(

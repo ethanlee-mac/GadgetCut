@@ -1206,7 +1206,9 @@ struct FinishView: View {
             HStack(spacing: 8) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 6).fill(Theme.elevated)
-                    if let asset, let image = model.mediaLibrary.image(for: asset) {
+                    if let asset, let image = asset.kind == .video
+                        ? model.mediaLibrary.videoThumbnail(for: asset)
+                        : model.mediaLibrary.image(for: asset) {
                         Image(nsImage: image).resizable().scaledToFill()
                     } else {
                         Image(systemName: "film").font(.system(size: 14)).foregroundStyle(Theme.text3)
@@ -1251,14 +1253,11 @@ struct FinishView: View {
         panel.allowedContentTypes = [.movie, .image]
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        var asset = MediaAsset(kind: url.pathExtension.lowercased() == "mp4" ? .video : .image)
+        var asset = MediaAsset(kind: MediaKind.detect(url: url))
         asset.localPath = url.path
         asset.fileName = url.lastPathComponent
         asset.status = .ready
-        if let image = NSImage(contentsOf: url), let rep = image.representations.first {
-            asset.pixelWidth = rep.pixelsWide
-            asset.pixelHeight = rep.pixelsHigh
-        }
+        MediaProbe.apply(to: &asset)
         model.setIntroOutro(asset, isIntro: isIntro)
     }
 }

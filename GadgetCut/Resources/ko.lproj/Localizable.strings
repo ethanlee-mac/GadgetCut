@@ -403,7 +403,7 @@
 "finish.io.choose" = "파일 선택…";
 "finish.io.length" = "인트로·아웃트로";
 "finish.io.enabled" = "인트로·아웃트로 포함";
-"finish.io.note" = "기본 인트로 2.0초, 아웃트로 2.5초. 브랜드 색은 프리셋을 따릅니다.";
+"finish.io.note" = "기본 인트로 2.0초, 아웃트로 2.5초. 이미지·영상은 어두운 스크림 위 흰 글씨로 표시되고, 영상은 길이에 맞춰 반복·트림됩니다.";
 "finish.io.extras" = "함께 내보내기";
 "finish.io.srt" = "자막 SRT";
 "finish.io.description" = "YouTube 설명문";
@@ -593,9 +593,9 @@
 "export.stage.sidecars" = "자막·설명문·썸네일 준비 중…";
 "export.stage.mux" = "MP4 작성 중…";
 "export.stage.done" = "완료";
-"export.intro.kicker" = "오늘의 가젯";
-"export.outro.thanks" = "시청해 주셔서 감사합니다";
-"export.outro.cta" = "구독과 알림 설정은 사랑입니다";
+"export.intro.kicker" = "GIFT TO ME";
+"export.outro.thanks" = "오늘의 선물, 마음에 드셨나요?";
+"export.outro.cta" = "제품 링크는 고정댓글에 · 구독하면 다음 선물 알림";
 "export.card.products" = "상품 {n}개 비교";
 "roundup.title" = "가젯 Top {n}";
 "roundup.source" = "Top {n} · 파일 이름순";

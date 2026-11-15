@@ -3,6 +3,43 @@ import AVFoundation
 import CoreImage
 import Foundation
 
+// MARK: - Card palette
+
+/// Brand tokens for the intro/outro cards only. The editor UI keeps the dark
+/// `Theme` palette; these are the colors that leave the app inside the video.
+///
+/// Decorative shapes use the saturated brand values. Small text uses the
+/// darker variants so it still clears 4.5:1 on the cream card.
+enum CardPalette {
+    // Hex values are the source of truth for the exported pixels, so build
+    // them in sRGB directly instead of converting through Generic RGB.
+    static let bg = srgb(0xFBF4EA)
+    static let ink = srgb(0x43302B)
+    static let sub = srgb(0x6B554C)
+    static let ribbon = srgb(0xD9514A)
+    static let gold = srgb(0xE9A13B)
+    static let muted = srgb(0x7A5C4B)
+
+    /// Text-safe variants of the brand accents.
+    static let ribbonText = srgb(0xB5453F)
+    static let goldText = srgb(0xA85F0A)
+
+    private static func srgb(_ hex: UInt32) -> NSColor {
+        NSColor(
+            srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
+            green: CGFloat((hex >> 8) & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255,
+            alpha: 1
+        )
+    }
+
+    /// Text over a user image or video keeps the original dark treatment.
+    static let mediaText = NSColor.white
+    static let mediaSubText = NSColor.white.withAlphaComponent(0.78)
+    static let mediaMutedText = NSColor.white.withAlphaComponent(0.45)
+    static let mediaScrim = NSColor.black.withAlphaComponent(0.62)
+}
+
 // MARK: - FrameComposer
 
 /// Draws one deterministic frame in the export canvas (1920×1080 / 1080×1920).
@@ -33,6 +70,7 @@ final class FrameComposer {
     }
 
     private var videoSources: [VideoKey: VideoSource] = [:]
+    private var warnedCardAssets: Set<UUID> = []
 
     // Text layout is static for a given project/aspect. Export renders thousands
     // of frames, so resolve fonts and line sizes once instead of every frame.
@@ -153,7 +191,7 @@ final class FrameComposer {
             }
             drawCounter(index: counterIndex ?? index, count: counterCount ?? timeline.scenes.count)
         }
-        drawProgress(overall: overall)
+        drawProgress(overall: overall, card: scene.kind == .intro || scene.kind == .outro)
         pruneVideoSources(keep: index, previous: index > 0 && localTime < transition)
         _ = progress
     }
@@ -429,36 +467,40 @@ final class FrameComposer {
         counter.text.draw(at: NSPoint(x: width - margin - counter.size.width, y: y))
     }
 
-    private func drawProgress(overall: Double) {
+    private func drawProgress(overall: Double, card: Bool) {
         let progress = max(0, min(1, overall / max(timeline.totalDuration, 0.001)))
         let barHeight = max(2, 3 * scale)
         let y = height - barHeight
-        NSColor.white.withAlphaComponent(0.10).setFill()
+        let track = card ? CardPalette.ribbon.withAlphaComponent(0.18) : NSColor.white.withAlphaComponent(0.10)
+        let fill = card ? CardPalette.ribbon : accent
+        track.setFill()
         NSBezierPath(rect: CGRect(x: 0, y: y, width: width, height: barHeight)).fill()
-        accent.setFill()
+        fill.setFill()
         NSBezierPath(rect: CGRect(x: 0, y: y, width: width * progress, height: barHeight)).fill()
     }
 
     // MARK: Intro / outro
 
     private func drawIntro(timed: TimedScene, localTime: Double) {
-        drawCardBackground(asset: project.intro, localTime: localTime)
+        let style = drawCardBackground(asset: project.intro, localTime: localTime)
         let kicker = L10n.string("export.intro.kicker", language: language)
         drawCard(
             kicker: kicker.uppercased(),
             headline: project.title,
             subline: cardSubline,
-            detail: nil
+            detail: nil,
+            style: style
         )
     }
 
     private func drawOutro(timed: TimedScene, localTime: Double) {
-        drawCardBackground(asset: project.outro, localTime: localTime)
+        let style = drawCardBackground(asset: project.outro, localTime: localTime)
         drawCard(
             kicker: channelKicker,
             headline: L10n.string("export.outro.thanks", language: language),
             subline: cardSubline,
-            detail: L10n.string("export.outro.cta", language: language)
+            detail: L10n.string("export.outro.cta", language: language),
+            style: style
         )
     }
 
@@ -476,35 +518,77 @@ final class FrameComposer {
             .replacingOccurrences(of: "{n}", with: "\(project.products.count)")
     }
 
-    private func drawCardBackground(asset: MediaAsset?, localTime: Double) {
-        if let asset, let image = ImageStore.image(path: asset.localPath) {
-            drawFilled(image, in: CGRect(x: 0, y: 0, width: width, height: height), scale: 1.02, fraction: 1)
-            fill(NSColor.black.withAlphaComponent(0.62))
-        } else {
-            drawGradientBackground()
-            fill(NSColor.black.withAlphaComponent(0.35))
-            let glow = NSBezierPath(ovalIn: CGRect(
-                x: width * 0.5 - width * 0.55,
-                y: height * 0.5 - height * 0.32,
-                width: width * 1.1,
-                height: height * 0.64
-            ))
-            accent.withAlphaComponent(0.18).setFill()
-            glow.fill()
-        }
-        let lineWidth = 3 * scale
-        accent.setFill()
-        NSBezierPath(rect: CGRect(x: margin, y: margin, width: 64 * scale, height: lineWidth)).fill()
+    private enum CardBackground {
+        /// No user media: flat cream brand card with brown text.
+        case cream
+        /// User image/video behind a dark scrim with white text.
+        case media
     }
 
-    private func drawCard(kicker: String, headline: String, subline: String, detail: String?) {
+    private func drawCardBackground(asset: MediaAsset?, localTime: Double) -> CardBackground {
+        if let asset, let image = cardMediaImage(asset: asset, localTime: localTime) {
+            drawFilled(image, in: CGRect(x: 0, y: 0, width: width, height: height), scale: 1.02, fraction: 1)
+            fill(CardPalette.mediaScrim)
+            drawCardAccentBar(CardPalette.ribbon)
+            return .media
+        }
+        if let asset {
+            warnCardAssetOnce(asset)
+        }
+        fill(CardPalette.bg)
+        drawCardAccentBar(CardPalette.ribbon)
+        return .cream
+    }
+
+    /// Still or moving background for a card. Videos loop when the source is
+    /// shorter than the fixed card length; long sources use their first frames.
+    private func cardMediaImage(asset: MediaAsset, localTime: Double) -> NSImage? {
+        guard let path = asset.localPath, !path.isEmpty else { return nil }
+        switch asset.kind {
+        case .image:
+            return ImageStore.image(path: path)
+        case .video:
+            guard useVideoFrames else { return ImageStore.videoThumbnail(path: path) }
+            guard let source = videoSource(for: asset, start: 0) else { return nil }
+            let duration = source.availableDuration
+            guard duration > 0.01 else { return nil }
+            return source.image(at: max(0, localTime.truncatingRemainder(dividingBy: duration)))
+        }
+    }
+
+    private func drawCardAccentBar(_ color: NSColor) {
+        let lineWidth = max(3, 4 * scale)
+        color.setFill()
+        NSBezierPath(rect: CGRect(x: margin, y: margin, width: 72 * scale, height: lineWidth)).fill()
+    }
+
+    /// One warning per asset: a card is drawn thousands of times during export.
+    private func warnCardAssetOnce(_ asset: MediaAsset) {
+        guard warnedCardAssets.insert(asset.id).inserted else { return }
+        DebugLogger.shared.warn("Render", "card media unavailable, using brand card: \(asset.displayName)")
+    }
+
+    private func drawCard(
+        kicker: String,
+        headline: String,
+        subline: String,
+        detail: String?,
+        style: CardBackground
+    ) {
+        let onMedia = style == .media
+        let kickerColor = onMedia ? NSColor.white.withAlphaComponent(0.90) : CardPalette.ribbonText
+        let headlineColor = onMedia ? CardPalette.mediaText : CardPalette.ink
+        let sublineColor = onMedia ? CardPalette.gold : CardPalette.goldText
+        let detailColor = onMedia ? CardPalette.mediaSubText : CardPalette.sub
+        let footerColor = onMedia ? CardPalette.mediaMutedText : CardPalette.muted
+
         let kickerAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 18 * scale, weight: .heavy),
-            .foregroundColor: accent,
+            .font: NSFont.systemFont(ofSize: 20 * scale, weight: .heavy),
+            .foregroundColor: kickerColor,
             .kern: 3 * scale
         ]
         let kickerString = NSAttributedString(string: kicker, attributes: kickerAttributes)
-        kickerString.draw(at: NSPoint(x: margin, y: margin + 22 * scale))
+        kickerString.draw(at: NSPoint(x: margin, y: margin + 24 * scale))
 
         let headlineRect = CGRect(
             x: margin,
@@ -518,16 +602,16 @@ final class FrameComposer {
             maxFont: (isPortrait ? 78 : 62) * scale,
             minFont: 26 * scale,
             weight: .bold,
-            color: .white,
+            color: headlineColor,
             alignment: .left,
             maxLines: 3,
-            shadow: true
+            shadow: onMedia
         )
 
         if !subline.isEmpty {
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: NSFont.monospacedSystemFont(ofSize: 26 * scale, weight: .semibold),
-                .foregroundColor: yellow
+                .foregroundColor: sublineColor
             ]
             (subline as NSString).draw(
                 at: NSPoint(x: margin, y: height * (isPortrait ? 0.58 : 0.60)),
@@ -538,7 +622,7 @@ final class FrameComposer {
         if let detail, !detail.isEmpty {
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 24 * scale, weight: .medium),
-                .foregroundColor: NSColor.white.withAlphaComponent(0.72)
+                .foregroundColor: detailColor
             ]
             (detail as NSString).draw(
                 at: NSPoint(x: margin, y: height * (isPortrait ? 0.64 : 0.66)),
@@ -550,7 +634,7 @@ final class FrameComposer {
         if !footerText.isEmpty {
             let footer = NSAttributedString(string: footerText, attributes: [
                 .font: NSFont.systemFont(ofSize: 15 * scale, weight: .semibold),
-                .foregroundColor: NSColor.white.withAlphaComponent(0.40),
+                .foregroundColor: footerColor,
                 .kern: 2 * scale
             ])
             footer.draw(at: NSPoint(x: margin, y: height - margin - 20 * scale))
@@ -717,6 +801,9 @@ final class FrameComposer {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = alignment
         paragraph.lineBreakMode = .byWordWrapping
+        // Keep Korean words together instead of orphaning a syllable at the
+        // end of a line ("... 충전 스 / 테이션").
+        paragraph.lineBreakStrategy = .hangulWordPriority
         paragraph.lineSpacing = 4 * scale
         var attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: size, weight: weight),
@@ -777,12 +864,18 @@ enum ImageStore {
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 960, height: 960)
-        guard let cg = try? generator.copyCGImage(at: CMTime(seconds: 1, preferredTimescale: 600), actualTime: nil) else {
-            return nil
+        // 1s is representative of longer clips; very short clips fall back to
+        // their first frame instead of returning nil.
+        for seconds in [1.0, 0.0] {
+            guard let cg = try? generator.copyCGImage(
+                at: CMTime(seconds: seconds, preferredTimescale: 600),
+                actualTime: nil
+            ) else { continue }
+            let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+            thumbnails.setObject(image, forKey: key)
+            return image
         }
-        let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-        thumbnails.setObject(image, forKey: key)
-        return image
+        return nil
     }
 }
 
@@ -818,6 +911,10 @@ final class VideoSource {
     deinit {
         reader?.cancelReading()
     }
+
+    /// Seconds from `start` to the end of the source. Card backgrounds use
+    /// this to loop sources shorter than the fixed intro/outro length.
+    var availableDuration: Double { max(0, duration - start) }
 
     func image(at localTime: Double) -> NSImage? {
         // Preview scrubbing jumps around; restarting is cheaper than decoding

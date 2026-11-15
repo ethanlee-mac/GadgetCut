@@ -2,6 +2,49 @@ import AVFoundation
 import AppKit
 import CryptoKit
 import Foundation
+import UniformTypeIdentifiers
+
+// MARK: - Classification / probe
+
+extension MediaKind {
+    /// Classifies by UTType rather than a filename suffix, so `.mov`, `.m4v`
+    /// and other movie containers are not mistaken for still images.
+    static func detect(url: URL) -> MediaKind {
+        if let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .movie) {
+            return .video
+        }
+        return .image
+    }
+}
+
+/// Shared local-file probe used by import and the intro/outro picker.
+enum MediaProbe {
+    static func apply(to asset: inout MediaAsset) {
+        guard let url = asset.fileURL else { return }
+        switch asset.kind {
+        case .image:
+            guard let image = NSImage(contentsOf: url) else {
+                asset.status = .failed
+                return
+            }
+            if let rep = image.representations.first {
+                asset.pixelWidth = rep.pixelsWide
+                asset.pixelHeight = rep.pixelsHigh
+            }
+            asset.isLowResolution = max(asset.pixelWidth, asset.pixelHeight) < 400
+        case .video:
+            let avAsset = AVURLAsset(url: url)
+            let seconds = CMTimeGetSeconds(avAsset.duration)
+            asset.duration = seconds.isFinite ? seconds : 0
+            if let track = avAsset.tracks(withMediaType: .video).first {
+                let size = track.naturalSize.applying(track.preferredTransform)
+                asset.pixelWidth = Int(abs(size.width))
+                asset.pixelHeight = Int(abs(size.height))
+            }
+            asset.isLowResolution = max(asset.pixelWidth, asset.pixelHeight) < 720
+        }
+    }
+}
 
 // MARK: - MediaLibrary
 
@@ -144,28 +187,7 @@ final class MediaLibrary: ObservableObject {
     // MARK: Probe
 
     private func probe(_ asset: inout MediaAsset) {
-        guard let url = asset.fileURL else { return }
-        switch asset.kind {
-        case .image:
-            guard let image = NSImage(contentsOf: url) else {
-                asset.status = .failed
-                return
-            }
-            if let rep = image.representations.first {
-                asset.pixelWidth = rep.pixelsWide
-                asset.pixelHeight = rep.pixelsHigh
-            }
-            asset.isLowResolution = max(asset.pixelWidth, asset.pixelHeight) < 400
-        case .video:
-            let avAsset = AVURLAsset(url: url)
-            asset.duration = CMTimeGetSeconds(avAsset.duration)
-            if let track = avAsset.tracks(withMediaType: .video).first {
-                let size = track.naturalSize.applying(track.preferredTransform)
-                asset.pixelWidth = Int(abs(size.width))
-                asset.pixelHeight = Int(abs(size.height))
-            }
-            asset.isLowResolution = max(asset.pixelWidth, asset.pixelHeight) < 720
-        }
+        MediaProbe.apply(to: &asset)
     }
 
     // MARK: Images
@@ -198,7 +220,11 @@ final class MediaLibrary: ObservableObject {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 640, height: 640)
-        if let cg = try? generator.copyCGImage(at: CMTime(seconds: 1, preferredTimescale: 600), actualTime: nil) {
+        for seconds in [1.0, 0.0] {
+            guard let cg = try? generator.copyCGImage(
+                at: CMTime(seconds: seconds, preferredTimescale: 600),
+                actualTime: nil
+            ) else { continue }
             let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
             imageCache[key] = image
             return image
