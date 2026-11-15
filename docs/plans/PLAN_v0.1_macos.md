@@ -239,7 +239,7 @@ Pick JSON → 검증 → Product → 미디어 다운로드/프로브
 - Ken Burns: 1.00→1.08, 0.5s ease-in-out. 상품 영상은 트림 후 원본 오디오 음소거.
 - 자막: burn-in. 문장이 길면 구두점/어절 기준 2줄, 최대 폭 80%.
 - BGM: 내레이션 구간 -12dB 덕킹(200ms 램프), 페이드 인/아웃 0.5s, 목표 -14 LUFS.
-- 인트로/아웃트로: 2~4초. 기본은 aspect-fill 크롭, 사용자가 letterbox 선택 가능.
+- 인트로/아웃트로: 2.0초/2.5초 고정. 미디어가 없으면 GiftToMe 크림 브랜드 카드, 이미지·영상이 있으면 62% 스크림 위 aspect-fill. 영상은 카드 길이에 맞춰 반복하거나 앞부분을 쓴다. letterbox 선택은 없다.
 - 파일명: `{slug}-{yyyymmdd-HHmm}-{169|916}.mp4`. 같은 실행의 SRT·`-youtube.txt`·`-thumb-{169|916}.png`는 영상과 같은 `{slug}-{yyyymmdd-HHmm}` base를 쓴다. 같은 분에 다시 내보내면 `-2` 카운터가 붙는다.
 
 ## 9. TTS / LLM
