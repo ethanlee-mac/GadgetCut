@@ -218,7 +218,10 @@ struct ExportWindow: View {
                 .font(.system(size: 9.5))
                 .foregroundStyle(Theme.text3)
             Spacer()
-            if let folder = coordinator.jobs.first(where: { $0.state == .done })?.projectURL?.deletingLastPathComponent() {
+            if let folder = coordinator.jobs
+                .first(where: { $0.state == .done })?
+                .outputs.first?
+                .deletingLastPathComponent() {
                 AppButton(title: app.t("batch.openFolder"), systemName: "folder", kind: .ghost) {
                     NSWorkspace.shared.activateFileViewerSelecting([folder])
                 }

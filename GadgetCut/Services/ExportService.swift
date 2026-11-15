@@ -92,6 +92,7 @@ final class ExportService {
                     throw error
                 }
             }
+            try Task.checkCancellation()
         }
 
         // 2. Timeline (intro / outro cards are part of the exported film)
@@ -111,6 +112,7 @@ final class ExportService {
             timeline: timeline,
             prepared: prepared
         )
+        defer { try? fileManager.removeItem(at: audioURL) }
         progress(0.45, "export.stage.audioReady")
 
         // 4. Frames + mux for each requested aspect
@@ -142,10 +144,10 @@ final class ExportService {
                     progress(base + span * fraction * 0.86, key)
                 }
             )
+            defer { try? fileManager.removeItem(at: videoURL) }
             progress(base + span * 0.90, "export.stage.mux")
             let outputURL = uniqueOutputURL(folder: outputFolder, title: project.title, aspect: aspect)
             try await mux(videoURL: videoURL, audioURL: audioURL, to: outputURL)
-            try? fileManager.removeItem(at: videoURL)
             outputs.append(outputURL)
             DebugLogger.shared.perf("Export", "\(aspect.label) → \(outputURL.lastPathComponent)")
         }
@@ -206,7 +208,6 @@ final class ExportService {
         }
 
         progress(1.0, "export.stage.done")
-        try? fileManager.removeItem(at: audioURL)
         if shutsDownTTS {
             await tts.shutdown()
         }
@@ -280,6 +281,15 @@ final class ExportService {
         try? fileManager.removeItem(at: url)
 
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        var completed = false
+        defer {
+            if !completed {
+                // Cancellation or a writer error must not leave a half-written
+                // temp MP4 behind.
+                writer.cancelWriting()
+                try? fileManager.removeItem(at: url)
+            }
+        }
         let settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: Int(size.width),
@@ -360,6 +370,7 @@ final class ExportService {
         }
         let elapsed = Date().timeIntervalSince(started)
         DebugLogger.shared.perf("Export", String(format: "%@ video %.1fs (%d frames, %.1f fps)", aspect.label, elapsed, frameCount, Double(frameCount) / max(elapsed, 0.001)))
+        completed = true
         return url
     }
 
