@@ -4,6 +4,10 @@ import Foundation
 
 /// `.gadgetcut` is a directory package:
 /// project.json + media/ + cache/. Paths inside project.json are relative to the package.
+///
+/// The in-memory `Project` always uses absolute paths so preview and export can
+/// open files directly. `save` copies external media into `media/` and rewrites
+/// those paths to `media/<name>`; `load` turns them back into absolute paths.
 final class ProjectStore {
     private let fileManager = FileManager.default
     private let encoder: JSONEncoder = {
@@ -20,52 +24,29 @@ final class ProjectStore {
 
     func save(_ project: Project, to url: URL) throws {
         var copy = project
-        if fileManager.fileExists(atPath: url.path) {
-            // Saves happen through an NSSavePanel confirmation, which is the user's
-            // overwrite consent. Keep the write atomic per file.
-        } else {
-            try fileManager.createDirectory(at: url, withIntermediateDirectories: true)
-        }
+        try fileManager.createDirectory(at: url, withIntermediateDirectories: true)
         let mediaDir = url.appendingPathComponent("media", isDirectory: true)
         try fileManager.createDirectory(at: mediaDir, withIntermediateDirectories: true)
 
         for productIndex in copy.products.indices {
             for mediaIndex in copy.products[productIndex].media.indices {
-                guard let localPath = copy.products[productIndex].media[mediaIndex].localPath else { continue }
-                let source = URL(fileURLWithPath: localPath)
-                guard fileManager.fileExists(atPath: source.path) else { continue }
-                let ext = source.pathExtension.isEmpty ? "bin" : source.pathExtension
-                let name = "\(MediaLibrary.hash(source.path)).\(ext)"
-                let destination = mediaDir.appendingPathComponent(name)
-                if !fileManager.fileExists(atPath: destination.path) {
-                    try fileManager.copyItem(at: source, to: destination)
-                }
-                copy.products[productIndex].media[mediaIndex].localPath = "media/\(name)"
+                var asset = copy.products[productIndex].media[mediaIndex]
+                try package(&asset, in: mediaDir)
+                copy.products[productIndex].media[mediaIndex] = asset
             }
         }
-        if var intro = copy.intro, let localPath = intro.localPath {
-            let source = URL(fileURLWithPath: localPath)
-            if fileManager.fileExists(atPath: source.path) {
-                let name = "intro.\(source.pathExtension)"
-                let destination = mediaDir.appendingPathComponent(name)
-                if !fileManager.fileExists(atPath: destination.path) {
-                    try fileManager.copyItem(at: source, to: destination)
-                }
-                intro.localPath = "media/\(name)"
-                copy.intro = intro
-            }
+        if var intro = copy.intro {
+            try package(&intro, in: mediaDir, prefix: "intro")
+            copy.intro = intro
         }
-        if var outro = copy.outro, let localPath = outro.localPath {
-            let source = URL(fileURLWithPath: localPath)
-            if fileManager.fileExists(atPath: source.path) {
-                let name = "outro.\(source.pathExtension)"
-                let destination = mediaDir.appendingPathComponent(name)
-                if !fileManager.fileExists(atPath: destination.path) {
-                    try fileManager.copyItem(at: source, to: destination)
-                }
-                outro.localPath = "media/\(name)"
-                copy.outro = outro
-            }
+        if var outro = copy.outro {
+            try package(&outro, in: mediaDir, prefix: "outro")
+            copy.outro = outro
+        }
+        if var bgm = copy.bgm,
+           let packaged = try packagedPath(for: bgm.path, in: mediaDir, prefix: "bgm") {
+            bgm.path = packaged
+            copy.bgm = bgm
         }
 
         copy.updatedAt = Date()
@@ -85,13 +66,103 @@ final class ProjectStore {
         let data = try Data(contentsOf: projectURL)
         var project = try decoder.decode(Project.self, from: data)
         let root = projectURL.deletingLastPathComponent()
+
         for productIndex in project.products.indices {
             for mediaIndex in project.products[productIndex].media.indices {
-                guard let path = project.products[productIndex].media[mediaIndex].localPath,
-                      !path.hasPrefix("/") else { continue }
-                project.products[productIndex].media[mediaIndex].localPath = root.appendingPathComponent(path).path
+                guard let path = project.products[productIndex].media[mediaIndex].localPath else { continue }
+                project.products[productIndex].media[mediaIndex].localPath = absolute(path, root: root)
             }
         }
+        if var intro = project.intro, let path = intro.localPath {
+            intro.localPath = absolute(path, root: root)
+            project.intro = intro
+        }
+        if var outro = project.outro, let path = outro.localPath {
+            outro.localPath = absolute(path, root: root)
+            project.outro = outro
+        }
+        if var bgm = project.bgm {
+            bgm.path = absolute(bgm.path, root: root)
+            project.bgm = bgm
+        }
         return project
+    }
+
+    /// Renames a project without touching its media. The raw JSON is decoded so
+    /// relative `media/...` paths stay relative instead of being rebased.
+    func updateTitle(_ title: String, in packageURL: URL) throws {
+        let projectURL = packageURL.appendingPathComponent("project.json")
+        let data = try Data(contentsOf: projectURL)
+        var project = try decoder.decode(Project.self, from: data)
+        project.title = title
+        project.touch()
+        let updated = try encoder.encode(project)
+        try updated.write(to: projectURL, options: .atomic)
+    }
+
+    // MARK: Packaging
+
+    private func package(_ asset: inout MediaAsset, in mediaDir: URL, prefix: String? = nil) throws {
+        guard let localPath = asset.localPath,
+              let packaged = try packagedPath(for: localPath, in: mediaDir, prefix: prefix) else { return }
+        asset.localPath = packaged
+    }
+
+    /// Returns the package-relative path for `sourcePath`, copying the file when
+    /// it lives outside the package. Files that are already inside `media/` are
+    /// never copied again, so saving the same project repeatedly does not grow
+    /// the package.
+    private func packagedPath(for sourcePath: String, in mediaDir: URL, prefix: String?) throws -> String? {
+        let source = URL(fileURLWithPath: sourcePath).standardizedFileURL
+        let mediaRoot = mediaDir.standardizedFileURL.path
+        if source.path == mediaRoot || source.path.hasPrefix(mediaRoot + "/") {
+            return "media/\(source.lastPathComponent)"
+        }
+        guard fileManager.fileExists(atPath: source.path) else { return nil }
+
+        let ext = source.pathExtension.isEmpty ? "bin" : source.pathExtension
+        let hash = MediaLibrary.hash(source.path)
+        let stem = prefix.map { "\($0)-\(hash)" } ?? hash
+        let name = "\(stem).\(ext)"
+        let destination = mediaDir.appendingPathComponent(name)
+
+        if !fileManager.fileExists(atPath: destination.path) {
+            try fileManager.copyItem(at: source, to: destination)
+        } else if needsRefresh(source: source, destination: destination) {
+            // Copy next to the old file first so a failed copy never removes a
+            // good package file. `replaceItemAt` keeps the swap atomic.
+            let temporary = mediaDir.appendingPathComponent(".tmp-\(UUID().uuidString).\(ext)")
+            defer { try? fileManager.removeItem(at: temporary) }
+            try fileManager.copyItem(at: source, to: temporary)
+            _ = try fileManager.replaceItemAt(destination, withItemAt: temporary)
+        }
+        return "media/\(name)"
+    }
+
+    /// Media downloads reuse the same cache path, so bytes can change while the
+    /// file name stays the same. Compare size and modification time instead of
+    /// assuming an existing package copy is still current.
+    private func needsRefresh(source: URL, destination: URL) -> Bool {
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+        guard let sourceValues = try? source.resourceValues(forKeys: keys),
+              let destinationValues = try? destination.resourceValues(forKeys: keys) else {
+            return true
+        }
+        if let sourceSize = sourceValues.fileSize,
+           let destinationSize = destinationValues.fileSize,
+           sourceSize != destinationSize {
+            return true
+        }
+        if let sourceDate = sourceValues.contentModificationDate,
+           let destinationDate = destinationValues.contentModificationDate,
+           abs(sourceDate.timeIntervalSince(destinationDate)) > 1 {
+            return true
+        }
+        return false
+    }
+
+    private func absolute(_ path: String, root: URL) -> String {
+        guard !path.hasPrefix("/") else { return path }
+        return root.appendingPathComponent(path).standardizedFileURL.path
     }
 }

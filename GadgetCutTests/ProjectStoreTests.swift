@@ -1,0 +1,175 @@
+import XCTest
+@testable import GadgetCut
+
+/// Round-trip tests for the `.gadgetcut` package. These cover the bugs that
+/// made repeated saves grow the package and drop intro/outro/BGM paths.
+final class ProjectStoreTests: XCTestCase {
+    private var root: URL!
+    private let store = ProjectStore()
+    private let manager = FileManager.default
+
+    override func setUpWithError() throws {
+        root = manager.temporaryDirectory
+            .appendingPathComponent("GadgetCutProjectStore-\(UUID().uuidString)", isDirectory: true)
+        try manager.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? manager.removeItem(at: root)
+    }
+
+    // MARK: Save / load
+
+    func testSaveCopiesMediaAndLoadRebasesPaths() throws {
+        let source = try write("hero.jpg", "hero bytes")
+        let asset = MediaAsset(localPath: source.path, kind: .image)
+        let project = Project(
+            title: "Round trip",
+            products: [Product(source: TestFixtures.payload, media: [asset])],
+            scenes: []
+        )
+        let package = root.appendingPathComponent("Round trip.gadgetcut", isDirectory: true)
+
+        try store.save(project, to: package)
+        let loaded = try store.load(from: package)
+
+        let packaged = try XCTUnwrap(loaded.products.first?.media.first?.localPath)
+        XCTAssertTrue(packaged.hasPrefix(package.appendingPathComponent("media").path))
+        XCTAssertEqual(try String(contentsOfFile: packaged, encoding: .utf8), "hero bytes")
+    }
+
+    func testRepeatedSaveDoesNotDuplicatePackagedMedia() throws {
+        let image = try write("hero.jpg", "hero")
+        let video = try write("clip.mp4", "video")
+        let intro = try write("intro.mp4", "intro")
+        let outro = try write("outro.mp4", "outro")
+        let bgm = try write("music.mp3", "music")
+        let media = [
+            MediaAsset(localPath: image.path, kind: .image),
+            MediaAsset(localPath: video.path, kind: .video)
+        ]
+        var project = Project(
+            title: "No duplicates",
+            products: [Product(source: TestFixtures.payload, media: media)],
+            scenes: []
+        )
+        project.intro = MediaAsset(localPath: intro.path, kind: .video)
+        project.outro = MediaAsset(localPath: outro.path, kind: .video)
+        project.bgm = BGMRef(path: bgm.path)
+        let package = root.appendingPathComponent("No duplicates.gadgetcut", isDirectory: true)
+
+        try store.save(project, to: package)
+        let firstCount = try mediaFileNames(in: package).count
+        XCTAssertEqual(firstCount, 5)
+
+        // Opening and saving again must reuse `media/...` files instead of
+        // copying each one under a new hash.
+        let loaded = try store.load(from: package)
+        try store.save(loaded, to: package)
+        XCTAssertEqual(try mediaFileNames(in: package).count, firstCount)
+
+        let twice = try store.load(from: package)
+        XCTAssertEqual(try String(contentsOfFile: XCTUnwrap(twice.intro?.localPath), encoding: .utf8), "intro")
+        XCTAssertEqual(try String(contentsOfFile: XCTUnwrap(twice.outro?.localPath), encoding: .utf8), "outro")
+        XCTAssertEqual(try String(contentsOfFile: XCTUnwrap(twice.bgm?.path), encoding: .utf8), "music")
+    }
+
+    func testIntroOutroAndBGMAreRelativeOnDiskAndAbsoluteInMemory() throws {
+        let intro = try write("intro.mov", "intro")
+        let outro = try write("outro.mov", "outro")
+        let bgm = try write("music.m4a", "bgm")
+        var project = Project(title: "Cards", products: [], scenes: [])
+        project.intro = MediaAsset(localPath: intro.path, kind: .video)
+        project.outro = MediaAsset(localPath: outro.path, kind: .video)
+        project.bgm = BGMRef(path: bgm.path)
+        let package = root.appendingPathComponent("Cards.gadgetcut", isDirectory: true)
+
+        try store.save(project, to: package)
+        let json = try String(contentsOf: package.appendingPathComponent("project.json"), encoding: .utf8)
+        XCTAssertTrue(json.contains("\"media/intro-"))
+        XCTAssertTrue(json.contains("\"media/outro-"))
+        XCTAssertTrue(json.contains("\"media/bgm-"))
+        XCTAssertFalse(json.contains(root.path), "package JSON must not store absolute source paths")
+
+        let loaded = try store.load(from: package)
+        for path in [try XCTUnwrap(loaded.intro?.localPath), try XCTUnwrap(loaded.outro?.localPath), try XCTUnwrap(loaded.bgm?.path)] {
+            XCTAssertTrue(path.hasPrefix("/"), "load must rebase paths for preview/export")
+            XCTAssertTrue(manager.fileExists(atPath: path))
+        }
+    }
+
+    func testReplacingIntroWithSameExtensionUsesNewFile() throws {
+        let first = try write("intro-a.mp4", "first intro")
+        let second = try write("intro-b.mp4", "second intro")
+        let package = root.appendingPathComponent("Replace intro.gadgetcut", isDirectory: true)
+
+        var project = Project(title: "Replace intro", products: [], scenes: [])
+        project.intro = MediaAsset(localPath: first.path, kind: .video)
+        try store.save(project, to: package)
+        let firstPath = try XCTUnwrap(try store.load(from: package).intro?.localPath)
+
+        project.intro = MediaAsset(localPath: second.path, kind: .video)
+        try store.save(project, to: package)
+        let secondPath = try XCTUnwrap(try store.load(from: package).intro?.localPath)
+
+        XCTAssertNotEqual(firstPath, secondPath, "a same-extension replacement must not reuse the old file")
+        XCTAssertEqual(try String(contentsOfFile: secondPath, encoding: .utf8), "second intro")
+    }
+
+    func testChangedSourceIsRepackaged() throws {
+        let source = try write("hero.jpg", "old bytes")
+        let asset = MediaAsset(localPath: source.path, kind: .image)
+        let project = Project(
+            title: "Refresh",
+            products: [Product(source: TestFixtures.payload, media: [asset])],
+            scenes: []
+        )
+        let package = root.appendingPathComponent("Refresh.gadgetcut", isDirectory: true)
+        try store.save(project, to: package)
+
+        try Data("new bytes".utf8).write(to: source)
+        try manager.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(5)],
+            ofItemAtPath: source.path
+        )
+        try store.save(project, to: package)
+
+        let packaged = try XCTUnwrap(try store.load(from: package).products.first?.media.first?.localPath)
+        XCTAssertEqual(try String(contentsOfFile: packaged, encoding: .utf8), "new bytes")
+    }
+
+    func testUpdateTitleKeepsMediaRelative() throws {
+        let source = try write("hero.jpg", "hero")
+        let project = Project(
+            title: "Before",
+            products: [Product(source: TestFixtures.payload, media: [MediaAsset(localPath: source.path, kind: .image)])],
+            scenes: []
+        )
+        let package = root.appendingPathComponent("Before.gadgetcut", isDirectory: true)
+        try store.save(project, to: package)
+
+        try store.updateTitle("After", in: package)
+
+        let loaded = try store.load(from: package)
+        XCTAssertEqual(loaded.title, "After")
+        XCTAssertNotNil(loaded.products.first?.media.first?.localPath)
+        let json = try String(contentsOf: package.appendingPathComponent("project.json"), encoding: .utf8)
+        XCTAssertTrue(json.contains("\"media/"))
+        XCTAssertFalse(json.contains(root.path))
+    }
+
+    // MARK: Helpers
+
+    private func write(_ name: String, _ contents: String) throws -> URL {
+        let directory = root.appendingPathComponent("source", isDirectory: true)
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent(name)
+        try Data(contents.utf8).write(to: url)
+        return url
+    }
+
+    private func mediaFileNames(in package: URL) throws -> [String] {
+        let media = package.appendingPathComponent("media", isDirectory: true)
+        return try manager.contentsOfDirectory(atPath: media.path).filter { !$0.hasPrefix(".") }
+    }
+}

@@ -100,20 +100,67 @@ struct ProjectLibrary {
     func rename(_ entry: Entry, to title: String) throws -> URL {
         let name = sanitize(title)
         let target = root.appendingPathComponent("\(name).gadgetcut", isDirectory: true)
-        guard target.standardizedFileURL != entry.url.standardizedFileURL else { return entry.url }
-        var counter = 2
-        var free = target
-        while FileManager.default.fileExists(atPath: free.path) {
-            free = root.appendingPathComponent("\(name) \(counter).gadgetcut", isDirectory: true)
-            counter += 1
+
+        // The library card reads the title from project.json, not from the
+        // folder name. A folder that already has the requested name still
+        // needs the JSON updated.
+        if target.standardizedFileURL == entry.url.standardizedFileURL {
+            try ProjectStore().updateTitle(name, in: entry.url)
+            NotificationCenter.default.post(name: .projectLibraryChanged, object: nil)
+            return entry.url
         }
-        try FileManager.default.moveItem(at: entry.url, to: free)
-        return free
+
+        let destination: URL
+        if target.path.compare(
+            entry.url.path,
+            options: [.caseInsensitive, .diacriticInsensitive]
+        ) == .orderedSame {
+            // Case-only rename: a direct move is a no-op on a case-insensitive
+            // volume, so route through a temporary name.
+            let temporary = temporaryURL()
+            try FileManager.default.moveItem(at: entry.url, to: temporary)
+            do {
+                try FileManager.default.moveItem(at: temporary, to: target)
+            } catch {
+                try? FileManager.default.moveItem(at: temporary, to: entry.url)
+                throw error
+            }
+            destination = target
+        } else {
+            var counter = 2
+            var free = target
+            while FileManager.default.fileExists(atPath: free.path) {
+                free = root.appendingPathComponent("\(name) \(counter).gadgetcut", isDirectory: true)
+                counter += 1
+            }
+            try FileManager.default.moveItem(at: entry.url, to: free)
+            destination = free
+        }
+
+        do {
+            // Folder name and card title must agree, otherwise the list keeps
+            // showing the old title until the next save.
+            let folderTitle = destination.deletingPathExtension().lastPathComponent
+            try ProjectStore().updateTitle(folderTitle, in: destination)
+        } catch {
+            let rollback = temporaryURL()
+            if (try? FileManager.default.moveItem(at: destination, to: rollback)) != nil {
+                try? FileManager.default.moveItem(at: rollback, to: entry.url)
+            }
+            throw error
+        }
+        NotificationCenter.default.post(name: .projectLibraryChanged, object: nil)
+        return destination
+    }
+
+    private func temporaryURL() -> URL {
+        root.appendingPathComponent(".rename-\(UUID().uuidString).gadgetcut", isDirectory: true)
     }
 
     /// Moves the package to the trash. The user can still recover it there.
     func trash(_ entry: Entry) throws {
         try FileManager.default.trashItem(at: entry.url, resultingItemURL: nil)
+        NotificationCenter.default.post(name: .projectLibraryChanged, object: nil)
     }
 
     func reveal(_ entry: Entry) {
