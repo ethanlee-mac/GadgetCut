@@ -18,7 +18,8 @@ Turn a product JSON into a narrated gadget video on macOS — with your own clon
 - Edit sentences, scene order, media, and duration — no timeline UI required
 - Style captions and drag them directly on the preview (16:9 and 9:16 separately)
 - Add intro/outro clips, BGM with automatic ducking, and free public-domain music
-- Export several projects in a row from one queue
+- Project library in `~/Documents/GadgetCut`, one window per project (T-052)
+- App-wide export queue — keep editing other projects while it runs (T-043/T-053)
 - Export 1080p30 MP4 for YouTube and Shorts
 
 ## Design principles

@@ -22,15 +22,28 @@
 
 | 플로우 | 파일 | 상태 | 비고 |
 |---|---|---|---|
-| 목록 | `features/index.html` | review | T-043/047/048/049 요약 |
-| 링크 가져오기 | `features/01-url-import.html` | review | URL → JSON-LD/Open Graph 추출, 4상태 |
-| 무료 음원 | `features/02-music-catalog.html` | review | Openverse 검색 · 미리듣기 · BGM 사용 |
-| 배치 내보내기 | `features/03-batch-export.html` | review | 큐 · 진행 · 실패 격리 |
-| 번역·더빙 | `features/04-compose-translate.html` | review | 구성 화면 대본 카드 아래 막대 |
+| 목록 | `features/index.html` | approved | T-043/047/048/049 요약 |
+| 링크 가져오기 | `features/01-url-import.html` | approved | URL → JSON-LD/Open Graph 추출, 4상태 |
+| 무료 음원 | `features/02-music-catalog.html` | approved | Openverse 검색 · 미리듣기 · BGM 사용 |
+| 배치 내보내기 | `features/03-batch-export.html` | approved | 큐 · 진행 · 실패 격리 |
+| 번역·더빙 | `features/04-compose-translate.html` | approved | 구성 화면 대본 카드 아래 막대 |
 
 - 토큰은 `editor/tokens.css` 기준을 그대로 **각 파일에 인라인**한다(외부 CSS 의존 0 → 어디서 열어도 그대로 보인다).
 - 언어 `?lang=ko|en`, 상태 `?state=…`(화면별 다름).
-- 구현은 이 목업을 기준으로 했고, 상태 표시(`review`)는 사용자 승인 대기다.
+- 2026-11-15 사용자 승인. 이후 배치 내보내기 창은 전역 내보내기 큐로 통합됐다(아래 Library 참고).
+
+## Library (다중 프로젝트, 2026-11-15)
+
+| 플로우 | 파일 | 상태 | 비고 |
+|---|---|---|---|
+| 목록 | `library/index.html` | review | 라이브러리 → 문서 창 → 내보내기 큐 요약 |
+| 라이브러리 | `library/01-library.html` | review | 카드·검색·이름 변경·휴지통, 시작 화면 |
+| 내보내기 큐 | `library/02-export-queue.html` | review | 전역 1창, 직렬 렌더, 실패 격리 |
+| 문서 창 가져오기 | `library/03-document-import.html` | review | 최근·샘플 제거, 소스 3경로만 |
+
+- 토큰은 features와 같이 각 파일에 인라인한다.
+- 라이브러리 기본 위치: `~/Documents/GadgetCut` (설정에서 변경).
+- 문서 창은 프로젝트마다 하나, 자동 저장도 프로젝트별.
 
 ## 검토 포인트
 

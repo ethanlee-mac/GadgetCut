@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<!-- mockup
+feature: library
+level: L2
+platform: macos
+viewport: 1280x800
+theme: dark
+status: review
+note: 다중 프로젝트 구조 — 라이브러리 · 문서 창(최근/샘플 제거) · 전역 내보내기 큐
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280, initial-scale=1">
+<title>GadgetCut — 다중 프로젝트 목업</title>
+<style>
+:root {
+  --bg: #0b0b10; --surface: #14141b; --elev: #1c1c26; --elev2: #24242f;
+  --stroke: rgba(255,255,255,0.08); --stroke-strong: rgba(255,255,255,0.14);
+  --text: #f5f5f7; --text2: #a1a1aa; --text3: #6b6b76;
+  --accent: #6d5ef8; --accent-soft: rgba(109,94,248,0.16);
+  --cyan: #22d3ee; --success: #30d158; --warning: #ffd60a; --danger: #ff453a;
+  --r-s: 8px; --r-m: 12px; --r-l: 16px;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; -webkit-font-smoothing: antialiased; overflow: auto; }
+a { color: inherit; text-decoration: none; }
+p, h1, h2, h3 { margin: 0; }
+.i { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.page { max-width: 1080px; margin: 0 auto; padding: 40px 32px 60px; }
+.kicker { font-size: 9.5px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+h1 { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; margin-top: 8px; }
+.lead { margin-top: 9px; max-width: 720px; font-size: 12px; line-height: 1.7; color: var(--text2); }
+.lead b { color: var(--text); font-weight: 600; }
+
+.flow { display: flex; align-items: center; gap: 8px; margin-top: 26px; padding: 12px 14px; border: 1px solid var(--stroke); border-radius: var(--r-m); background: var(--surface); font-size: 10.5px; color: var(--text2); flex-wrap: wrap; }
+.flow .node { display: flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 6px; background: var(--elev); border: 1px solid var(--stroke); }
+.flow .node b { color: var(--text); font-weight: 600; }
+.flow .arrow { color: var(--text3); }
+
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 22px; }
+.card { border: 1px solid var(--stroke); border-radius: var(--r-m); background: var(--surface); overflow: hidden; display: flex; flex-direction: column; }
+.thumb { height: 190px; background: var(--bg); border-bottom: 1px solid var(--stroke); position: relative; overflow: hidden; }
+.thumb .chrome { height: 22px; background: var(--surface); border-bottom: 1px solid var(--stroke); display: flex; align-items: center; gap: 4px; padding: 0 8px; }
+.thumb .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--elev2); }
+.thumb .canvas { position: absolute; inset: 22px 0 0; padding: 14px; display: flex; gap: 8px; }
+.mini-card { flex: 1; border: 1px solid var(--stroke); background: var(--surface); border-radius: 6px; padding: 8px; display: flex; flex-direction: column; gap: 5px; }
+.mini-line { height: 5px; border-radius: 3px; background: var(--elev2); }
+.mini-line.w60 { width: 60%; } .mini-line.w40 { width: 40%; } .mini-line.accent { background: var(--accent); opacity: .7; }
+.mini-row { border: 1px solid var(--stroke); background: var(--surface); border-radius: 5px; padding: 7px 8px; display: flex; align-items: center; gap: 6px; }
+.mini-row .bar { height: 3px; border-radius: 99px; background: var(--accent); width: 40%; }
+.mini-row .bar.q { background: var(--elev2); width: 70%; }
+.mini-row .bar.ok { background: var(--success); width: 100%; }
+.mini-pill { font-size: 7px; padding: 1px 5px; border-radius: 99px; background: var(--elev2); color: var(--text3); }
+.body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 8px; }
+.body h2 { font-size: 13px; font-weight: 600; }
+.body p { font-size: 10.5px; color: var(--text3); line-height: 1.6; }
+.links { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+.link { font-size: 9.5px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--stroke); background: var(--elev); color: var(--text2); }
+.link:hover { border-color: var(--stroke-strong); color: var(--text); }
+.link.primary { background: var(--accent); border-color: transparent; color: #fff; }
+.badge { align-self: flex-start; font-size: 8.5px; font-weight: 600; letter-spacing: .03em; padding: 2px 7px; border-radius: 99px; color: #ffe28a; background: rgba(255,214,10,.12); }
+
+.notes { margin-top: 26px; border: 1px solid var(--stroke); border-radius: var(--r-m); background: var(--surface); padding: 16px 18px; }
+.notes h2 { font-size: 12px; font-weight: 600; }
+.notes ul { margin: 10px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; }
+.notes li { font-size: 10.5px; color: var(--text2); line-height: 1.6; display: flex; gap: 8px; }
+.notes li::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); margin-top: 6px; flex: none; }
+.notes b { color: var(--text); font-weight: 600; }
+.foot { margin-top: 18px; font-size: 9.5px; color: var(--text3); }
+kbd { font-family: var(--mono); font-size: 9px; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--stroke-strong); background: var(--elev); }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="kicker">GadgetCut · L2 mockup</div>
+  <h1>다중 프로젝트 작업</h1>
+  <p class="lead">프로젝트 하나가 <b>.gadgetcut 패키지 폴더</b> 하나입니다. 앱은 <b>라이브러리 창</b>에서 시작하고, 프로젝트를 열면 <b>문서 창</b>이 하나씩 생깁니다. 내보내기는 <b>전역 큐 창</b>에서 돌아가므로 내보내는 동안 다른 프로젝트를 계속 편집할 수 있습니다. 최근 목록과 샘플 문서는 없앴습니다.</p>
+
+  <div class="flow">
+    <span class="node"><b>라이브러리</b> ~/Documents/GadgetCut</span>
+    <span class="arrow">→</span>
+    <span class="node"><b>문서 창 A</b> 편집</span>
+    <span class="arrow">→</span>
+    <span class="node"><b>내보내기 큐</b> 백그라운드</span>
+    <span class="arrow">→</span>
+    <span class="node"><b>문서 창 B</b> 동시 편집</span>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="thumb">
+        <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+        <div class="canvas">
+          <div class="mini-card"><div class="mini-line accent" style="width:24px;height:12px"></div><div class="mini-line w60"></div><div class="mini-line w40"></div><div class="mini-line" style="margin-top:auto"></div></div>
+          <div class="mini-card"><div class="mini-line accent" style="width:24px;height:12px"></div><div class="mini-line w60"></div><div class="mini-line w40"></div><div class="mini-line" style="margin-top:auto"></div></div>
+          <div class="mini-card"><div class="mini-line accent" style="width:24px;height:12px"></div><div class="mini-line w60"></div><div class="mini-line w40"></div><div class="mini-line" style="margin-top:auto"></div></div>
+        </div>
+      </div>
+      <div class="body">
+        <span class="badge">review</span>
+        <h2>01 · 라이브러리 (시작 화면)</h2>
+        <p>저장된 패키지를 카드로 보여줍니다. 검색·새 프로젝트·폴더 열기·이름 바꾸기·휴지통. 읽을 수 없는 패키지는 경고 카드로 분리합니다.</p>
+        <div class="links">
+          <a class="link primary" href="01-library.html">카드 목록</a>
+          <a class="link" href="01-library.html?state=empty">빈 상태</a>
+          <a class="link" href="01-library.html?lang=en">English</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="thumb">
+        <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+        <div class="canvas" style="flex-direction:column;gap:6px">
+          <div class="mini-row"><span class="mini-pill">RUN</span><div style="flex:1"><div class="mini-line" style="width:55%;margin-bottom:4px"></div><div class="bar"></div></div></div>
+          <div class="mini-row"><span class="mini-pill">Q</span><div style="flex:1"><div class="mini-line" style="width:40%"></div><div class="bar q" style="margin-top:5px"></div></div></div>
+          <div class="mini-row"><span class="mini-pill">OK</span><div style="flex:1"><div class="mini-line" style="width:45%"></div><div class="bar ok" style="margin-top:5px"></div></div></div>
+        </div>
+      </div>
+      <div class="body">
+        <span class="badge">review</span>
+        <h2>02 · 내보내기 큐 (전역 창)</h2>
+        <p>모든 프로젝트의 내보내기가 한 큐에 쌓입니다. TTS 메모리 때문에 한 번에 하나만 렌더하고, 문서 창은 계속 편집할 수 있습니다.</p>
+        <div class="links">
+          <a class="link primary" href="02-export-queue.html">큐</a>
+          <a class="link" href="02-export-queue.html?state=empty">빈 상태</a>
+          <a class="link" href="02-export-queue.html?lang=en">English</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="grid-column: span 2">
+      <div class="thumb" style="height:230px">
+        <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+        <div class="canvas">
+          <div class="mini-card" style="flex:0 0 130px"><div class="mini-line w60"></div><div class="mini-line w40"></div><div style="margin-top:auto" class="mini-line accent"></div><div class="mini-line"></div><div class="mini-line"></div></div>
+          <div class="mini-card" style="flex:1;align-items:center;justify-content:center;border-style:dashed"><div class="mini-line accent" style="width:28px;height:28px;border-radius:8px"></div><div class="mini-line w40" style="margin-top:8px"></div><div class="mini-line" style="width:70%"></div></div>
+          <div class="mini-card" style="flex:0 0 130px"><div class="mini-line w60"></div><div class="mini-line"></div><div class="mini-line"></div><div class="mini-line w40"></div></div>
+        </div>
+      </div>
+      <div class="body">
+        <span class="badge">review</span>
+        <h2>03 · 문서 창 — 가져오기 (최근·샘플 제거)</h2>
+        <p>왼쪽 '최근' 목록과 샘플 보기 버튼을 없앴습니다. 소스는 <b>Pick JSON · 링크 · Top N</b> 세 가지뿐이고, 프로젝트는 저장할 때 라이브러리에 패키지로 남습니다.</p>
+        <div class="links">
+          <a class="link primary" href="03-document-import.html">빈 상태</a>
+          <a class="link" href="03-document-import.html?state=failed">가져오기 실패</a>
+          <a class="link" href="03-document-import.html?lang=en">English</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <h2>결정과 제약</h2>
+    <ul>
+      <li><b>라이브러리 위치</b>: <code>~/Documents/GadgetCut</code>. 설정에서 바꿀 수 있습니다.</li>
+      <li><b>창 = 문서</b>: 프로젝트마다 자동 저장 파일이 따로 있어 서로 덮어쓰지 않습니다.</li>
+      <li><b>내보내기</b>: <kbd>⇧⌘E</kbd>로 큐 창. 메인 창 상태 표시줄에서도 열 수 있습니다.</li>
+      <li><b>렌더 락</b>: 미리보기와 Export가 동시에 CoreText를 그리면 크래시가 나므로 락은 전역으로 유지합니다. 다른 창 미리보기는 프레임 단위로 기다립니다.</li>
+      <li><b>음성 메모리</b>: 엔진 하나가 수 GB를 쓰므로 Export는 직렬, 음성 서비스는 앱 전체에서 하나만 유지합니다.</li>
+    </ul>
+  </div>
+
+  <div class="foot">각 파일은 외부 CSS 없이 단독으로 열립니다. <code>?lang=ko|en</code>, <code>?state=…</code>.</div>
+</div>
+</body>
+</html>
