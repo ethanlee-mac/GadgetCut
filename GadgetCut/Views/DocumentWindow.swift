@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 // MARK: - DocumentWindow
@@ -27,11 +28,17 @@ struct DocumentWindow: View {
             .environmentObject(model)
             .environmentObject(app)
             .focusedSceneValue(\.documentSession, model)
+            .background(WindowReader { window in
+                model.window = window
+            })
             .onAppear {
                 app.register(model)
                 openIfNeeded()
             }
             .onDisappear {
+                // Closing the window must not lose the last edit while the
+                // 1.5 s autosave debounce is still waiting.
+                model.flushAutosave()
                 app.unregister(model)
             }
     }
@@ -39,5 +46,41 @@ struct DocumentWindow: View {
     private func openIfNeeded() {
         guard let ref, case .open(let url) = ref else { return }
         model.openProject(from: url)
+    }
+}
+
+// MARK: - WindowReader
+
+/// Reports the `NSWindow` that hosts a SwiftUI view. `AppState` uses it to map
+/// focus and close notifications back to the owning `AppModel`.
+private struct WindowReader: NSViewRepresentable {
+    let onChange: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = WindowReaderView()
+        view.onChange = onChange
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        guard let view = nsView as? WindowReaderView else { return }
+        view.onChange = onChange
+        view.report()
+    }
+
+    private final class WindowReaderView: NSView {
+        var onChange: ((NSWindow?) -> Void)?
+        private weak var reportedWindow: NSWindow?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            report()
+        }
+
+        func report() {
+            guard reportedWindow !== window else { return }
+            reportedWindow = window
+            onChange?(window)
+        }
     }
 }

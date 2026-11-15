@@ -95,6 +95,22 @@ final class AppModelAutosaveTests: XCTestCase {
         )
     }
 
+    func testFlushWritesImmediatelyBeforeDebounce() throws {
+        let store = AutosaveStore(directory: directory)
+        let model = makeModel(store: store)
+        model.project = Project(
+            title: "Flush",
+            products: [],
+            scenes: [Scene(kind: .hook, text: "close window", duration: 2)]
+        )
+
+        model.flushAutosave()
+
+        let snapshot = directory.appendingPathComponent("project.json")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: snapshot.path))
+        XCTAssertEqual(try XCTUnwrap(store.load()).title, "Flush")
+    }
+
     // MARK: Helpers
 
     private func makeModel(store: AutosaveStore) -> AppModel {

@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 
@@ -26,10 +27,12 @@ final class AppState: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     init(
-        settingsStore: SettingsStore = .shared,
-        mediaLibrary: MediaLibrary = .shared,
+        settingsStore: SettingsStore? = nil,
+        mediaLibrary: MediaLibrary? = nil,
         exportCoordinator: ExportCoordinator? = nil
     ) {
+        let settingsStore = settingsStore ?? .shared
+        let mediaLibrary = mediaLibrary ?? .shared
         self.settingsStore = settingsStore
         self.mediaLibrary = mediaLibrary
         self.exportCoordinator = exportCoordinator ?? ExportCoordinator(tts: tts)
@@ -44,6 +47,33 @@ final class AppState: ObservableObject {
                 .sink { [weak self] _ in self?.objectWillChange.send() }
                 .store(in: &cancellables)
         }
+
+        // Keep `activeSession` in sync with the frontmost document window, and
+        // flush its debounced autosave before the window goes away.
+        NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
+            .sink { [weak self] note in
+                guard let self,
+                      let window = note.object as? NSWindow,
+                      let session = self.session(hosting: window) else { return }
+                self.activeSession = session
+            }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)
+            .sink { [weak self] note in
+                guard let self,
+                      let window = note.object as? NSWindow,
+                      let session = self.session(hosting: window) else { return }
+                session.flushAutosave()
+                self.unregister(session)
+            }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
+            .sink { [weak self] _ in
+                self?.sessions.compactMap(\.value).forEach { $0.flushAutosave() }
+            }
+            .store(in: &cancellables)
     }
 
     /// The managed folder that holds every project.
@@ -69,7 +99,7 @@ final class AppState: ObservableObject {
     // MARK: Sessions
 
     func register(_ model: AppModel) {
-        sessions.removeAll { $0.value == nil }
+        pruneSessions()
         guard !sessions.contains(where: { $0.value === model }) else { return }
         sessions.append(WeakBox(model))
         activeSession = model
@@ -84,13 +114,43 @@ final class AppState: ObservableObject {
 
     /// Called when a document window becomes the front one.
     func activate(_ model: AppModel) {
+        pruneSessions()
         activeSession = model
+    }
+
+    /// The document window that has this package open, if any.
+    func session(forProject url: URL) -> AppModel? {
+        let target = url.standardizedFileURL
+        return sessions.compactMap(\.value).first { session in
+            session.projectURL?.standardizedFileURL == target
+        }
+    }
+
+    /// True when a document window currently has this package open.
+    func isProjectOpen(_ url: URL) -> Bool {
+        session(forProject: url) != nil
+    }
+
+    /// True while this package is queued or rendering. Renaming or trashing it
+    /// would break the export's absolute media paths.
+    func isProjectExporting(_ url: URL) -> Bool {
+        let target = url.standardizedFileURL
+        return exportCoordinator.jobs.contains { job in
+            job.projectURL?.standardizedFileURL == target && !job.isFinished
+        }
     }
 
     /// How many document windows are open.
     var openSessionCount: Int {
+        sessions.compactMap(\.value).count
+    }
+
+    private func session(hosting window: NSWindow) -> AppModel? {
+        sessions.compactMap(\.value).first { $0.window === window }
+    }
+
+    private func pruneSessions() {
         sessions.removeAll { $0.value == nil }
-        return sessions.count
     }
 }
 

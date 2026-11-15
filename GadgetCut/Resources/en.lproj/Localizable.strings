@@ -675,6 +675,7 @@
 "library.reveal" = "Show in Finder";
 "library.trash" = "Move to Trash";
 "library.error.title" = "The project could not be changed.";
+"library.openGuard" = "Close the project window and wait for any export to finish before renaming or moving this project.";
 "library.scenes" = "{n} scenes";
 
 /* Export queue window */

@@ -93,6 +93,10 @@ final class AppModel: ObservableObject {
     /// The managed folder that holds every project.
     let library: ProjectLibrary
 
+    /// The window that hosts this document. `AppState` uses it to follow focus
+    /// and to flush autosave on close.
+    weak var window: NSWindow?
+
     private var playbackTimer: Timer?
     private var playbackStartedAt = Date()
     private var playbackBase: Double = 0
@@ -490,6 +494,9 @@ final class AppModel: ObservableObject {
     }
 
     private func load(payload: PickPayload) {
+        // Preserve the previous document's last edit before this window turns
+        // into a new project.
+        flushAutosave()
         // A new payload is a new, unsaved project. Keeping the old package
         // URL would make ⌘S overwrite the project that was open before.
         projectURL = nil
@@ -1286,6 +1293,14 @@ final class AppModel: ObservableObject {
 
     // MARK: Project store
 
+    /// Writes the pending edit immediately instead of waiting for the 1.5 s
+    /// debounce. Called when the window closes or the app terminates.
+    func flushAutosave() {
+        guard let project, !project.scenes.isEmpty else { return }
+        autosaveStore.save(project)
+        logger.info("Store", "autosave flushed · \(project.scenes.count) scenes")
+    }
+
     /// Saves the project. Once it lives in the library, saving again just
     /// writes to the same package.
     func saveProject() {
@@ -1329,6 +1344,7 @@ final class AppModel: ObservableObject {
 
     /// Opens a saved project package in this window.
     func openProject(from url: URL) {
+        flushAutosave()
         do {
             let loaded = try projectStore.load(from: url)
             project = loaded

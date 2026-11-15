@@ -23,9 +23,11 @@ struct AppCommands: Commands {
     @FocusedValue(\.documentSession) private var focusedSession
     @Environment(\.openWindow) private var openWindow
 
-    /// The document window the user is working in.
+    /// The document window the user is working in. Menu commands never fall
+    /// back to a background document: pressing ⌘S in the library or export
+    /// window must not silently overwrite another project.
     private var session: AppModel? {
-        focusedSession ?? app.activeSession
+        focusedSession
     }
 
     var body: some Commands {
@@ -103,7 +105,12 @@ struct AppCommands: Commands {
         panel.canChooseDirectories = true
         panel.directoryURL = app.library.root
         if panel.runModal() == .OK, let url = panel.url {
-            openWindow(value: ProjectRef.open(url))
+            if let session = app.session(forProject: url) {
+                session.window?.makeKeyAndOrderFront(nil)
+                app.activate(session)
+            } else {
+                openWindow(value: ProjectRef.open(url))
+            }
         }
     }
 }

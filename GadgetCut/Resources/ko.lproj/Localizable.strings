@@ -675,6 +675,7 @@
 "library.reveal" = "Finder에서 보기";
 "library.trash" = "휴지통으로 이동";
 "library.error.title" = "프로젝트를 변경할 수 없습니다.";
+"library.openGuard" = "이 프로젝트의 창을 닫고 진행 중인 내보내기가 끝난 뒤 이름을 바꾸거나 휴지통으로 이동하세요.";
 "library.scenes" = "{n}개 장면";
 
 /* 내보내기 큐 창 */

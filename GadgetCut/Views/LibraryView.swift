@@ -176,12 +176,11 @@ struct LibraryView: View {
             .foregroundStyle(Theme.text3)
             HStack(spacing: 6) {
                 AppButton(title: app.t("library.open"), systemName: "arrow.up.forward.app", compact: true) {
-                    openWindow(value: ProjectRef.open(entry.url))
+                    open(entry)
                 }
                 Spacer()
                 IconButton(systemName: "pencil", help: app.t("library.rename"), size: 9) {
-                    renameText = entry.title
-                    renaming = entry
+                    beginRename(entry)
                 }
                 IconButton(systemName: "folder", help: app.t("library.reveal"), size: 9) {
                     app.library.reveal(entry)
@@ -201,6 +200,21 @@ struct LibraryView: View {
 
     // MARK: Actions
 
+    private func open(_ entry: ProjectLibrary.Entry) {
+        if let session = app.session(forProject: entry.url) {
+            session.window?.makeKeyAndOrderFront(nil)
+            app.activate(session)
+            return
+        }
+        openWindow(value: ProjectRef.open(entry.url))
+    }
+
+    private func beginRename(_ entry: ProjectLibrary.Entry) {
+        guard canChange(entry) else { return }
+        renameText = entry.title
+        renaming = entry
+    }
+
     private func commitRename() {
         guard let entry = renaming else { return }
         renaming = nil
@@ -213,11 +227,22 @@ struct LibraryView: View {
     }
 
     private func trash(_ entry: ProjectLibrary.Entry) {
+        guard canChange(entry) else { return }
         do {
             try app.library.trash(entry)
             revision += 1
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// The package cannot move while a document has it open or an export is
+    /// still reading its media.
+    private func canChange(_ entry: ProjectLibrary.Entry) -> Bool {
+        guard !app.isProjectOpen(entry.url), !app.isProjectExporting(entry.url) else {
+            errorMessage = app.t("library.openGuard")
+            return false
+        }
+        return true
     }
 }
