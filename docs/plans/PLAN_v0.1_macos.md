@@ -8,7 +8,7 @@
 
 ## 2. 배경과 전략
 ### 2.1 이전 시도의 교훈
-- GiftToMe/GadgetMaker는 웹+맥 모노레포, 마켓 API, 어필리에이트 교체, 발행 파이프라인까지 한 앱에 넣어 **영상이 부기능**이 됐다.
+- 초기 기획은 웹+맥 모노레포, 마켓 API, 어필리에이트 교체, 발행 파이프라인까지 한 앱에 넣어 **영상이 부기능**이 됐다.
 - 최근 출력물은 9.5초·720p·24fps 테스트 클립이었고, 첫 프레임은 정적인 타이틀 카드였다.
 - 사용자가 꼽은 불만 5개: ① 슬라이드쇼 같은 영상 ② 앱의 복잡도 ③ 자막·템플릿 디자인 ④ 수집·링크 안정성 ⑤ 대본·목소리 품질.
 
@@ -242,8 +242,8 @@ Pick JSON → 검증 → Product → 미디어 다운로드/프로브
 ### 9.1 TTS (로컬)
 - 엔진: 기본 **Qwen3-TTS 1.7B**, 선택 **VoxCPM2-8bit**. `TTSEngine`이 `config.json`의 `architecture`(`qwen3_tts`/`voxcpm2`)로 모델을 판정하며, 두 엔진 모두 같은 앱 소유 venv에서 실행한다. Qwen은 `ref.txt` 대본이 필수, Vox는 오디오만으로 클론한다.
 - 모델: 기본 `~/Library/Application Support/GadgetCut/tts/models`를 스캔하고, 사용자가 지정한 모델 폴더(예: `~/Documents/Files/TTS-MLX-Audio-Models/Qwen3-TTS-12Hz-1.7B-Base-MLX`, `.../VoxCPM2-8bit-MLX`)를 읽기 전용으로 참조한다. Vox 경로가 비어 있으면 앱 모델 폴더 → `~/Documents/Files/TTS-MLX-Audio-Models` → `~/Documents/Files`를 자동 탐색한다. 앱 번들·복사 없음.
-- 런타임: 앱 소유 venv `~/Library/Application Support/GadgetCut/tts/venv` (mlx-audio 0.6.5 핀). GadgetMaker venv·모델은 사용하지 않는다.
-- 목소리: `~/Library/Application Support/GadgetCut/tts/voice-ref/ref.wav`+`ref.txt`. 설정 > 음성에서 3~20초(권장 5~15초)를 직접 녹음·재생·교체하며 GadgetMaker에서 복사하지 않는다. 녹음 줄의 `적용된 음성 들어보기`는 현재 엔진·옵션으로 `읽을 대본`을 합성해 바로 재생한다.
+- 런타임: 앱 소유 venv `~/Library/Application Support/GadgetCut/tts/venv` (mlx-audio 0.6.5 핀). 다른 앱의 venv·모델은 사용하지 않는다.
+- 목소리: `~/Library/Application Support/GadgetCut/tts/voice-ref/ref.wav`+`ref.txt`. 설정 > 음성에서 3~20초(권장 5~15초)를 직접 녹음·재생·교체하며 외부에서 복사하지 않는다. 녹음 줄의 `적용된 음성 들어보기`는 현재 엔진·옵션으로 `읽을 대본`을 합성해 바로 재생한다.
 - 프로토콜: 1줄 1JSON (`synth`/`status`/`bye`), stdout 진행 로그. `architecture`에 따라 Qwen/VoxCPM2로 분기한다. `language` 표시값은 사이드카에서 `lang_code=korean/english`로 매핑한다. `ref_text`는 대본 **내용**을 보내고, 경로가 오면 사이드카가 파일을 읽어 변환한다(경로 문자열을 대본으로 쓰면 합성이 깨진다).
 - 엔진 옵션: Qwen은 언어(app/auto/korean/english)·temperature 0.10~1.20·top-p·top-k·repetition penalty·최대 토큰, Vox는 디퓨전 스텝(8~24)·CFG 2.0~4.0·워밍업 패치·최대 토큰·음성 디자인(instruct)을 설정에서 노출한다. 엔진별 섹션만 표시한다.
 - 속도: 두 신경망 엔진 모두 합성 후 `AVAudioUnitTimePitch`로 피치를 유지하며 0.80~1.20×를 적용하고 입력 프레임 비례로 정확히 자른다. `say` 폴백만 기존 rate 방식을 쓴다.

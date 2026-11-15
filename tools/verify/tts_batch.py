@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P0 TTS 검증 — 기존 Qwen3-TTS 데몬을 읽기 전용으로 사용해 문장별 RTF를 측정한다."""
+"""P0 TTS 검증 — 앱 소유 Qwen3-TTS 데몬을 읽기 전용으로 사용해 문장별 RTF를 측정한다."""
 import json
 import os
 import subprocess
@@ -7,10 +7,10 @@ import sys
 import time
 import wave
 
-VENV = os.path.expanduser("~/Library/Application Support/GadgetMaker/tts/venv/bin/python")
-TTS = "/Users/lee/Documents/Apps/GiftToMe/apps/mac/Sources/GadgetMaker/Resources/tts/tts.py"
+VENV = os.path.expanduser("~/Library/Application Support/GadgetCut/tts/venv/bin/python")
+TTS = "/Users/lee/Documents/Apps/GadgetCut/GadgetCut/Resources/tts/tts.py"
 MODEL = "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16"
-REF_AUDIO = os.path.expanduser("~/Library/Application Support/GadgetMaker/tts/voice-ref/ref.wav")
+REF_AUDIO = os.path.expanduser("~/Library/Application Support/GadgetCut/tts/voice-ref/ref.wav")
 REF_TEXT = "안녕하세요. 작은 펌프 하나가 라이딩 중 타이어를 살려줘요. 휴대하기 좋은 미니 핸드 펌프예요."
 
 SENTENCES = [
