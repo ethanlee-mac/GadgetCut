@@ -28,7 +28,8 @@
 | 배치 내보내기 | `features/03-batch-export.html` | review | 큐 · 진행 · 실패 격리 |
 | 번역·더빙 | `features/04-compose-translate.html` | review | 구성 화면 대본 카드 아래 막대 |
 
-- 토큰은 `editor/tokens.css`를 공유한다. 언어 `?lang=ko|en`, 상태 `?state=…`(화면별 다름).
+- 토큰은 `editor/tokens.css` 기준을 그대로 **각 파일에 인라인**한다(외부 CSS 의존 0 → 어디서 열어도 그대로 보인다).
+- 언어 `?lang=ko|en`, 상태 `?state=…`(화면별 다름).
 - 구현은 이 목업을 기준으로 했고, 상태 표시(`review`)는 사용자 승인 대기다.
 
 ## 검토 포인트
