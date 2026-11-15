@@ -4,7 +4,7 @@ import SwiftUI
 // MARK: - SettingsView
 
 struct SettingsView: View {
-    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var app: AppState
     @Environment(\.openWindow) private var openWindow
 
     @State private var tab: SettingsTab = .general
@@ -51,46 +51,46 @@ struct SettingsView: View {
     var body: some View {
         TabView(selection: $tab) {
             generalTab
-                .tabItem { Label(model.t("settings.tab.general"), systemImage: "slider.horizontal.3") }
+                .tabItem { Label(app.t("settings.tab.general"), systemImage: "slider.horizontal.3") }
                 .tag(SettingsTab.general)
             scriptTab
-                .tabItem { Label(model.t("settings.tab.script"), systemImage: "text.bubble") }
+                .tabItem { Label(app.t("settings.tab.script"), systemImage: "text.bubble") }
                 .tag(SettingsTab.script)
             voiceTab
-                .tabItem { Label(model.t("settings.tab.voice"), systemImage: "waveform") }
+                .tabItem { Label(app.t("settings.tab.voice"), systemImage: "waveform") }
                 .tag(SettingsTab.voice)
             outputTab
-                .tabItem { Label(model.t("settings.tab.output"), systemImage: "folder") }
+                .tabItem { Label(app.t("settings.tab.output"), systemImage: "folder") }
                 .tag(SettingsTab.output)
             aboutTab
-                .tabItem { Label(model.t("settings.tab.about"), systemImage: "info.circle") }
+                .tabItem { Label(app.t("settings.tab.about"), systemImage: "info.circle") }
                 .tag(SettingsTab.about)
         }
         .padding(14)
         .onAppear {
-            apiKeyDraft = model.settingsStore.apiKey
+            apiKeyDraft = app.settingsStore.apiKey
             loadReferenceScript()
         }
-        .onChange(of: model.settingsStore.settings.voiceRefTextPath) { _, _ in
+        .onChange(of: app.settingsStore.settings.voiceRefTextPath) { _, _ in
             loadReferenceScript()
         }
-        .confirmationDialog(model.t("settings.voice.recordReplace"), isPresented: $confirmReplaceReference) {
-            Button(model.t("settings.voice.recordReplaceAction"), role: .destructive) {
+        .confirmationDialog(app.t("settings.voice.recordReplace"), isPresented: $confirmReplaceReference) {
+            Button(app.t("settings.voice.recordReplaceAction"), role: .destructive) {
                 startReferenceRecording()
             }
-            Button(model.t("common.cancel"), role: .cancel) {}
+            Button(app.t("common.cancel"), role: .cancel) {}
         } message: {
-            Text(model.t("settings.voice.recordReplaceHint"))
+            Text(app.t("settings.voice.recordReplaceHint"))
         }
-        .confirmationDialog(model.t("settings.reset.confirm"), isPresented: $confirmReset) {
-            Button(model.t("settings.reset.action"), role: .destructive) {
-                model.settingsStore.settings = AppSettings()
+        .confirmationDialog(app.t("settings.reset.confirm"), isPresented: $confirmReset) {
+            Button(app.t("settings.reset.action"), role: .destructive) {
+                app.settingsStore.settings = AppSettings()
                 apiKeyDraft = ""
-                model.settingsStore.saveAPIKey("")
+                app.settingsStore.saveAPIKey("")
                 llmStatus = .idle
                 voiceStatus = .idle
             }
-            Button(model.t("common.cancel"), role: .cancel) {}
+            Button(app.t("common.cancel"), role: .cancel) {}
         }
     }
 
@@ -99,65 +99,65 @@ struct SettingsView: View {
     private var generalTab: some View {
         Form {
             Section {
-                Picker(model.t("settings.language"), selection: binding(\.language)) {
+                Picker(app.t("settings.language"), selection: binding(\.language)) {
                     ForEach(AppLanguage.allCases) { language in
                         Text(language.displayName).tag(language)
                     }
                 }
                 .pickerStyle(.segmented)
             } header: {
-                Text(model.t("settings.general.appearance"))
+                Text(app.t("settings.general.appearance"))
             } footer: {
-                Text(model.t("settings.language.hint"))
+                Text(app.t("settings.language.hint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             Section {
-                TextField(model.t("settings.channel.placeholder"), text: binding(\.channelName))
+                TextField(app.t("settings.channel.placeholder"), text: binding(\.channelName))
                     .textFieldStyle(.roundedBorder)
             } header: {
-                Text(model.t("settings.channel.title"))
+                Text(app.t("settings.channel.title"))
             } footer: {
-                Text(model.t("settings.channel.hint"))
+                Text(app.t("settings.channel.hint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            Section(model.t("settings.general.import")) {
-                Toggle(model.t("settings.autoDownload"), isOn: binding(\.autoDownloadMedia))
-                Toggle(model.t("settings.includeVideo"), isOn: binding(\.includeProductVideo))
-                Toggle(model.t("settings.skipLowRes"), isOn: binding(\.skipLowResolution))
-                Text(model.t("settings.import.hint"))
+            Section(app.t("settings.general.import")) {
+                Toggle(app.t("settings.autoDownload"), isOn: binding(\.autoDownloadMedia))
+                Toggle(app.t("settings.includeVideo"), isOn: binding(\.includeProductVideo))
+                Toggle(app.t("settings.skipLowRes"), isOn: binding(\.skipLowResolution))
+                Text(app.t("settings.import.hint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            Section(model.t("settings.general.canvas")) {
-                Picker(model.t("settings.preset"), selection: binding(\.stylePresetID)) {
+            Section(app.t("settings.general.canvas")) {
+                Picker(app.t("settings.preset"), selection: binding(\.stylePresetID)) {
                     ForEach(StylePreset.all) { preset in
-                        Text(model.t(preset.nameKey)).tag(preset.id)
+                        Text(app.t(preset.nameKey)).tag(preset.id)
                     }
                 }
                 Slider(
                     value: Binding(
-                        get: { model.settingsStore.settings.safeZoneInset },
-                        set: { model.settingsStore.settings.safeZoneInset = $0 }
+                        get: { app.settingsStore.settings.safeZoneInset },
+                        set: { app.settingsStore.settings.safeZoneInset = $0 }
                     ),
                     in: 0.02...0.12,
                     step: 0.01
                 ) {
-                    Text(model.t("settings.safeZone"))
+                    Text(app.t("settings.safeZone"))
                 } minimumValueLabel: {
                     Text("2%").font(.caption2)
                 } maximumValueLabel: {
                     Text("12%").font(.caption2)
                 }
-                Toggle(model.t("settings.introOutro"), isOn: binding(\.useIntroOutro))
+                Toggle(app.t("settings.introOutro"), isOn: binding(\.useIntroOutro))
             }
 
             Section {
-                Button(model.t("settings.reset.title"), role: .destructive) {
+                Button(app.t("settings.reset.title"), role: .destructive) {
                     confirmReset = true
                 }
             }
@@ -169,22 +169,22 @@ struct SettingsView: View {
 
     private var scriptTab: some View {
         Form {
-            Section(model.t("settings.llm.provider")) {
-                TextField(model.t("settings.llm.baseURL"), text: binding(\.llmBaseURL), prompt: Text("https://api.example.com/v1"))
+            Section(app.t("settings.llm.provider")) {
+                TextField(app.t("settings.llm.baseURL"), text: binding(\.llmBaseURL), prompt: Text("https://api.example.com/v1"))
                 HStack(spacing: 6) {
-                    TextField(model.t("settings.llm.model"), text: binding(\.llmModel), prompt: Text("glm-5.3-flash"))
+                    TextField(app.t("settings.llm.model"), text: binding(\.llmModel), prompt: Text("glm-5.3-flash"))
                     Button {
                         Task { await fetchModels() }
                     } label: {
-                        Label(model.t("settings.llm.fetchModels"), systemImage: "arrow.clockwise")
+                        Label(app.t("settings.llm.fetchModels"), systemImage: "arrow.clockwise")
                     }
-                    .disabled(isFetchingModels || model.settingsStore.settings.llmBaseURL.isEmpty)
+                    .disabled(isFetchingModels || app.settingsStore.settings.llmBaseURL.isEmpty)
                     if isFetchingModels {
                         ProgressView().controlSize(.small)
                     }
                 }
-                if !model.settingsStore.settings.llmAvailableModels.isEmpty {
-                    Picker(model.t("settings.llm.modelPicker"), selection: binding(\.llmModel)) {
+                if !app.settingsStore.settings.llmAvailableModels.isEmpty {
+                    Picker(app.t("settings.llm.modelPicker"), selection: binding(\.llmModel)) {
                         ForEach(modelOptions, id: \.self) { id in
                             Text(id).tag(id)
                         }
@@ -196,56 +196,56 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(modelFetchFailed ? .red : .secondary)
                 }
-                Text(model.t("settings.llm.modelsHint"))
+                Text(app.t("settings.llm.modelsHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 HStack {
                     Slider(
                         value: Binding(
-                            get: { model.settingsStore.settings.llmTemperature },
-                            set: { model.settingsStore.settings.llmTemperature = $0 }
+                            get: { app.settingsStore.settings.llmTemperature },
+                            set: { app.settingsStore.settings.llmTemperature = $0 }
                         ),
                         in: 0...1.2,
                         step: 0.05
                     ) {
-                        Text(model.t("settings.llm.temperature"))
+                        Text(app.t("settings.llm.temperature"))
                     }
-                    Text(String(format: "%.2f", model.settingsStore.settings.llmTemperature))
+                    Text(String(format: "%.2f", app.settingsStore.settings.llmTemperature))
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .frame(width: 34, alignment: .trailing)
                 }
-                Text(model.t("settings.llm.lowTemp"))
+                Text(app.t("settings.llm.lowTemp"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            Section(model.t("settings.llm.key")) {
-                SecureField(model.t("settings.llm.keyPlaceholder"), text: $apiKeyDraft)
+            Section(app.t("settings.llm.key")) {
+                SecureField(app.t("settings.llm.keyPlaceholder"), text: $apiKeyDraft)
                     .textContentType(.password)
                 HStack {
-                    Button(model.t("settings.llm.saveKey")) {
-                        model.settingsStore.saveAPIKey(apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines))
-                        llmStatus = .ok(model.t("settings.llm.keySaved"))
+                    Button(app.t("settings.llm.saveKey")) {
+                        app.settingsStore.saveAPIKey(apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines))
+                        llmStatus = .ok(app.t("settings.llm.keySaved"))
                     }
-                    Button(model.t("settings.llm.test")) {
+                    Button(app.t("settings.llm.test")) {
                         Task { await testLLM() }
                     }
                     .disabled(llmStatus == .testing || apiKeyDraft.isEmpty)
                     statusView(llmStatus)
                     Spacer()
                 }
-                Text(model.t("settings.llm.keyHint"))
+                Text(app.t("settings.llm.keyHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            Section(model.t("settings.llm.notes")) {
-                Label(model.t("settings.llm.note1"), systemImage: "checkmark.circle")
+            Section(app.t("settings.llm.notes")) {
+                Label(app.t("settings.llm.note1"), systemImage: "checkmark.circle")
                     .font(.caption)
-                Label(model.t("settings.llm.note2"), systemImage: "checkmark.circle")
+                Label(app.t("settings.llm.note2"), systemImage: "checkmark.circle")
                     .font(.caption)
-                Label(model.t("settings.llm.note3"), systemImage: "info.circle")
+                Label(app.t("settings.llm.note3"), systemImage: "info.circle")
                     .font(.caption)
             }
         }
@@ -255,53 +255,53 @@ struct SettingsView: View {
     // MARK: Voice / TTS
 
     private var voiceTab: some View {
-        let configuration = model.voiceConfiguration
+        let configuration = app.voiceConfiguration
         let report = TTSService().setupReport(configuration: configuration)
         let engine = configuration.engine
         return Form {
-            Section(model.t("settings.voice.engine")) {
-                Picker(model.t("settings.voice.engineLabel"), selection: binding(\.ttsEngine)) {
+            Section(app.t("settings.voice.engine")) {
+                Picker(app.t("settings.voice.engineLabel"), selection: binding(\.ttsEngine)) {
                     ForEach(TTSEngine.allCases) { option in
                         Text(option.displayName).tag(option)
                     }
                 }
                 .pickerStyle(.segmented)
-                Text(model.t("settings.voice.engineHint"))
+                Text(app.t("settings.voice.engineHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            Section(model.t("settings.voice.model")) {
+            Section(app.t("settings.voice.model")) {
                 pathRow(
                     title: engine == .voxcpm2
-                        ? model.t("settings.voice.vox.modelPath")
-                        : model.t("settings.voice.modelPath"),
+                        ? app.t("settings.voice.vox.modelPath")
+                        : app.t("settings.voice.modelPath"),
                     path: engine == .voxcpm2 ? binding(\.ttsVoxModelPath) : binding(\.ttsModelPath),
                     chooseDirectory: true,
                     exists: report.resolvedModelPath != nil
                 )
                 if let resolved = report.resolvedModelPath, report.usesFallbackModel {
                     Label(
-                        (engine == .voxcpm2 && model.settingsStore.settings.ttsVoxModelPath.isEmpty
-                            ? model.t("settings.voice.autoResolved")
-                            : model.t("settings.voice.modelFallback")
+                        (engine == .voxcpm2 && app.settingsStore.settings.ttsVoxModelPath.isEmpty
+                            ? app.t("settings.voice.autoResolved")
+                            : app.t("settings.voice.modelFallback")
                         ).replacingOccurrences(of: "{path}", with: resolved),
                         systemImage: "arrow.triangle.branch"
                     )
                     .font(.caption)
                     .foregroundStyle(.orange)
                 } else if report.resolvedModelPath == nil {
-                    Label(model.t("settings.voice.modelMissing"), systemImage: "exclamationmark.triangle.fill")
+                    Label(app.t("settings.voice.modelMissing"), systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
                 pathRow(
-                    title: model.t("settings.voice.venvPath"),
+                    title: app.t("settings.voice.venvPath"),
                     path: binding(\.ttsVenvPath),
                     chooseDirectory: true,
                     exists: report.pythonPath != nil
                 )
-                Text(model.t(engine == .voxcpm2
+                Text(app.t(engine == .voxcpm2
                     ? "settings.voice.vox.modelHint"
                     : "settings.voice.modelHint"))
                     .font(.caption)
@@ -310,11 +310,11 @@ struct SettingsView: View {
 
             engineOptions(engine)
 
-            Section(model.t("settings.voice.record")) {
-                Text(model.t("settings.voice.recordHint"))
+            Section(app.t("settings.voice.record")) {
+                Text(app.t("settings.voice.recordHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text(model.t("settings.voice.recordScriptLabel"))
+                Text(app.t("settings.voice.recordScriptLabel"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 TextEditor(text: $refScript)
@@ -324,13 +324,13 @@ struct SettingsView: View {
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
                 HStack {
                     Text(
-                        model.t("settings.voice.recordScriptCount")
+                        app.t("settings.voice.recordScriptCount")
                             .replacingOccurrences(of: "{count}", with: "\(refScript.count)")
                     )
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     Spacer()
-                    Text(model.t("settings.voice.recordGuide"))
+                    Text(app.t("settings.voice.recordGuide"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -346,8 +346,8 @@ struct SettingsView: View {
                     } label: {
                         Label(
                             voiceRecorder.isRecording
-                                ? model.t("settings.voice.recordStop")
-                                : model.t("settings.voice.recordStart"),
+                                ? app.t("settings.voice.recordStop")
+                                : app.t("settings.voice.recordStart"),
                             systemImage: voiceRecorder.isRecording ? "stop.circle.fill" : "record.circle"
                         )
                     }
@@ -367,20 +367,20 @@ struct SettingsView: View {
                     Button {
                         voiceRecorder.play(url: referenceURL)
                     } label: {
-                        Label(model.t("settings.voice.recordPlay"), systemImage: "play.circle")
+                        Label(app.t("settings.voice.recordPlay"), systemImage: "play.circle")
                     }
                     .disabled(!referenceExists || voiceRecorder.isRecording)
 
                     Button {
                         testVoice(referenceScript: refScript)
                     } label: {
-                        Label(model.t("settings.voice.recordPreview"), systemImage: "speaker.wave.2")
+                        Label(app.t("settings.voice.recordPreview"), systemImage: "speaker.wave.2")
                     }
                     .disabled(!referenceExists || voiceRecorder.isRecording || voiceRecorder.isPlaying || voiceStatus == .testing)
-                    .help(model.t("settings.voice.recordPreviewHint"))
+                    .help(app.t("settings.voice.recordPreviewHint"))
 
                     if voiceRecorder.isPlaying {
-                        Text(model.t("settings.voice.recordPlaying"))
+                        Text(app.t("settings.voice.recordPlaying"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -389,7 +389,7 @@ struct SettingsView: View {
                 statusView(voiceStatus)
                 if let last = voiceRecorder.lastRecording {
                     Label(
-                        model.t("settings.voice.recordSaved")
+                        app.t("settings.voice.recordSaved")
                             .replacingOccurrences(of: "{seconds}", with: String(format: "%.1f", last.duration)),
                         systemImage: "checkmark.circle.fill"
                     )
@@ -397,25 +397,25 @@ struct SettingsView: View {
                     .foregroundStyle(.green)
                 } else if let duration = referenceDuration {
                     Label(
-                        model.t("settings.voice.recordCurrent")
+                        app.t("settings.voice.recordCurrent")
                             .replacingOccurrences(of: "{seconds}", with: String(format: "%.1f", duration)),
                         systemImage: "waveform"
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 } else {
-                    Text(model.t("settings.voice.recordEmpty"))
+                    Text(app.t("settings.voice.recordEmpty"))
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
                 if let error = recordingError ?? voiceRecorder.lastError {
                     VStack(alignment: .leading, spacing: 4) {
-                        Label(model.localizedError(error), systemImage: "xmark.octagon.fill")
+                        Label(app.localizedError(error), systemImage: "xmark.octagon.fill")
                             .font(.caption)
                             .foregroundStyle(.red)
                         if voiceRecorder.permissionDenied,
                            let settingsURL = VoiceReferenceRecorder.microphoneSettingsURL() {
-                            Button(model.t("settings.voice.openMicSettings")) {
+                            Button(app.t("settings.voice.openMicSettings")) {
                                 NSWorkspace.shared.open(settingsURL)
                             }
                             .font(.caption)
@@ -424,65 +424,65 @@ struct SettingsView: View {
                 }
             }
 
-            Section(model.t("settings.voice.ref")) {
+            Section(app.t("settings.voice.ref")) {
                 pathRow(
-                    title: model.t("settings.voice.refAudio"),
+                    title: app.t("settings.voice.refAudio"),
                     path: binding(\.voiceRefPath),
                     chooseDirectory: false,
                     exists: report.refAudioExists
                 )
                 pathRow(
-                    title: model.t("settings.voice.refText"),
+                    title: app.t("settings.voice.refText"),
                     path: binding(\.voiceRefTextPath),
                     chooseDirectory: false,
                     exists: report.refTextExists
                 )
-                Text(model.t("settings.voice.refHint"))
+                Text(app.t("settings.voice.refHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            Section(model.t("settings.voice.speech")) {
-                Toggle(model.t("settings.voice.fallback"), isOn: binding(\.ttsFallbackEnabled))
+            Section(app.t("settings.voice.speech")) {
+                Toggle(app.t("settings.voice.fallback"), isOn: binding(\.ttsFallbackEnabled))
                 HStack {
                     Slider(
                         value: Binding(
-                            get: { model.settingsStore.settings.ttsSpeed },
-                            set: { model.settingsStore.settings.ttsSpeed = $0 }
+                            get: { app.settingsStore.settings.ttsSpeed },
+                            set: { app.settingsStore.settings.ttsSpeed = $0 }
                         ),
                         in: 0.8...1.2,
                         step: 0.05
                     ) {
-                        Text(model.t("settings.voice.speed"))
+                        Text(app.t("settings.voice.speed"))
                     }
-                    Text(String(format: "%.2f×", model.settingsStore.settings.ttsSpeed))
+                    Text(String(format: "%.2f×", app.settingsStore.settings.ttsSpeed))
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .frame(width: 44, alignment: .trailing)
                 }
-                Text(model.t("settings.voice.speedHint"))
+                Text(app.t("settings.voice.speedHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text(model.t("settings.voice.rtfTarget"))
+                Text(app.t("settings.voice.rtfTarget"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
 
             Section {
-                Toggle(model.t("settings.voice.normalization"), isOn: binding(\.ttsNormalizationEnabled))
+                Toggle(app.t("settings.voice.normalization"), isOn: binding(\.ttsNormalizationEnabled))
                 HStack(spacing: 8) {
-                    Text(model.t("settings.voice.dictionarySource"))
+                    Text(app.t("settings.voice.dictionarySource"))
                         .frame(width: 95, alignment: .leading)
                     Spacer().frame(width: 10)
-                    Text(model.t("settings.voice.dictionarySpoken"))
+                    Text(app.t("settings.voice.dictionarySpoken"))
                     Spacer()
-                    Text(model.t("settings.voice.dictionaryExample"))
+                    Text(app.t("settings.voice.dictionaryExample"))
                         .frame(width: 130, alignment: .leading)
                 }
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 ForEach(
-                    Array(model.settingsStore.settings.pronunciationEntries.enumerated()),
+                    Array(app.settingsStore.settings.pronunciationEntries.enumerated()),
                     id: \.offset
                 ) { index, entry in
                     HStack(spacing: 8) {
@@ -509,37 +509,37 @@ struct SettingsView: View {
                         }
                         .buttonStyle(.borderless)
                         .foregroundStyle(.red)
-                        .help(model.t("settings.voice.dictionaryDelete"))
+                        .help(app.t("settings.voice.dictionaryDelete"))
                     }
                 }
-                if model.settingsStore.settings.pronunciationEntries.isEmpty {
-                    Text(model.t("settings.voice.dictionaryEmpty"))
+                if app.settingsStore.settings.pronunciationEntries.isEmpty {
+                    Text(app.t("settings.voice.dictionaryEmpty"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 HStack(spacing: 5) {
                     TextField(
-                        model.t("settings.voice.dictionarySource"),
+                        app.t("settings.voice.dictionarySource"),
                         text: $newPronunciationSource,
-                        prompt: Text(model.t("settings.voice.dictionarySourcePrompt"))
+                        prompt: Text(app.t("settings.voice.dictionarySourcePrompt"))
                     )
                     .textFieldStyle(.roundedBorder)
                     Image(systemName: "arrow.right")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     TextField(
-                        model.t("settings.voice.dictionarySpoken"),
+                        app.t("settings.voice.dictionarySpoken"),
                         text: $newPronunciationSpoken,
-                        prompt: Text(model.t("settings.voice.dictionarySpokenPrompt"))
+                        prompt: Text(app.t("settings.voice.dictionarySpokenPrompt"))
                     )
                     .textFieldStyle(.roundedBorder)
                     TextField(
-                        model.t("settings.voice.dictionaryExample"),
+                        app.t("settings.voice.dictionaryExample"),
                         text: $newPronunciationExample,
-                        prompt: Text(model.t("settings.voice.dictionaryExamplePrompt"))
+                        prompt: Text(app.t("settings.voice.dictionaryExamplePrompt"))
                     )
                     .textFieldStyle(.roundedBorder)
-                    Button(model.t("settings.voice.dictionaryAdd")) {
+                    Button(app.t("settings.voice.dictionaryAdd")) {
                         addPronunciation()
                     }
                     .disabled(
@@ -553,9 +553,9 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             } header: {
-                Text(model.t("settings.voice.dictionary"))
+                Text(app.t("settings.voice.dictionary"))
             } footer: {
-                Text(model.t("settings.voice.dictionaryHint"))
+                Text(app.t("settings.voice.dictionaryHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -577,28 +577,28 @@ struct SettingsView: View {
 
     private var qwenOptionsSection: some View {
         Section {
-            Picker(model.t("settings.voice.qwen.language"), selection: binding(\.qwenLanguage)) {
-                Text(model.t("settings.voice.qwen.language.app")).tag("app")
-                Text(model.t("settings.voice.qwen.language.auto")).tag("auto")
-                Text(model.t("settings.voice.qwen.language.korean")).tag("korean")
-                Text(model.t("settings.voice.qwen.language.english")).tag("english")
+            Picker(app.t("settings.voice.qwen.language"), selection: binding(\.qwenLanguage)) {
+                Text(app.t("settings.voice.qwen.language.app")).tag("app")
+                Text(app.t("settings.voice.qwen.language.auto")).tag("auto")
+                Text(app.t("settings.voice.qwen.language.korean")).tag("korean")
+                Text(app.t("settings.voice.qwen.language.english")).tag("english")
             }
             sliderRow(
-                title: model.t("settings.voice.qwen.temperature"),
+                title: app.t("settings.voice.qwen.temperature"),
                 value: binding(\.qwenTemperature),
                 range: 0.10...1.20,
                 step: 0.05,
                 format: "%.2f"
             )
             sliderRow(
-                title: model.t("settings.voice.qwen.topP"),
+                title: app.t("settings.voice.qwen.topP"),
                 value: binding(\.qwenTopP),
                 range: 0.50...1.00,
                 step: 0.01,
                 format: "%.2f"
             )
             sliderRow(
-                title: model.t("settings.voice.qwen.repetition"),
+                title: app.t("settings.voice.qwen.repetition"),
                 value: binding(\.qwenRepetitionPenalty),
                 range: 1.0...2.0,
                 step: 0.05,
@@ -610,11 +610,11 @@ struct SettingsView: View {
                 step: 10
             ) {
                 HStack {
-                    Text(model.t("settings.voice.qwen.topK"))
+                    Text(app.t("settings.voice.qwen.topK"))
                     Spacer()
-                    Text(model.settingsStore.settings.qwenTopK == 0
-                        ? model.t("settings.voice.auto")
-                        : "\(model.settingsStore.settings.qwenTopK)")
+                    Text(app.settingsStore.settings.qwenTopK == 0
+                        ? app.t("settings.voice.auto")
+                        : "\(app.settingsStore.settings.qwenTopK)")
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
@@ -625,19 +625,19 @@ struct SettingsView: View {
                 step: 128
             ) {
                 HStack {
-                    Text(model.t("settings.voice.qwen.maxTokens"))
+                    Text(app.t("settings.voice.qwen.maxTokens"))
                     Spacer()
-                    Text(model.settingsStore.settings.qwenMaxTokens == 0
-                        ? model.t("settings.voice.auto")
-                        : "\(model.settingsStore.settings.qwenMaxTokens)")
+                    Text(app.settingsStore.settings.qwenMaxTokens == 0
+                        ? app.t("settings.voice.auto")
+                        : "\(app.settingsStore.settings.qwenMaxTokens)")
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
             }
         } header: {
-            Text(model.t("settings.voice.qwen.options"))
+            Text(app.t("settings.voice.qwen.options"))
         } footer: {
-            Text(model.t("settings.voice.qwen.optionsHint"))
+            Text(app.t("settings.voice.qwen.optionsHint"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -645,13 +645,13 @@ struct SettingsView: View {
 
     private var voxOptionsSection: some View {
         Section {
-            Picker(model.t("settings.voice.vox.steps"), selection: binding(\.voxInferenceSteps)) {
+            Picker(app.t("settings.voice.vox.steps"), selection: binding(\.voxInferenceSteps)) {
                 ForEach([8, 10, 12, 16, 20, 24], id: \.self) { steps in
                     Text("\(steps)").tag(steps)
                 }
             }
             sliderRow(
-                title: model.t("settings.voice.vox.cfg"),
+                title: app.t("settings.voice.vox.cfg"),
                 value: binding(\.voxCFG),
                 range: 2.0...4.0,
                 step: 0.1,
@@ -659,43 +659,43 @@ struct SettingsView: View {
             )
             Stepper(value: binding(\.voxWarmupPatches), in: 0...4) {
                 HStack {
-                    Text(model.t("settings.voice.vox.warmup"))
+                    Text(app.t("settings.voice.vox.warmup"))
                     Spacer()
-                    Text(model.settingsStore.settings.voxWarmupPatches == 0
-                        ? model.t("settings.voice.off")
-                        : "\(model.settingsStore.settings.voxWarmupPatches)")
+                    Text(app.settingsStore.settings.voxWarmupPatches == 0
+                        ? app.t("settings.voice.off")
+                        : "\(app.settingsStore.settings.voxWarmupPatches)")
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
             }
             Stepper(value: binding(\.voxMaxTokens), in: 0...4096, step: 128) {
                 HStack {
-                    Text(model.t("settings.voice.vox.maxTokens"))
+                    Text(app.t("settings.voice.vox.maxTokens"))
                     Spacer()
-                    Text(model.settingsStore.settings.voxMaxTokens == 0
-                        ? model.t("settings.voice.auto")
-                        : "\(model.settingsStore.settings.voxMaxTokens)")
+                    Text(app.settingsStore.settings.voxMaxTokens == 0
+                        ? app.t("settings.voice.auto")
+                        : "\(app.settingsStore.settings.voxMaxTokens)")
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
             }
-            Toggle(model.t("settings.voice.vox.design"), isOn: binding(\.voxVoiceDesignEnabled))
-            if model.settingsStore.settings.voxVoiceDesignEnabled {
+            Toggle(app.t("settings.voice.vox.design"), isOn: binding(\.voxVoiceDesignEnabled))
+            if app.settingsStore.settings.voxVoiceDesignEnabled {
                 TextField(
-                    model.t("settings.voice.vox.designPrompt"),
+                    app.t("settings.voice.vox.designPrompt"),
                     text: binding(\.voxVoiceDesign),
                     axis: .vertical
                 )
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(2...4)
-                Text(model.t("settings.voice.vox.designHint"))
+                Text(app.t("settings.voice.vox.designHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         } header: {
-            Text(model.t("settings.voice.vox.options"))
+            Text(app.t("settings.voice.vox.options"))
         } footer: {
-            Text(model.t("settings.voice.vox.optionsHint"))
+            Text(app.t("settings.voice.vox.optionsHint"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -723,54 +723,75 @@ struct SettingsView: View {
 
     private var outputTab: some View {
         Form {
-            Section(model.t("settings.output.folder")) {
+            Section(app.t("settings.library.folder")) {
                 HStack {
-                    TextField(model.t("settings.output.folder"), text: binding(\.outputFolder))
+                    TextField(app.t("settings.library.folder"), text: binding(\.libraryPath))
                         .textFieldStyle(.roundedBorder)
-                    Button(model.t("common.choose")) {
-                        chooseFolder(into: \.outputFolder)
+                    Button(app.t("common.choose")) {
+                        chooseFolder(into: \.libraryPath)
                     }
                     Button {
-                        NSWorkspace.shared.open(URL(fileURLWithPath: model.settingsStore.settings.outputFolder))
+                        let url = URL(fileURLWithPath: app.settingsStore.settings.libraryPath)
+                        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+                        NSWorkspace.shared.open(url)
                     } label: {
                         Image(systemName: "arrow.up.forward.app")
                     }
-                    .help(model.t("settings.output.reveal"))
+                    .help(app.t("settings.library.reveal"))
                 }
-                Text(model.t("settings.output.hint"))
+                Text(app.t("settings.library.hint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            Section(model.t("settings.output.bgm")) {
-                Toggle(model.t("settings.output.ducking"), isOn: binding(\.bgmDucking))
+            Section(app.t("settings.output.folder")) {
+                HStack {
+                    TextField(app.t("settings.output.folder"), text: binding(\.outputFolder))
+                        .textFieldStyle(.roundedBorder)
+                    Button(app.t("common.choose")) {
+                        chooseFolder(into: \.outputFolder)
+                    }
+                    Button {
+                        NSWorkspace.shared.open(URL(fileURLWithPath: app.settingsStore.settings.outputFolder))
+                    } label: {
+                        Image(systemName: "arrow.up.forward.app")
+                    }
+                    .help(app.t("settings.output.reveal"))
+                }
+                Text(app.t("settings.output.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section(app.t("settings.output.bgm")) {
+                Toggle(app.t("settings.output.ducking"), isOn: binding(\.bgmDucking))
                 HStack {
                     Slider(
                         value: Binding(
-                            get: { model.settingsStore.settings.bgmVolumeDB },
-                            set: { model.settingsStore.settings.bgmVolumeDB = $0 }
+                            get: { app.settingsStore.settings.bgmVolumeDB },
+                            set: { app.settingsStore.settings.bgmVolumeDB = $0 }
                         ),
                         in: -40 ... -6,
                         step: 1
                     ) {
-                        Text(model.t("settings.output.bgmLevel"))
+                        Text(app.t("settings.output.bgmLevel"))
                     }
-                    Text("\(Int(model.settingsStore.settings.bgmVolumeDB)) dB")
+                    Text("\(Int(app.settingsStore.settings.bgmVolumeDB)) dB")
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .frame(width: 50, alignment: .trailing)
                 }
-                Text(model.t("settings.output.bgmHint"))
+                Text(app.t("settings.output.bgmHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            Section(model.t("settings.output.export")) {
-                LabeledContent(model.t("settings.output.aspects"), value: "16:9 · 9:16")
-                LabeledContent(model.t("settings.output.fps"), value: "30 fps")
-                LabeledContent(model.t("settings.output.codec"), value: "H.264 High · AAC 192 kbps")
-                LabeledContent(model.t("settings.output.loudness"), value: "−14 LUFS")
-                Text(model.t("settings.output.exportHint"))
+            Section(app.t("settings.output.export")) {
+                LabeledContent(app.t("settings.output.aspects"), value: "16:9 · 9:16")
+                LabeledContent(app.t("settings.output.fps"), value: "30 fps")
+                LabeledContent(app.t("settings.output.codec"), value: "H.264 High · AAC 192 kbps")
+                LabeledContent(app.t("settings.output.loudness"), value: "−14 LUFS")
+                Text(app.t("settings.output.exportHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -786,7 +807,7 @@ struct SettingsView: View {
             AppLogo(size: 56)
             Text("GadgetCut")
                 .font(.system(size: 20, weight: .semibold))
-            Text(model.t("settings.about.tagline"))
+            Text(app.t("settings.about.tagline"))
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
             Text("v\(Bundle.main.shortVersion) · build \(Bundle.main.buildNumber)")
@@ -797,23 +818,23 @@ struct SettingsView: View {
 
             VStack(spacing: 5) {
                 LabeledContent("Bundle ID", value: "com.borasarang.GadgetCut")
-                LabeledContent(model.t("settings.about.platform"), value: "macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
-                LabeledContent(model.t("settings.about.license"), value: "MIT")
-                LabeledContent(model.t("settings.about.distribution"), value: model.t("settings.about.directOnly"))
+                LabeledContent(app.t("settings.about.platform"), value: "macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
+                LabeledContent(app.t("settings.about.license"), value: "MIT")
+                LabeledContent(app.t("settings.about.distribution"), value: app.t("settings.about.directOnly"))
             }
             .frame(width: 380)
 
             HStack(spacing: 8) {
-                Button(model.t("settings.about.openLogs")) {
+                Button(app.t("settings.about.openLogs")) {
                     NSWorkspace.shared.activateFileViewerSelecting([DebugLogger.logFileURL])
                 }
-                Button(model.t("toolbar.debug")) {
+                Button(app.t("toolbar.debug")) {
                     openWindow(id: "debug")
                 }
             }
             .padding(.top, 2)
 
-            Text(model.t("settings.about.note"))
+            Text(app.t("settings.about.note"))
                 .font(.system(size: 10))
                 .foregroundStyle(.tertiary)
                 .multilineTextAlignment(.center)
@@ -828,8 +849,8 @@ struct SettingsView: View {
 
     private func binding<T>(_ keyPath: WritableKeyPath<AppSettings, T>) -> Binding<T> {
         Binding(
-            get: { model.settingsStore.settings[keyPath: keyPath] },
-            set: { model.settingsStore.settings[keyPath: keyPath] = $0 }
+            get: { app.settingsStore.settings[keyPath: keyPath] },
+            set: { app.settingsStore.settings[keyPath: keyPath] = $0 }
         )
     }
 
@@ -839,18 +860,18 @@ struct SettingsView: View {
     ) -> Binding<String> {
         Binding(
             get: {
-                guard model.settingsStore.settings.pronunciationEntries.indices.contains(index) else { return "" }
-                return model.settingsStore.settings.pronunciationEntries[index][keyPath: keyPath]
+                guard app.settingsStore.settings.pronunciationEntries.indices.contains(index) else { return "" }
+                return app.settingsStore.settings.pronunciationEntries[index][keyPath: keyPath]
             },
             set: { value in
-                guard model.settingsStore.settings.pronunciationEntries.indices.contains(index) else { return }
-                model.settingsStore.settings.pronunciationEntries[index][keyPath: keyPath] = value
+                guard app.settingsStore.settings.pronunciationEntries.indices.contains(index) else { return }
+                app.settingsStore.settings.pronunciationEntries[index][keyPath: keyPath] = value
             }
         )
     }
 
     private var referenceURL: URL {
-        URL(fileURLWithPath: model.settingsStore.settings.voiceRefPath)
+        URL(fileURLWithPath: app.settingsStore.settings.voiceRefPath)
     }
 
     private var referenceExists: Bool {
@@ -863,8 +884,8 @@ struct SettingsView: View {
     }
 
     private var modelOptions: [String] {
-        var options = model.settingsStore.settings.llmAvailableModels
-        let current = model.settingsStore.settings.llmModel
+        var options = app.settingsStore.settings.llmAvailableModels
+        let current = app.settingsStore.settings.llmModel
         if !current.isEmpty, !options.contains(current) {
             options.insert(current, at: 0)
         }
@@ -877,7 +898,7 @@ struct SettingsView: View {
                 Text(title)
                 Spacer()
                 Label(
-                    exists ? model.t("settings.voice.present") : model.t("settings.voice.absent"),
+                    exists ? app.t("settings.voice.present") : app.t("settings.voice.absent"),
                     systemImage: exists ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
                 )
                 .font(.caption)
@@ -887,7 +908,7 @@ struct SettingsView: View {
                 TextField(title, text: path)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 10, design: .monospaced))
-                Button(model.t("common.choose")) {
+                Button(app.t("common.choose")) {
                     if chooseDirectory {
                         chooseFolder(into: nil, direct: path)
                     } else {
@@ -906,7 +927,7 @@ struct SettingsView: View {
         case .testing:
             HStack(spacing: 5) {
                 ProgressView().controlSize(.small)
-                Text(model.t("settings.test.testing")).font(.caption).foregroundStyle(.secondary)
+                Text(app.t("settings.test.testing")).font(.caption).foregroundStyle(.secondary)
             }
         case .ok(let text):
             Label(text, systemImage: "checkmark.circle.fill")
@@ -931,7 +952,7 @@ struct SettingsView: View {
         panel.canCreateDirectories = true
         if panel.runModal() == .OK, let url = panel.url {
             if let keyPath {
-                model.settingsStore.settings[keyPath: keyPath] = url.path
+                app.settingsStore.settings[keyPath: keyPath] = url.path
             } else {
                 direct?.wrappedValue = url.path
             }
@@ -953,10 +974,10 @@ struct SettingsView: View {
     private func testLLM() async {
         llmStatus = .testing
         let key = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        model.settingsStore.saveAPIKey(key)
+        app.settingsStore.saveAPIKey(key)
         do {
-            guard let base = LLMModelCatalog.modelsURL(baseURL: model.settingsStore.settings.llmBaseURL) else {
-                llmStatus = .failed(model.t("error.net.badURL"))
+            guard let base = LLMModelCatalog.modelsURL(baseURL: app.settingsStore.settings.llmBaseURL) else {
+                llmStatus = .failed(app.t("error.net.badURL"))
                 return
             }
             var request = URLRequest(url: base)
@@ -964,19 +985,19 @@ struct SettingsView: View {
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse else {
-                llmStatus = .failed(model.t("settings.llm.test.noHTTP"))
+                llmStatus = .failed(app.t("settings.llm.test.noHTTP"))
                 return
             }
             if (200..<300).contains(http.statusCode) {
                 llmStatus = .ok("HTTP \(http.statusCode) · \(data.count) B")
-                model.logger.info("Settings", "LLM endpoint OK · HTTP \(http.statusCode)")
+                app.logger.info("Settings", "LLM endpoint OK · HTTP \(http.statusCode)")
             } else {
                 llmStatus = .failed("HTTP \(http.statusCode)")
-                model.logger.warn("Settings", "LLM endpoint HTTP \(http.statusCode)")
+                app.logger.warn("Settings", "LLM endpoint HTTP \(http.statusCode)")
             }
         } catch {
             llmStatus = .failed(error.localizedDescription)
-            model.logger.warn("Settings", "LLM check failed: \(error.localizedDescription)")
+            app.logger.warn("Settings", "LLM check failed: \(error.localizedDescription)")
         }
     }
 
@@ -987,13 +1008,13 @@ struct SettingsView: View {
         modelFetchMessage = nil
         defer { isFetchingModels = false }
 
-        guard let url = LLMModelCatalog.modelsURL(baseURL: model.settingsStore.settings.llmBaseURL) else {
+        guard let url = LLMModelCatalog.modelsURL(baseURL: app.settingsStore.settings.llmBaseURL) else {
             modelFetchFailed = true
-            modelFetchMessage = model.t("error.net.badURL")
+            modelFetchMessage = app.t("error.net.badURL")
             return
         }
         let draft = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        let key = draft.isEmpty ? model.settingsStore.apiKey : draft
+        let key = draft.isEmpty ? app.settingsStore.apiKey : draft
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
         if !key.isEmpty {
@@ -1004,7 +1025,7 @@ struct SettingsView: View {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse else {
                 throw NSError(domain: "GadgetCut.LLM", code: 0, userInfo: [
-                    NSLocalizedDescriptionKey: model.t("settings.llm.test.noHTTP")
+                    NSLocalizedDescriptionKey: app.t("settings.llm.test.noHTTP")
                 ])
             }
             guard (200..<300).contains(http.statusCode) else {
@@ -1013,33 +1034,33 @@ struct SettingsView: View {
                 ])
             }
             let models = try LLMModelCatalog.parse(data)
-            model.settingsStore.settings.llmAvailableModels = models
-            modelFetchMessage = model.t("settings.llm.modelsLoaded")
+            app.settingsStore.settings.llmAvailableModels = models
+            modelFetchMessage = app.t("settings.llm.modelsLoaded")
                 .replacingOccurrences(of: "{count}", with: "\(models.count)")
-            model.logger.info("Settings", "LLM models fetched · \(models.count) · \(url.absoluteString)")
+            app.logger.info("Settings", "LLM models fetched · \(models.count) · \(url.absoluteString)")
         } catch {
             modelFetchFailed = true
-            modelFetchMessage = model.t("settings.llm.modelsFailed") + " " + error.localizedDescription
-            model.logger.warn("Settings", "LLM model fetch failed: \(error.localizedDescription)")
+            modelFetchMessage = app.t("settings.llm.modelsFailed") + " " + error.localizedDescription
+            app.logger.warn("Settings", "LLM model fetch failed: \(error.localizedDescription)")
         }
     }
 
     private func loadReferenceScript() {
-        let path = model.settingsStore.settings.voiceRefTextPath
+        let path = app.settingsStore.settings.voiceRefTextPath
         guard loadedScriptPath != path else { return }
         loadedScriptPath = path
         if let text = try? String(contentsOfFile: path, encoding: .utf8),
            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             refScript = text
         } else {
-            refScript = model.t("settings.voice.recordScriptDefault")
+            refScript = app.t("settings.voice.recordScriptDefault")
         }
     }
 
     private func startReferenceRecording() {
         recordingError = nil
         voiceRecorder.clearError()
-        let settings = model.settingsStore.settings
+        let settings = app.settingsStore.settings
         let audioURL = URL(fileURLWithPath: settings.voiceRefPath)
         let textURL = URL(fileURLWithPath: settings.voiceRefTextPath)
         Task { @MainActor in
@@ -1052,10 +1073,10 @@ struct SettingsView: View {
                 loadedScriptPath = settings.voiceRefTextPath
             } catch let appError as AppError {
                 recordingError = appError
-                model.logger.error("Settings", "\(appError.code) reference recording failed: \(appError.detail)")
+                app.logger.error("Settings", "\(appError.code) reference recording failed: \(appError.detail)")
             } catch {
                 recordingError = AppError(.audio, 6, messageKey: "error.audio.recording", detail: error.localizedDescription)
-                model.logger.error("Settings", "reference recording failed: \(error.localizedDescription)")
+                app.logger.error("Settings", "reference recording failed: \(error.localizedDescription)")
             }
         }
     }
@@ -1065,34 +1086,34 @@ struct SettingsView: View {
         let spoken = newPronunciationSpoken.trimmingCharacters(in: .whitespacesAndNewlines)
         let example = newPronunciationExample.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !source.isEmpty, !spoken.isEmpty else { return }
-        let entries = model.settingsStore.settings.pronunciationEntries
+        let entries = app.settingsStore.settings.pronunciationEntries
         guard !entries.contains(where: { $0.source.caseInsensitiveCompare(source) == .orderedSame }) else {
-            dictionaryNotice = model.t("settings.voice.dictionaryDuplicate")
+            dictionaryNotice = app.t("settings.voice.dictionaryDuplicate")
             return
         }
-        model.settingsStore.settings.pronunciationEntries.append(
+        app.settingsStore.settings.pronunciationEntries.append(
             PronunciationEntry(source: source, spoken: spoken, example: example)
         )
         newPronunciationSource = ""
         newPronunciationSpoken = ""
         newPronunciationExample = ""
-        dictionaryNotice = model.t("settings.voice.dictionaryAdded")
+        dictionaryNotice = app.t("settings.voice.dictionaryAdded")
             .replacingOccurrences(of: "{source}", with: source)
             .replacingOccurrences(of: "{spoken}", with: spoken)
-        model.logger.info("Settings", "pronunciation entry added · \(source) → \(spoken)")
+        app.logger.info("Settings", "pronunciation entry added · \(source) → \(spoken)")
     }
 
     private func removePronunciation(_ entry: PronunciationEntry) {
-        model.settingsStore.settings.pronunciationEntries.removeAll { $0.id == entry.id }
+        app.settingsStore.settings.pronunciationEntries.removeAll { $0.id == entry.id }
         dictionaryNotice = nil
-        model.logger.info("Settings", "pronunciation entry removed · \(entry.source)")
+        app.logger.info("Settings", "pronunciation entry removed · \(entry.source)")
     }
 
     private func testVoice(referenceScript: String? = nil) {
         guard voiceStatus != .testing else { return }
         voiceStatus = .testing
-        let settings = model.settingsStore.settings
-        let language = model.settingsStore.language
+        let settings = app.settingsStore.settings
+        let language = app.settingsStore.language
         let script = referenceScript?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let sentence = script.isEmpty
             ? L10n.string("settings.voice.testSentence", language: language)
@@ -1115,7 +1136,7 @@ struct SettingsView: View {
                     voicePreview = sound
                     sound.play()
                 }
-                model.logger.info(
+                app.logger.info(
                     "Settings",
                     String(format: "voice test %@ · %.1fs audio · %.1fs wall · fallback=%@",
                            engine, result.duration, wall, result.usedFallback ? "yes" : "no")
@@ -1123,11 +1144,11 @@ struct SettingsView: View {
             } catch {
                 await service.shutdown()
                 if let appError = error as? AppError {
-                    voiceStatus = .failed(model.localizedError(appError))
+                    voiceStatus = .failed(app.localizedError(appError))
                 } else {
                     voiceStatus = .failed(error.localizedDescription)
                 }
-                model.logger.warn("Settings", "voice test failed: \(error.localizedDescription)")
+                app.logger.warn("Settings", "voice test failed: \(error.localizedDescription)")
             }
         }
     }

@@ -58,15 +58,9 @@ struct ImportView: View {
                         optionRow(model.t("import.option.skip.title"), hint: model.t("import.option.skip.hint"),
                                   isOn: binding(\.skipLowResolution))
                     } else {
-                        SectionLabel(text: model.t("import.recent.title"))
-                        Button {
-                            model.loadSample()
-                        } label: {
-                            recentRow(name: SampleLibrary.fileName, when: model.t("import.recent.justNow"))
-                        }
-                        .buttonStyle(.plain)
+                        SectionLabel(text: model.t("import.source.empty.title"))
                         Hint(text: model.t("import.empty.pasteHint"))
-                            .padding(.top, 2)
+                        Hint(text: model.t("import.empty.hint"))
                     }
                 }
                 .padding(14)
@@ -87,10 +81,6 @@ struct ImportView: View {
                     model.openRoundupPanel()
                 }
                 .help(model.t("import.roundup.help"))
-                AppButton(title: model.t("import.button.sample"), systemName: "sparkles",
-                          kind: .ghost, compact: true, wide: true) {
-                    model.loadSample()
-                }
             }
             .padding(10)
         }
@@ -127,18 +117,6 @@ struct ImportView: View {
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 9).fill(Theme.elevated))
         .overlay(RoundedRectangle(cornerRadius: 9).stroke(model.report?.blockingCount ?? 0 > 0 ? Theme.danger.opacity(0.3) : Theme.stroke, lineWidth: 1))
-    }
-
-    private func recentRow(name: String, when: String) -> some View {
-        HStack(spacing: 7) {
-            Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(Theme.text3)
-            Text(name).font(.system(size: 10)).foregroundStyle(Theme.text2).lineLimit(1)
-            Spacer()
-            Text(when).font(.system(size: 8.5, design: .monospaced)).foregroundStyle(Theme.text3)
-        }
-        .padding(.horizontal, 6)
-        .frame(height: 30)
-        .contentShape(Rectangle())
     }
 
     private func optionRow(_ title: String, hint: String, isOn: Binding<Bool>) -> some View {
@@ -213,14 +191,6 @@ struct ImportView: View {
                 }
                 .padding(.top, 2)
                 Hint(text: model.t("import.roundup.help"), size: 9)
-                HStack(spacing: 5) {
-                    Text(model.t("import.empty.firstTime")).font(.system(size: 10)).foregroundStyle(Theme.text3)
-                    Button(model.t("import.button.exploreSample")) { model.loadSample() }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color(hex: 0xB3A9FF))
-                }
-                .padding(.top, 3)
             }
             .padding(28)
             .background(
@@ -347,9 +317,6 @@ struct ImportView: View {
                 HStack(spacing: 8) {
                     AppButton(title: model.t("import.error.retry"), systemName: "arrow.clockwise", kind: .primary) {
                         model.openJSONPanel()
-                    }
-                    AppButton(title: model.t("import.button.sample"), systemName: "sparkles") {
-                        model.loadSample()
                     }
                     AppButton(title: model.t("toolbar.debug"), systemName: "ladybug", kind: .ghost) {
                         model.showDebugPanel = true
@@ -791,12 +758,6 @@ struct ImportView: View {
                 checkRow(ImportCheck(severity: .ok, titleKey: "import.support.video", detail: "MP4 · H.264 / HEVC"))
                 checkRow(ImportCheck(severity: .warning, titleKey: "import.support.hls", detail: model.t("import.support.hls.detail")))
             }
-            PanelDivider()
-            SectionLabel(text: model.t("import.sample.title"))
-            Hint(text: model.t("import.sample.detail"))
-            AppButton(title: model.t("import.button.sample"), systemName: "sparkles", compact: true) {
-                model.loadSample()
-            }
         }
     }
 
@@ -809,7 +770,7 @@ struct ImportView: View {
                 Badge(text: model.t("import.json.readonly"), color: Theme.text2)
                 Badge(text: "v2", color: Theme.success)
                 Spacer()
-                Text(model.sourceName ?? SampleLibrary.fileName)
+                Text(model.sourceName ?? "")
                     .font(.system(size: 9, design: .monospaced))
                     .foregroundStyle(Theme.text3)
                 AppButton(title: model.t("common.copy"), systemName: "doc.on.doc", kind: .ghost, compact: true) {

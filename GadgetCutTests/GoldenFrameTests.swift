@@ -69,9 +69,8 @@ final class GoldenFrameTests: XCTestCase {
 
     private func makeProject() throws -> Project {
         let heroURL = try XCTUnwrap(
-            Bundle.main.url(forResource: "product-hero", withExtension: "jpg", subdirectory: "SampleMedia")
-                ?? Bundle.main.url(forResource: "product-hero", withExtension: "jpg"),
-            "bundled sample media missing"
+            TestFixtures.mediaURL("product-hero", extension: "jpg"),
+            "test fixture media missing"
         )
         var hero = MediaAsset(localPath: heroURL.path, kind: .image)
         hero.status = .ready
@@ -79,7 +78,7 @@ final class GoldenFrameTests: XCTestCase {
         hero.pixelHeight = 1200
         hero.fileName = "product-hero.jpg"
 
-        let product = Product(source: SampleLibrary.payload, media: [hero])
+        let product = Product(source: TestFixtures.payload, media: [hero])
         let scenes = cases.map { item -> Scene in
             var scene = Scene(
                 productID: product.id,

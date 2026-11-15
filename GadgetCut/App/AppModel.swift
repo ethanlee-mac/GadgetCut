@@ -62,16 +62,11 @@ final class AppModel: ObservableObject {
     @Published var isPlaying = false
     /// Non-nil while playback is limited to one scene.
     @Published private(set) var scenePreviewID: UUID?
-    @Published var exportPhase: ExportPhase = .idle
     @Published var exportAspectChoice: ExportAspectChoice = .current
-    @Published private(set) var lastExportAspects: [Aspect] = []
-    @Published private(set) var exportSidecarURLs: [URL] = []
-    @Published var exportStartedAt: Date?
-    @Published var exportRenderStartedAt: Date?
-    @Published var showExportSheet = false
+    /// Where the project package lives, once it is saved.
+    @Published private(set) var projectURL: URL?
     /// URL import sheet (WKWebView based product page extraction).
     @Published var showURLImport = false
-    @Published var exportUsedFallbackVoice = false
     @Published var banner: AppError?
     @Published var showDebugPanel = false
     /// Translation (dubbing) state for the compose screen.
@@ -93,14 +88,17 @@ final class AppModel: ObservableObject {
     let autosaveStore: AutosaveStore
     let subtitlePresetStore: SubtitlePresetStore
     let logger = DebugLogger.shared
+    /// Export queue shared by every window.
+    let exportCoordinator: ExportCoordinator
+    /// The managed folder that holds every project.
+    let library: ProjectLibrary
 
     private var playbackTimer: Timer?
     private var playbackStartedAt = Date()
     private var playbackBase: Double = 0
     private var playbackLimit: Double?
     private var cancellables = Set<AnyCancellable>()
-    private var exportTask: Task<Void, Never>?
-    private let previewTTS = TTSService()
+    private let previewTTS: TTSService
     private var voicePreviewSound: NSSound?
     /// The files used by the last Top N import, so a retry does not ask the
     /// user to pick them again.
@@ -108,8 +106,8 @@ final class AppModel: ObservableObject {
 
     convenience init() {
         self.init(
-            settingsStore: SettingsStore(),
-            mediaLibrary: MediaLibrary(),
+            settingsStore: .shared,
+            mediaLibrary: .shared,
             scriptService: ScriptService(),
             projectStore: ProjectStore(),
             autosaveStore: AutosaveStore()
@@ -121,13 +119,19 @@ final class AppModel: ObservableObject {
          scriptService: ScriptService,
          projectStore: ProjectStore,
          autosaveStore: AutosaveStore = AutosaveStore(),
-         subtitlePresetStore: SubtitlePresetStore = SubtitlePresetStore()) {
+         subtitlePresetStore: SubtitlePresetStore = SubtitlePresetStore(),
+         exportCoordinator: ExportCoordinator? = nil,
+         library: ProjectLibrary = ProjectLibrary(),
+         tts: TTSService? = nil) {
         self.settingsStore = settingsStore
         self.mediaLibrary = mediaLibrary
         self.scriptService = scriptService
         self.projectStore = projectStore
         self.autosaveStore = autosaveStore
         self.subtitlePresetStore = subtitlePresetStore
+        self.library = library
+        self.previewTTS = tts ?? TTSService()
+        self.exportCoordinator = exportCoordinator ?? ExportCoordinator(tts: self.previewTTS)
         // Settings is a nested observable object. Forward its changes so screens
         // observing AppModel refresh when the language, paths, or toggles change.
         settingsStore.objectWillChange
@@ -136,16 +140,6 @@ final class AppModel: ObservableObject {
         logger.info("App", "GadgetCut \(Bundle.main.shortVersion) launched · lang=\(settingsStore.language.resolvedCode)")
         subtitlePresets = subtitlePresetStore.load()
         logger.info("Preset", "subtitle presets loaded · \(subtitlePresets.count)")
-
-        // Restore the last in-progress project after a crash or relaunch.
-        if let restored = autosaveStore.load(), !restored.scenes.isEmpty {
-            project = restored
-            step = .compose
-            selectedSceneID = restored.scenes.first?.id
-            selectedImportProductID = restored.product?.id
-            aspect = restored.aspect
-            logger.info("Store", "autosave restored · \(restored.scenes.count) scenes · \(restored.products.count) products")
-        }
 
         $project
             .dropFirst()
@@ -289,34 +283,25 @@ final class AppModel: ObservableObject {
 
     var canExport: Bool {
         guard let project, !project.scenes.isEmpty, step == .finish else { return false }
-        if case .rendering = exportPhase { return false }
-        if case .preparing = exportPhase { return false }
-        return true
+        return !isExporting
     }
 
+    /// True while this project sits in the export queue or is rendering.
     var isExporting: Bool {
-        switch exportPhase {
-        case .preparing, .rendering: return true
-        default: return false
-        }
+        guard let project else { return false }
+        return exportCoordinator.isExporting(projectID: project.id)
     }
 
+    /// Progress of this project's export, 0...1.
     var exportProgress: Double {
-        switch exportPhase {
-        case .preparing: return 0
-        case .rendering(let progress, _): return progress
-        default: return 0
-        }
+        guard let project, let job = exportCoordinator.job(forProject: project.id) else { return 0 }
+        return job.progress
     }
 
-    var exportMessageKey: String {
-        switch exportPhase {
-        case .preparing: return "export.preparing"
-        case .rendering(_, let message): return message
-        case .finished: return "export.stage.done"
-        case .failed: return "error.render.export"
-        case .idle: return ""
-        }
+    /// The export job of this project, if there is one.
+    var exportJob: ExportCoordinator.Job? {
+        guard let project else { return nil }
+        return exportCoordinator.job(forProject: project.id)
     }
 
     /// Aspects resolved from the picker. `.current` follows the preview so
@@ -325,10 +310,10 @@ final class AppModel: ObservableObject {
         exportAspectChoice.aspects(current: aspect)
     }
 
-    /// The aspects actually rendered by the last export. Used by the HUD and
-    /// completion sheet so a single-aspect run does not claim both files exist.
+    /// The ratios this window will render. The export window shows the same
+    /// summary for the queued job.
     var renderedAspects: [Aspect] {
-        lastExportAspects.isEmpty ? exportAspects : lastExportAspects
+        exportAspects
     }
 
     var exportAspectSummary: String {
@@ -342,25 +327,8 @@ final class AppModel: ObservableObject {
         return t("export.sheet.message.single").replacingOccurrences(of: "{r}", with: only.label)
     }
 
-    var exportURLs: [URL] {
-        if case .finished(let urls) = exportPhase { return urls }
-        return []
-    }
-
-    /// Video first, then SRT/TXT/PNG extras. The completion sheet and Reveal
-    /// in Finder show the whole set.
-    var exportFileURLs: [URL] {
-        exportURLs + exportSidecarURLs
-    }
 
     // MARK: Import
-
-    func loadSample() {
-        logger.info("Import", "[FEATURE] load sample")
-        sourceName = SampleLibrary.fileName
-        sourceURL = nil
-        load(payload: SampleLibrary.payload, isSample: true)
-    }
 
     func openJSONPanel() {
         let panel = NSOpenPanel()
@@ -456,18 +424,16 @@ final class AppModel: ObservableObject {
         scriptSource = nil
         step = .importStep
         logger.info("Import", "roundup assembled · \(products.count) products · \(newProject.scenes.count) scenes")
-        Task { await resolveMedia(isSample: false) }
+        Task { await resolveMedia() }
     }
 
     /// Retry button on the import error/check panel. Roundups remember their
-    /// file list; single imports use the source file; samples reload themselves.
+    /// file list; single imports use the source file.
     func reloadSource() {
         if !roundupURLs.isEmpty {
             openRoundup(urls: roundupURLs)
         } else if let sourceURL {
             openJSON(sourceURL)
-        } else {
-            loadSample()
         }
     }
 
@@ -485,7 +451,7 @@ final class AppModel: ObservableObject {
                 project = nil
                 return
             }
-            load(payload: payload, isSample: false)
+            load(payload: payload)
         } catch let error as AppError {
             failImport(error)
         } catch {
@@ -509,7 +475,7 @@ final class AppModel: ObservableObject {
             }
             sourceName = t("import.source.clipboard")
             sourceURL = nil
-            load(payload: payload, isSample: false)
+            load(payload: payload)
         } catch let error as AppError {
             failImport(error)
         } catch {
@@ -520,10 +486,14 @@ final class AppModel: ObservableObject {
     /// Entry point for payloads that did not come from a file (URL extraction).
     func importPayload(_ payload: PickPayload, name: String) {
         sourceName = name
-        load(payload: payload, isSample: false)
+        load(payload: payload)
     }
 
-    private func load(payload: PickPayload, isSample: Bool) {
+    private func load(payload: PickPayload) {
+        // A new payload is a new, unsaved project. Keeping the old package
+        // URL would make ⌘S overwrite the project that was open before.
+        projectURL = nil
+        autosaveStore.resetTarget()
         let validation = PickImportService.validate(payload)
         report = validation
         guard validation.blockingError == nil else {
@@ -531,13 +501,7 @@ final class AppModel: ObservableObject {
             project = nil
             return
         }
-        var product = PickImportService.makeProduct(from: payload)
-        if isSample {
-            for index in product.media.indices where product.media[index].fileName.contains("ugreen") {
-                product.media[index].suspectedWrongProduct = true
-                product.media[index].isSelected = false
-            }
-        }
+        let product = PickImportService.makeProduct(from: payload)
         var newProject = PickImportService.makeProject(from: product)
         newProject.stylePresetID = settingsStore.settings.stylePresetID
         newProject.subtitle.styles = [
@@ -554,14 +518,14 @@ final class AppModel: ObservableObject {
         scriptSource = nil
         step = .importStep
 
-        Task { await resolveMedia(isSample: isSample) }
+        Task { await resolveMedia() }
     }
 
-    private func resolveMedia(isSample: Bool) async {
+    private func resolveMedia() async {
         guard var working = project else { return }
         let total = max(working.products.count, 1)
         importPhase = .loading(progress: 0.15, message: t("import.loading.media"))
-        let allowDownload = settingsStore.settings.autoDownloadMedia && !isSample
+        let allowDownload = settingsStore.settings.autoDownloadMedia
         for (offset, product) in working.products.enumerated() {
             if total > 1 {
                 let message = t("import.loading.mediaItem")
@@ -1322,21 +1286,32 @@ final class AppModel: ObservableObject {
 
     // MARK: Project store
 
+    /// Saves the project. Once it lives in the library, saving again just
+    /// writes to the same package.
     func saveProject() {
         guard let project else { return }
-        let panel = NSSavePanel()
-        panel.title = t("project.save.title")
-        panel.nameFieldStringValue = "\(project.title).gadgetcut"
-        panel.allowedContentTypes = [.gadgetCutProject]
-        if panel.runModal() == .OK, let url = panel.url {
-            do {
-                try projectStore.save(project, to: url)
-                logger.info("Store", "saved \(url.lastPathComponent)")
-            } catch {
-                let appError = AppError(.store, 1, messageKey: "error.store.project", detail: error.localizedDescription)
-                banner = appError
-                logger.error("Store", "\(appError.code) \(error.localizedDescription)")
-            }
+        let target: URL
+        if let projectURL {
+            target = projectURL
+        } else {
+            let panel = NSSavePanel()
+            panel.title = t("project.save.title")
+            panel.nameFieldStringValue = "\(project.title).gadgetcut"
+            panel.allowedContentTypes = [.gadgetCutProject]
+            panel.directoryURL = library.root
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            target = url
+        }
+        do {
+            try projectStore.save(project, to: target)
+            projectURL = target
+            autosaveStore.setTarget(target.appendingPathComponent("autosave.json"))
+            logger.info("Store", "saved \(target.lastPathComponent)")
+            NotificationCenter.default.post(name: .projectLibraryChanged, object: nil)
+        } catch {
+            let appError = AppError(.store, 1, messageKey: "error.store.project", detail: error.localizedDescription)
+            banner = appError
+            logger.error("Store", "\(appError.code) \(error.localizedDescription)")
         }
     }
 
@@ -1346,127 +1321,51 @@ final class AppModel: ObservableObject {
         panel.allowedContentTypes = [.gadgetCutProject]
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
+        panel.directoryURL = library.root
         if panel.runModal() == .OK, let url = panel.url {
-            do {
-                let loaded = try projectStore.load(from: url)
-                project = loaded
-                step = .compose
-                selectedSceneID = loaded.scenes.first?.id
-                selectedImportProductID = loaded.product?.id
-                importPhase = .ready
-                report = nil
-                sourceName = url.lastPathComponent
-                logger.info("Store", "opened \(url.lastPathComponent) · \(loaded.scenes.count) scenes · \(loaded.products.count) products")
-            } catch {
-                let appError = AppError(.store, 1, messageKey: "error.store.project", detail: error.localizedDescription)
-                banner = appError
-                logger.error("Store", "\(appError.code) \(error.localizedDescription)")
-            }
+            openProject(from: url)
+        }
+    }
+
+    /// Opens a saved project package in this window.
+    func openProject(from url: URL) {
+        do {
+            let loaded = try projectStore.load(from: url)
+            project = loaded
+            projectURL = url
+            step = .compose
+            selectedSceneID = loaded.scenes.first?.id
+            selectedImportProductID = loaded.product?.id
+            importPhase = .ready
+            report = nil
+            sourceName = url.deletingPathExtension().lastPathComponent
+            autosaveStore.setTarget(url.appendingPathComponent("autosave.json"))
+            logger.info("Store", "opened \(url.lastPathComponent) · \(loaded.scenes.count) scenes · \(loaded.products.count) products")
+        } catch {
+            let appError = AppError(.store, 1, messageKey: "error.store.project", detail: error.localizedDescription)
+            banner = appError
+            logger.error("Store", "\(appError.code) \(error.localizedDescription)")
         }
     }
 
     // MARK: Export
 
+    /// Hands the project to the app-wide export queue. The document window
+    /// stays usable while the export runs.
     func startExport() {
         guard canExport, let project else { return }
         let aspects = exportAspects
         guard !aspects.isEmpty else { return }
-        // The preview and the exporter both draw with CoreText; letting the
-        // preview timer run during export races the background renderer.
-        pause()
-        exportTask?.cancel()
-        exportUsedFallbackVoice = false
-        showExportSheet = false
-        lastExportAspects = aspects
-        exportSidecarURLs = []
-        exportStartedAt = Date()
-        exportRenderStartedAt = nil
-        exportPhase = .preparing
-        logger.info("Export", "[FEATURE] start · \(project.scenes.count) scenes · \(project.title) · \(aspects.map(\.label).joined(separator: "+"))")
-
-        let settings = settingsStore.settings
-        let language = settingsStore.language
-        let exporter = ExportService()
-        exportTask = Task { [weak self] in
-            do {
-                let result = try await exporter.export(
-                    project: project,
-                    settings: settings,
-                    language: language,
-                    aspects: aspects
-                ) { fraction, message in
-                    Task { @MainActor [weak self] in
-                        guard let self, self.isExporting else { return }
-                        if fraction >= 0.45, self.exportRenderStartedAt == nil {
-                            self.exportRenderStartedAt = Date()
-                        }
-                        self.exportPhase = .rendering(progress: fraction, message: message)
-                    }
-                }
-                guard !Task.isCancelled else { return }
-                self?.finishExport(result)
-            } catch is CancellationError {
-                self?.logger.warn("Export", "cancelled")
-                self?.exportPhase = .idle
-                self?.exportStartedAt = nil
-                self?.exportRenderStartedAt = nil
-            } catch let error as AppError {
-                self?.failExport(error)
-            } catch {
-                self?.failExport(AppError(.render, 1, messageKey: "error.render.export", detail: error.localizedDescription))
-            }
-        }
+        exportCoordinator.enqueue(
+            project: project,
+            projectURL: projectURL,
+            aspects: aspects,
+            settings: settingsStore.settings,
+            language: settingsStore.language
+        )
+        logger.info("Export", "queued · \(project.scenes.count) scenes · \(project.title) · \(aspects.map(\.label).joined(separator: "+"))")
     }
 
-    func cancelExport() {
-        exportTask?.cancel()
-        exportTask = nil
-        exportPhase = .idle
-        exportStartedAt = nil
-        exportRenderStartedAt = nil
-        logger.warn("Export", "cancelled by user")
-    }
-
-    private func finishExport(_ result: ExportService.Result) {
-        if var project {
-            for index in project.scenes.indices {
-                if let duration = result.sceneDurations[project.scenes[index].id] {
-                    project.scenes[index].duration = duration
-                }
-            }
-            project.touch()
-            self.project = project
-        }
-        exportUsedFallbackVoice = result.usedFallbackVoice
-        exportSidecarURLs = result.sidecars
-        exportPhase = .finished(urls: result.urls)
-        exportStartedAt = nil
-        exportRenderStartedAt = nil
-        showExportSheet = true
-        if result.usedFallbackVoice {
-            logger.warn("Export", "finished with macOS say fallback for at least one sentence")
-        }
-        logger.info("Export", "finished · \(result.urls.map(\.lastPathComponent).joined(separator: ", ")) · \(String(format: "%.1fs", result.totalDuration))")
-    }
-
-    private func failExport(_ error: AppError) {
-        exportPhase = .failed(error)
-        exportStartedAt = nil
-        exportRenderStartedAt = nil
-        banner = error
-        logger.error("Export", "\(error.code) \(error.detail)")
-    }
-
-    func revealExport() {
-        let urls = exportFileURLs
-        guard !urls.isEmpty else { return }
-        NSWorkspace.shared.activateFileViewerSelecting(urls)
-    }
-
-    func dismissExportSheet() {
-        showExportSheet = false
-        exportPhase = .idle
-    }
 
     func dismissBanner() {
         banner = nil
@@ -1475,7 +1374,9 @@ final class AppModel: ObservableObject {
     func resetToEmpty() {
         pause()
         project = nil
+        projectURL = nil
         autosaveStore.clear()
+        autosaveStore.resetTarget()
         report = nil
         importPhase = .empty
         scriptPhase = .idle

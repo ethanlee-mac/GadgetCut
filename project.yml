@@ -37,10 +37,7 @@ targets:
         excludes:
           - "**/*.md"
           - "GadgetCut.entitlements"
-          - "Resources/SampleMedia/**"
           - "Resources/prompts/**"
-      - path: GadgetCut/Resources/SampleMedia
-        type: folder
       - path: GadgetCut/Resources/prompts
         type: folder
       - path: GadgetCut/Resources/tts
@@ -61,6 +58,8 @@ targets:
     platform: macOS
     sources:
       - path: GadgetCutTests
+      - path: GadgetCutTests/Fixtures/SampleMedia
+        type: folder
     dependencies:
       - target: GadgetCut
     settings:

@@ -4,7 +4,7 @@ import SwiftUI
 // MARK: - DebugPanel
 
 struct DebugPanel: View {
-    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var app: AppState
     @ObservedObject private var logger = DebugLogger.shared
 
     @State private var search = ""
@@ -40,7 +40,7 @@ struct DebugPanel: View {
         HStack(spacing: 10) {
             AppLogo(size: 26)
             VStack(alignment: .leading, spacing: 1) {
-                Text(model.t("debug.title"))
+                Text(app.t("debug.title"))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.text)
                 Text("GadgetCut v\(Bundle.main.shortVersion) · \(ProcessInfo.processInfo.operatingSystemVersionString)")
@@ -61,15 +61,16 @@ struct DebugPanel: View {
     // MARK: Diagnostics
 
     private var diagnostics: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: 4), spacing: 1) {
+        let session = app.activeSession
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: 4), spacing: 1) {
             metric("memory", value: String(format: "%.0f MB", memoryMB), color: memoryMB <= 300 ? Theme.success : Theme.warning)
-            metric("step", value: model.step.titleKey.replacingOccurrences(of: "step.", with: "").uppercased(), color: Theme.accent)
-            metric("scenes", value: "\(model.scenes.count) · \(String(format: "%.1fs", model.timeline.totalDuration))", color: Theme.text)
-            metric("media", value: "\(model.product?.media.filter { $0.status == .ready }.count ?? 0)/\(model.product?.media.count ?? 0)", color: Theme.cyan)
-            metric("model", value: fileState(model.settingsStore.settings.ttsModelPath), color: fileColor(model.settingsStore.settings.ttsModelPath))
-            metric("ref", value: fileState(model.settingsStore.settings.voiceRefPath), color: fileColor(model.settingsStore.settings.voiceRefPath))
-            metric("preset", value: StylePreset.named(model.project?.stylePresetID ?? model.settingsStore.settings.stylePresetID).id, color: Theme.text2)
-            metric("aspect", value: model.aspect.label, color: Theme.text2)
+            metric("windows", value: "\(app.openSessionCount)", color: Theme.accent)
+            metric("step", value: session?.step.titleKey.replacingOccurrences(of: "step.", with: "").uppercased() ?? "—", color: Theme.accent)
+            metric("scenes", value: session.map { "\($0.scenes.count) · \(String(format: "%.1fs", $0.timeline.totalDuration))" } ?? "—", color: Theme.text)
+            metric("media", value: session.map { "\($0.product?.media.filter { $0.status == .ready }.count ?? 0)/\($0.product?.media.count ?? 0)" } ?? "—", color: Theme.cyan)
+            metric("model", value: fileState(app.settingsStore.settings.ttsModelPath), color: fileColor(app.settingsStore.settings.ttsModelPath))
+            metric("ref", value: fileState(app.settingsStore.settings.voiceRefPath), color: fileColor(app.settingsStore.settings.voiceRefPath))
+            metric("preset", value: StylePreset.named(session?.project?.stylePresetID ?? app.settingsStore.settings.stylePresetID).id, color: Theme.text2)
         }
         .background(Color.white.opacity(0.06))
     }
@@ -98,7 +99,7 @@ struct DebugPanel: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 9))
                     .foregroundStyle(Theme.text3)
-                TextField(model.t("debug.search"), text: $search)
+                TextField(app.t("debug.search"), text: $search)
                     .textFieldStyle(.plain)
                     .font(.system(size: 10))
                     .frame(width: 150)
@@ -108,7 +109,7 @@ struct DebugPanel: View {
             .background(RoundedRectangle(cornerRadius: 5).fill(Theme.elevated))
 
             Picker("", selection: $level) {
-                Text(model.t("debug.all")).tag(LogLevel?.none)
+                Text(app.t("debug.all")).tag(LogLevel?.none)
                 ForEach(LogLevel.allCases, id: \.self) { item in
                     Text(item.rawValue).tag(LogLevel?.some(item))
                 }
@@ -118,7 +119,7 @@ struct DebugPanel: View {
             .controlSize(.small)
             .frame(width: 86)
 
-            Toggle(model.t("debug.autoScroll"), isOn: $autoScroll)
+            Toggle(app.t("debug.autoScroll"), isOn: $autoScroll)
                 .toggleStyle(.checkbox)
                 .font(.system(size: 9))
                 .foregroundStyle(Theme.text2)
@@ -134,7 +135,7 @@ struct DebugPanel: View {
                     copied = false
                 }
             } label: {
-                Label(copied ? model.t("debug.copied") : model.t("debug.copy"), systemImage: "doc.on.doc")
+                Label(copied ? app.t("debug.copied") : app.t("debug.copy"), systemImage: "doc.on.doc")
                     .font(.system(size: 9))
             }
             .buttonStyle(.borderless)
@@ -142,7 +143,7 @@ struct DebugPanel: View {
             Button {
                 saveLog()
             } label: {
-                Label(model.t("debug.save"), systemImage: "square.and.arrow.down")
+                Label(app.t("debug.save"), systemImage: "square.and.arrow.down")
                     .font(.system(size: 9))
             }
             .buttonStyle(.borderless)
@@ -150,7 +151,7 @@ struct DebugPanel: View {
             Button {
                 NSWorkspace.shared.activateFileViewerSelecting([DebugLogger.logFileURL])
             } label: {
-                Label(model.t("debug.reveal"), systemImage: "folder")
+                Label(app.t("debug.reveal"), systemImage: "folder")
                     .font(.system(size: 9))
             }
             .buttonStyle(.borderless)
@@ -158,7 +159,7 @@ struct DebugPanel: View {
             Button(role: .destructive) {
                 logger.clear()
             } label: {
-                Label(model.t("debug.clear"), systemImage: "trash")
+                Label(app.t("debug.clear"), systemImage: "trash")
                     .font(.system(size: 9))
             }
             .buttonStyle(.borderless)
@@ -235,7 +236,7 @@ struct DebugPanel: View {
                 Badge(text: level.rawValue, color: levelColor(level))
             }
             Spacer()
-            Text(model.t("debug.logPath"))
+            Text(app.t("debug.logPath"))
                 .font(.system(size: 8.5))
                 .foregroundStyle(Theme.text3)
             Text(DebugLogger.logFileURL.path)
@@ -272,15 +273,15 @@ struct DebugPanel: View {
 
     private func saveLog() {
         let panel = NSSavePanel()
-        panel.title = model.t("debug.save")
+        panel.title = app.t("debug.save")
         panel.nameFieldStringValue = "GadgetCut-debug.log"
         panel.allowedContentTypes = [.plainText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try logger.exportText().write(to: url, atomically: true, encoding: .utf8)
-            model.logger.info("Debug", "log exported · \(url.lastPathComponent)")
+            app.logger.info("Debug", "log exported · \(url.lastPathComponent)")
         } catch {
-            model.logger.error("Debug", "log export failed: \(error.localizedDescription)")
+            app.logger.error("Debug", "log export failed: \(error.localizedDescription)")
         }
     }
 

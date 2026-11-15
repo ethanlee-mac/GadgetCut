@@ -65,29 +65,15 @@
 "import.source.readonly" = "Read-only source";
 "import.source.clipboard" = "Clipboard";
 "import.button.open" = "Open JSON";
-"import.button.sample" = "Explore with the sample";
 "import.button.paste" = "Paste JSON";
 "import.button.roundup" = "Build Top N";
 "import.button.again" = "Import another JSON";
-"import.button.exploreSample" = "Explore with the sample";
 "import.button.generate" = "Generate script";
 
 /* Batch export */
-"menu.batchExport" = "Batch export";
-"batch.window" = "Batch export";
-"batch.title" = "Batch export";
-"batch.subtitle" = "Exports saved projects one after another. A failed project never stops the queue.";
-"batch.add" = "Add projects";
 "batch.addHint" = "Choose .gadgetcut package folders.";
 "batch.empty" = "The queue is empty. Add saved projects and they are exported in order.";
-"batch.run" = "Export all";
-"batch.running" = "Exporting…";
-"batch.retry" = "Retry failed";
-"batch.reveal" = "Show files";
 "batch.openFolder" = "Open folder";
-"batch.clearDone" = "Clear finished";
-"batch.cancel" = "Cancel";
-"batch.summary" = "{n} queued · {d} done · {f} failed";
 "batch.aspect.current" = "Current ratio";
 "batch.aspect.169" = "16:9";
 "batch.aspect.916" = "9:16";
@@ -152,13 +138,10 @@
 "import.option.video.hint" = "Use MP4 clips as B-roll footage";
 "import.option.skip.title" = "Skip low-resolution images";
 "import.option.skip.hint" = "Exclude thumbnails under 400px";
-"import.recent.title" = "Recent";
-"import.recent.justNow" = "just now";
 "import.empty.title" = "Drop a Pick JSON to begin";
 "import.empty.message" = "One product JSON becomes a 60-second gadget video with your voice, captions, and style.";
 "import.empty.pasteHint" = "Tip: copy a Pick JSON payload, then press Paste JSON.";
 "import.empty.supported" = "Pick JSON v2 · JPG, PNG, WEBP, AVIF, MP4";
-"import.empty.firstTime" = "First time?";
 "import.openPanel.title" = "Open Pick JSON v2";
 "import.openSource" = "Open source";
 "import.loading.parse" = "Reading JSON";
@@ -216,8 +199,6 @@
 "import.support.video" = "Video";
 "import.support.hls" = "HLS";
 "import.support.hls.detail" = "m3u8 streams are not imported; MP4 only";
-"import.sample.title" = "Sample product";
-"import.sample.detail" = "ASOMETECH 140W charging station with 8 images, including one wrong-product image deliberately kept for validation testing.";
 "import.warn.lowRes.title" = "{n} low-resolution image(s)";
 "import.warn.lowRes.detail" = "They are deselected by default.";
 "import.warn.wrongProduct.short" = "One image looks like another product.";
@@ -678,3 +659,46 @@
 "error.store.project" = "The project could not be saved or opened. Check the file and permissions.";
 "error.store.preset" = "The subtitle style could not be saved, imported or exported. Check the file and permissions.";
 "error.perm.access" = "GadgetCut does not have permission to access that location.";
+
+/* Project library */
+"library.title" = "Projects";
+"library.search" = "Search projects";
+"library.newProject" = "New project";
+"library.openFolder" = "Open folder";
+"library.count" = "{n} projects";
+"library.empty" = "No projects yet. Create one and it is saved in this folder.";
+"library.noResults" = "No project matches the search.";
+"library.open" = "Open";
+"library.rename" = "Rename";
+"library.rename.hint" = "The folder name changes too.";
+"library.renamePlaceholder" = "Project name";
+"library.reveal" = "Show in Finder";
+"library.trash" = "Move to Trash";
+"library.error.title" = "The project could not be changed.";
+"library.scenes" = "{n} scenes";
+
+/* Export queue window */
+"menu.exportWindow" = "Export Queue";
+"export.window.title" = "Export queue";
+"export.window.subtitle" = "Exports run one at a time in the background. Keep editing while the queue works.";
+"export.window.addProject" = "Add project";
+"export.window.retry" = "Retry failed";
+"export.window.clear" = "Clear finished";
+"export.window.cancel" = "Cancel";
+"export.window.cancelled" = "Cancelled";
+"export.window.empty" = "No exports yet. Start an export from any project window.";
+"export.window.showFiles" = "Show files";
+"export.window.summary" = "{n} total · {d} done · {f} failed";
+"export.window.files" = "{n} files · {s}s";
+"export.status.queued" = "Export queued";
+"export.status.running" = "Exporting in background";
+"export.status.open" = "Open queue";
+
+/* Settings — library */
+"settings.library.folder" = "Project library";
+"settings.library.hint" = "New projects are saved in this folder, one .gadgetcut package each.";
+"settings.library.reveal" = "Show in Finder";
+
+/* Import — empty source */
+"import.source.empty.title" = "No source yet";
+"import.empty.hint" = "Open Pick JSON, a link, or a Top N roundup.";

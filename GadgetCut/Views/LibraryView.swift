@@ -1,0 +1,223 @@
+import AppKit
+import SwiftUI
+
+// MARK: - LibraryView
+
+/// The project library. Every project lives in one managed folder, one
+/// `.gadgetcut` package each, so the list is the app's home screen.
+struct LibraryView: View {
+    @EnvironmentObject private var app: AppState
+    @Environment(\.openWindow) private var openWindow
+    @State private var search: String = ""
+    @State private var renaming: ProjectLibrary.Entry?
+    @State private var renameText: String = ""
+    @State private var errorMessage: String?
+    /// Bumped when a package is saved or removed so the cards reload.
+    @State private var revision = 0
+
+    private var entries: [ProjectLibrary.Entry] {
+        _ = revision
+        let all = app.library.entries()
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return all }
+        return all.filter {
+            $0.title.localizedCaseInsensitiveContains(query)
+                || $0.folderName.localizedCaseInsensitiveContains(query)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            Divider().overlay(Theme.stroke)
+            toolbar
+            Divider().overlay(Theme.stroke)
+            content
+        }
+        .frame(width: 940, height: 620)
+        .background(Theme.bg)
+        .preferredColorScheme(.dark)
+        .alert(app.t("library.rename"), isPresented: Binding(
+            get: { renaming != nil },
+            set: { if !$0 { renaming = nil } }
+        )) {
+            TextField(app.t("library.renamePlaceholder"), text: $renameText)
+            Button(app.t("common.cancel"), role: .cancel) { renaming = nil }
+            Button(app.t("common.save")) { commitRename() }
+        } message: {
+            Text(app.t("library.rename.hint"))
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .projectLibraryChanged)) { _ in
+            revision += 1
+        }
+        .alert(app.t("library.error.title"), isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button(app.t("common.cancel"), role: .cancel) { errorMessage = nil }
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "square.stack")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 30, height: 30)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.accent.opacity(0.14)))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.t("library.title"))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Text(app.library.root.path)
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(Theme.text3)
+            }
+            Spacer()
+        }
+        .padding(16)
+    }
+
+    // MARK: Toolbar
+
+    private var toolbar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.text3)
+                TextField(app.t("library.search"), text: $search)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11))
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 26)
+            .background(RoundedRectangle(cornerRadius: 7).fill(Theme.surface))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.stroke, lineWidth: 1))
+            .frame(width: 240)
+
+            AppButton(title: app.t("library.newProject"), systemName: "plus", kind: .primary) {
+                openWindow(value: ProjectRef.new(UUID()))
+            }
+            AppButton(title: app.t("library.openFolder"), systemName: "folder", kind: .ghost, compact: true) {
+                app.library.revealRoot()
+            }
+            Spacer()
+            Text(app.t("library.count").replacingOccurrences(of: "{n}", with: "\(entries.count)"))
+                .font(.system(size: 9.5))
+                .foregroundStyle(Theme.text3)
+        }
+        .padding(12)
+    }
+
+    // MARK: Content
+
+    @ViewBuilder
+    private var content: some View {
+        if entries.isEmpty {
+            VStack(spacing: 10) {
+                Spacer()
+                Image(systemName: "square.stack.3d.up.slash")
+                    .font(.system(size: 24))
+                    .foregroundStyle(Theme.text3)
+                Text(search.isEmpty ? app.t("library.empty") : app.t("library.noResults"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.text2)
+                    .multilineTextAlignment(.center)
+                AppButton(title: app.t("library.newProject"), systemName: "plus", kind: .primary) {
+                    openWindow(value: ProjectRef.new(UUID()))
+                }
+                Spacer()
+            }
+            .frame(maxWidth: .infinity)
+        } else {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 10)], spacing: 10) {
+                    ForEach(entries) { entry in
+                        card(entry)
+                    }
+                }
+                .padding(14)
+            }
+        }
+    }
+
+    private func card(_ entry: ProjectLibrary.Entry) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: entry.isReadable ? "film.stack" : "exclamationmark.triangle")
+                    .font(.system(size: 14))
+                    .foregroundStyle(entry.isReadable ? Theme.cyan : Theme.warning)
+                    .frame(width: 32, height: 32)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.elevated))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.title)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                    Text(entry.folderName)
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundStyle(Theme.text3)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 8) {
+                Text(app.t("library.scenes").replacingOccurrences(of: "{n}", with: "\(entry.sceneCount)"))
+                Text(String(format: "%.1fs", entry.duration))
+                Spacer()
+                Text(entry.updatedAt.formatted(date: .abbreviated, time: .shortened))
+            }
+            .font(.system(size: 9))
+            .foregroundStyle(Theme.text3)
+            HStack(spacing: 6) {
+                AppButton(title: app.t("library.open"), systemName: "arrow.up.forward.app", compact: true) {
+                    openWindow(value: ProjectRef.open(entry.url))
+                }
+                Spacer()
+                IconButton(systemName: "pencil", help: app.t("library.rename"), size: 9) {
+                    renameText = entry.title
+                    renaming = entry
+                }
+                IconButton(systemName: "folder", help: app.t("library.reveal"), size: 9) {
+                    app.library.reveal(entry)
+                }
+                IconButton(systemName: "trash", help: app.t("library.trash"), size: 9) {
+                    trash(entry)
+                }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: Theme.radiusM, style: .continuous).fill(Theme.surface))
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.radiusM, style: .continuous)
+                .stroke(entry.isReadable ? Theme.stroke : Theme.warning.opacity(0.3), lineWidth: 1)
+        )
+    }
+
+    // MARK: Actions
+
+    private func commitRename() {
+        guard let entry = renaming else { return }
+        renaming = nil
+        do {
+            _ = try app.library.rename(entry, to: renameText)
+            revision += 1
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func trash(_ entry: ProjectLibrary.Entry) {
+        do {
+            try app.library.trash(entry)
+            revision += 1
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}

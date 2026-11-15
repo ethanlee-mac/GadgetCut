@@ -31,6 +31,8 @@ struct AppSettings: Codable, Equatable {
     var voiceRefPath: String = NSString(string: "~/Library/Application Support/GadgetCut/tts/voice-ref/ref.wav").expandingTildeInPath
     var voiceRefTextPath: String = NSString(string: "~/Library/Application Support/GadgetCut/tts/voice-ref/ref.txt").expandingTildeInPath
     var outputFolder: String = NSString(string: "~/Movies/GadgetCut").expandingTildeInPath
+    /// Managed folder that holds every saved project.
+    var libraryPath: String = NSString(string: "~/Documents/GadgetCut").expandingTildeInPath
     var stylePresetID: String = StylePreset.pricePunch.id
     var channelName: String = ""
     var safeZoneInset: Double = 0.06
@@ -84,6 +86,7 @@ struct AppSettings: Codable, Equatable {
         voiceRefPath = try container.decodeIfPresent(String.self, forKey: .voiceRefPath) ?? voiceRefPath
         voiceRefTextPath = try container.decodeIfPresent(String.self, forKey: .voiceRefTextPath) ?? voiceRefTextPath
         outputFolder = try container.decodeIfPresent(String.self, forKey: .outputFolder) ?? outputFolder
+        libraryPath = try container.decodeIfPresent(String.self, forKey: .libraryPath) ?? libraryPath
         stylePresetID = try container.decodeIfPresent(String.self, forKey: .stylePresetID) ?? stylePresetID
         channelName = try container.decodeIfPresent(String.self, forKey: .channelName) ?? channelName
         safeZoneInset = try container.decodeIfPresent(Double.self, forKey: .safeZoneInset) ?? safeZoneInset
@@ -126,6 +129,9 @@ struct AppSettings: Codable, Equatable {
 
 @MainActor
 final class SettingsStore: ObservableObject {
+    /// One instance for the whole app so every window sees the same settings.
+    static let shared = SettingsStore()
+
     @Published var settings: AppSettings {
         didSet {
             settings.save()

@@ -27,9 +27,13 @@ final class ExportService {
 
     private let tts: TTSService
     private let fileManager = FileManager.default
+    /// When the voice service is shared with the rest of the app, the export
+    /// must not stop the warm model.
+    private let shutsDownTTS: Bool
 
-    init(tts: TTSService = TTSService()) {
+    init(tts: TTSService = TTSService(), shutsDownTTS: Bool = true) {
         self.tts = tts
+        self.shutsDownTTS = shutsDownTTS
     }
 
     // MARK: Entry point
@@ -203,7 +207,9 @@ final class ExportService {
 
         progress(1.0, "export.stage.done")
         try? fileManager.removeItem(at: audioURL)
-        await tts.shutdown()
+        if shutsDownTTS {
+            await tts.shutdown()
+        }
         return Result(
             urls: outputs,
             sidecars: sidecars,

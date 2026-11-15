@@ -7,7 +7,8 @@ import Foundation
 /// images or videos. `ProjectStore` remains the explicit save/open format.
 final class AutosaveStore {
     private let fileManager = FileManager.default
-    private let fileURL: URL
+    private var fileURL: URL
+    private let defaultURL: URL
     private let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -26,8 +27,22 @@ final class AutosaveStore {
                 ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
             return support.appendingPathComponent("GadgetCut/autosave", isDirectory: true)
         }()
-        fileURL = base.appendingPathComponent("project.json")
+        defaultURL = base.appendingPathComponent("project.json")
+        fileURL = defaultURL
     }
+
+    /// Points the snapshot at a project package, so every project keeps its
+    /// own recovery file.
+    func setTarget(_ url: URL) {
+        fileURL = url
+    }
+
+    /// Back to the shared slot used while a project has no file yet.
+    func resetTarget() {
+        fileURL = defaultURL
+    }
+
+    var target: URL { fileURL }
 
     func save(_ project: Project) {
         do {

@@ -9,6 +9,10 @@ import Foundation
 /// remote assets are cached under Application Support by URL hash.
 @MainActor
 final class MediaLibrary: ObservableObject {
+    /// One instance for the whole app: the download cache is shared by every
+    /// window, so the same image is fetched once.
+    static let shared = MediaLibrary()
+
     @Published private(set) var progress: [UUID: Double] = [:]
     @Published private(set) var activeDownloads: Int = 0
 

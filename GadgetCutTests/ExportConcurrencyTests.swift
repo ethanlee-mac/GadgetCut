@@ -16,9 +16,8 @@ final class ExportConcurrencyTests: XCTestCase {
         )
 
         let heroURL = try XCTUnwrap(
-            Bundle.main.url(forResource: "product-hero", withExtension: "jpg", subdirectory: "SampleMedia")
-                ?? Bundle.main.url(forResource: "product-hero", withExtension: "jpg"),
-            "bundled sample media missing"
+            TestFixtures.mediaURL("product-hero", extension: "jpg"),
+            "test fixture media missing"
         )
         var hero = MediaAsset(localPath: heroURL.path, kind: .image)
         hero.status = .ready
@@ -26,7 +25,7 @@ final class ExportConcurrencyTests: XCTestCase {
         hero.pixelHeight = 1200
         hero.fileName = "product-hero.jpg"
 
-        let product = Product(source: SampleLibrary.payload, media: [hero])
+        let product = Product(source: TestFixtures.payload, media: [hero])
         let texts = [
             ("이게 46달러라고? 140와트 충전 스테이션이에요.", "46달러"),
             ("USB-C 케이블 네 개가 자동으로 감겨요.", "자동으로"),

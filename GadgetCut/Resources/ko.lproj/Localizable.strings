@@ -65,29 +65,15 @@
 "import.source.readonly" = "읽기 전용 원본";
 "import.source.clipboard" = "클립보드";
 "import.button.open" = "JSON 열기";
-"import.button.sample" = "샘플 둘러보기";
 "import.button.paste" = "JSON 붙여넣기";
 "import.button.roundup" = "Top N 만들기";
 "import.button.again" = "다른 JSON 가져오기";
-"import.button.exploreSample" = "샘플 둘러보기";
 "import.button.generate" = "대본 만들기";
 
 /* Batch export */
-"menu.batchExport" = "배치 내보내기";
-"batch.window" = "배치 내보내기";
-"batch.title" = "배치 내보내기";
-"batch.subtitle" = "저장된 프로젝트를 순서대로 내보냅니다. 실패한 항목은 다음 작업을 막지 않습니다.";
-"batch.add" = "프로젝트 추가";
 "batch.addHint" = ".gadgetcut 패키지 폴더를 선택하세요.";
 "batch.empty" = "큐가 비어 있습니다. 저장된 프로젝트를 추가하면 순서대로 내보냅니다.";
-"batch.run" = "모두 내보내기";
-"batch.running" = "내보내는 중…";
-"batch.retry" = "실패만 다시 시도";
-"batch.reveal" = "결과 보기";
 "batch.openFolder" = "결과 폴더 열기";
-"batch.clearDone" = "완료 항목 비우기";
-"batch.cancel" = "취소";
-"batch.summary" = "큐 {n}개 · 완료 {d}개 · 실패 {f}개";
 "batch.aspect.current" = "현재 비율";
 "batch.aspect.169" = "16:9";
 "batch.aspect.916" = "9:16";
@@ -152,13 +138,10 @@
 "import.option.video.hint" = "MP4 클립을 B-roll 영상으로 사용합니다";
 "import.option.skip.title" = "저해상도 이미지 제외";
 "import.option.skip.hint" = "400px 미만 썸네일 제외";
-"import.recent.title" = "최근";
-"import.recent.justNow" = "방금";
 "import.empty.title" = "Pick JSON을 놓아 시작하세요";
 "import.empty.message" = "상품 JSON 하나를 넣으면 내 목소리와 자막 스타일이 적용된 60초 가젯 영상이 만들어집니다.";
 "import.empty.pasteHint" = "팁: Pick JSON을 복사한 뒤 ‘JSON 붙여넣기’를 누르세요.";
 "import.empty.supported" = "Pick JSON v2 · JPG, PNG, WEBP, AVIF, MP4";
-"import.empty.firstTime" = "처음 사용하시나요?";
 "import.openPanel.title" = "Pick JSON v2 열기";
 "import.openSource" = "원본 열기";
 "import.loading.parse" = "JSON 읽는 중";
@@ -216,8 +199,6 @@
 "import.support.video" = "영상";
 "import.support.hls" = "HLS";
 "import.support.hls.detail" = "m3u8 스트림은 가져오지 않습니다. MP4만 지원합니다.";
-"import.sample.title" = "샘플 상품";
-"import.sample.detail" = "ASOMETECH 140W 충전 스테이션. 이미지 8장 중 1장은 검증 테스트를 위해 일부러 다른 상품 이미지를 남겨 두었습니다.";
 "import.warn.lowRes.title" = "저해상도 이미지 {n}장";
 "import.warn.lowRes.detail" = "기본으로 선택 해제됩니다.";
 "import.warn.wrongProduct.short" = "다른 상품으로 보이는 이미지가 있습니다.";
@@ -678,3 +659,46 @@
 "error.store.project" = "프로젝트를 저장하거나 열지 못했습니다. 파일과 권한을 확인해 주세요.";
 "error.store.preset" = "자막 스타일을 저장하거나 가져오거나 내보내지 못했습니다. 파일과 권한을 확인해 주세요.";
 "error.perm.access" = "해당 위치에 접근할 권한이 없습니다.";
+
+/* 프로젝트 라이브러리 */
+"library.title" = "프로젝트";
+"library.search" = "프로젝트 검색";
+"library.newProject" = "새 프로젝트";
+"library.openFolder" = "폴더 열기";
+"library.count" = "{n}개 프로젝트";
+"library.empty" = "아직 프로젝트가 없습니다. 새 프로젝트를 만들면 이 폴더에 저장됩니다.";
+"library.noResults" = "검색과 일치하는 프로젝트가 없습니다.";
+"library.open" = "열기";
+"library.rename" = "이름 바꾸기";
+"library.rename.hint" = "폴더 이름도 함께 바뀝니다.";
+"library.renamePlaceholder" = "프로젝트 이름";
+"library.reveal" = "Finder에서 보기";
+"library.trash" = "휴지통으로 이동";
+"library.error.title" = "프로젝트를 변경할 수 없습니다.";
+"library.scenes" = "{n}개 장면";
+
+/* 내보내기 큐 창 */
+"menu.exportWindow" = "내보내기 큐";
+"export.window.title" = "내보내기 큐";
+"export.window.subtitle" = "내보내기는 백그라운드에서 하나씩 실행됩니다. 대기 중에도 다른 프로젝트를 편집할 수 있습니다.";
+"export.window.addProject" = "프로젝트 추가";
+"export.window.retry" = "실패만 재시도";
+"export.window.clear" = "완료 항목 비우기";
+"export.window.cancel" = "취소";
+"export.window.cancelled" = "취소됨";
+"export.window.empty" = "아직 내보내기가 없습니다. 프로젝트 창에서 내보내기를 시작하세요.";
+"export.window.showFiles" = "결과 보기";
+"export.window.summary" = "전체 {n}개 · 완료 {d}개 · 실패 {f}개";
+"export.window.files" = "{n}개 파일 · {s}초";
+"export.status.queued" = "내보내기 대기";
+"export.status.running" = "백그라운드에서 내보내는 중";
+"export.status.open" = "큐 열기";
+
+/* 설정 — 라이브러리 */
+"settings.library.folder" = "프로젝트 라이브러리";
+"settings.library.hint" = "새 프로젝트는 이 폴더에 .gadgetcut 패키지로 저장됩니다.";
+"settings.library.reveal" = "Finder에서 보기";
+
+/* 가져오기 — 빈 소스 */
+"import.source.empty.title" = "아직 소스가 없습니다";
+"import.empty.hint" = "Pick JSON, 링크, Top N 묶음을 열 수 있습니다.";

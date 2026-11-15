@@ -49,7 +49,7 @@ final class AutosaveStoreTests: XCTestCase {
         scene.keyword = "자동 저장"
         return Project(
             title: "Autosave",
-            products: [Product(source: SampleLibrary.payload, media: [])],
+            products: [Product(source: TestFixtures.payload, media: [])],
             scenes: [scene]
         )
     }

@@ -83,7 +83,7 @@ final class PreviewRendererTests: XCTestCase {
         asset.duration = 3
         asset.fileName = "color.mp4"
 
-        let product = Product(source: SampleLibrary.payload, media: [asset])
+        let product = Product(source: TestFixtures.payload, media: [asset])
         var scene = Scene(kind: .feature, text: "140W charging station", duration: 3)
         scene.mediaID = asset.id
         scene.mediaStart = mediaStart

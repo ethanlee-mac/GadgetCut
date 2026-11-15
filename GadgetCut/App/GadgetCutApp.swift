@@ -3,103 +3,54 @@ import SwiftUI
 
 @main
 struct GadgetCutApp: App {
-    @StateObject private var model = AppModel()
+    @StateObject private var app = AppState()
     @Environment(\.openWindow) private var openWindow
 
     var body: some SwiftUI.Scene {
-        WindowGroup {
-            RootView()
-                .environmentObject(model)
-                .frame(minWidth: 1180, minHeight: 740)
-                .preferredColorScheme(.dark)
+        // The library is the home screen: it lists every project and opens the
+        // document windows.
+        WindowGroup(id: "library") {
+            LibraryView()
+                .environmentObject(app)
         }
-        .windowStyle(.hiddenTitleBar)
+        .defaultLaunchBehavior(.presented)
+        .defaultSize(width: 940, height: 620)
+
+        // One window per project. Nothing opens at launch; the library does.
+        WindowGroup(for: ProjectRef.self) { $ref in
+            DocumentWindow(ref: ref, app: app)
+                .environmentObject(app)
+        }
+        .defaultLaunchBehavior(.suppressed)
         .defaultSize(width: 1280, height: 800)
-        .commands {
-            CommandGroup(replacing: .newItem) {
-                Button(model.t("menu.openJSON")) {
-                    model.openJSONPanel()
-                }
-                .keyboardShortcut("o", modifiers: .command)
+        .windowStyle(.hiddenTitleBar)
 
-                Button(model.t("menu.openProject")) {
-                    model.openProjectPanel()
-                }
-                .keyboardShortcut("o", modifiers: [.command, .shift])
-            }
-
-            CommandGroup(replacing: .saveItem) {
-                Button(model.t("menu.saveProject")) {
-                    model.saveProject()
-                }
-                .keyboardShortcut("s", modifiers: .command)
-                .disabled(model.project == nil)
-            }
-
-            CommandGroup(after: .saveItem) {
-                Divider()
-                Button(model.t("menu.generateScript")) {
-                    Task { await model.generateScript(useAI: !model.settingsStore.apiKey.isEmpty) }
-                }
-                .keyboardShortcut("r", modifiers: .command)
-                .disabled(model.product == nil)
-
-                Button(model.t("menu.export")) {
-                    model.startExport()
-                }
-                .keyboardShortcut("e", modifiers: .command)
-                .disabled(!model.canExport)
-
-                Button(model.t("menu.batchExport")) {
-                    openWindow(id: "batch")
-                }
-                .keyboardShortcut("e", modifiers: [.command, .shift])
-                .disabled(!model.canExport)
-
-                Divider()
-                Button(model.t("menu.closeProject")) {
-                    model.resetToEmpty()
-                }
-                .disabled(model.project == nil)
-            }
-
-            CommandMenu(model.t("menu.debug")) {
-                Button(model.t("menu.showDebug")) {
-                    openWindow(id: "debug")
-                }
-                .keyboardShortcut("d", modifiers: [.command, .shift])
-
-                Button(model.t("menu.clearLog")) {
-                    DebugLogger.shared.clear()
-                }
-
-                Divider()
-                Button(model.t("menu.revealLog")) {
-                    NSWorkspace.shared.activateFileViewerSelecting([DebugLogger.logFileURL])
-                }
-            }
+        // The export queue runs outside the document windows.
+        Window(app.t("export.window.title"), id: "export") {
+            ExportWindow()
+                .environmentObject(app)
         }
+        .defaultLaunchBehavior(.suppressed)
+        .defaultSize(width: 720, height: 560)
+        .windowResizability(.contentMinSize)
 
-        Settings {
-            SettingsView()
-                .environmentObject(model)
-                .frame(width: 660, height: 540)
-        }
-
-        Window(model.t("debug.window"), id: "debug") {
+        Window(app.t("debug.window"), id: "debug") {
             DebugPanel()
-                .environmentObject(model)
+                .environmentObject(app)
                 .preferredColorScheme(.dark)
         }
+        .defaultLaunchBehavior(.suppressed)
         .defaultSize(width: 780, height: 480)
         .windowResizability(.contentMinSize)
 
-        Window(model.t("batch.window"), id: "batch") {
-            BatchExportView()
-                .environmentObject(model)
-                .preferredColorScheme(.dark)
+        Settings {
+            SettingsView()
+                .environmentObject(app)
+                .frame(width: 660, height: 540)
         }
-        .defaultSize(width: 720, height: 520)
-        .windowResizability(.contentMinSize)
+
+        .commands {
+            AppCommands(app: app)
+        }
     }
 }

@@ -2,8 +2,9 @@ import XCTest
 @testable import GadgetCut
 
 /// Verifies the AppModel wiring around `AutosaveStore`: edits are written after
-/// the debounce, and a fresh model restores the last project instead of opening
-/// empty. The store itself is covered by `AutosaveStoreTests`.
+/// the debounce. Launch restore is gone: the library window is the entry point,
+/// so a fresh model always starts empty. The store itself is covered by
+/// `AutosaveStoreTests`.
 @MainActor
 final class AppModelAutosaveTests: XCTestCase {
     private var directory: URL!
@@ -18,7 +19,7 @@ final class AppModelAutosaveTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    func testEditAutosavesAndFreshModelRestores() throws {
+    func testEditWritesAutosaveSnapshot() throws {
         let store = AutosaveStore(directory: directory)
         let first = makeModel(store: store)
         XCTAssertNil(first.project)
@@ -37,12 +38,16 @@ final class AppModelAutosaveTests: XCTestCase {
             "autosave snapshot was not written after the debounce"
         )
 
+        let restored = try XCTUnwrap(store.load())
+        XCTAssertEqual(restored.title, "Autosave restore")
+        XCTAssertEqual(restored.scenes.count, 1)
+        XCTAssertEqual(restored.aspect, .portrait)
+
+        // The library is the entry point now: a new window does not silently
+        // reopen the last snapshot.
         let second = makeModel(store: store)
-        XCTAssertEqual(second.project?.title, "Autosave restore")
-        XCTAssertEqual(second.project?.scenes.count, 1)
-        XCTAssertEqual(second.step, .compose)
-        XCTAssertEqual(second.aspect, .portrait)
-        XCTAssertEqual(second.selectedSceneID, project.scenes.first?.id)
+        XCTAssertNil(second.project)
+        XCTAssertEqual(second.step, .importStep)
     }
 
     func testRoundupProductsAndSceneOwnershipSurviveAutosave() throws {
@@ -73,12 +78,10 @@ final class AppModelAutosaveTests: XCTestCase {
         first.project = project
 
         XCTAssertTrue(waitForFile(directory.appendingPathComponent("project.json"), timeout: 5))
-        let second = makeModel(store: store)
+        let restored = try XCTUnwrap(store.load())
 
-        XCTAssertEqual(second.project?.products.count, 2)
-        XCTAssertEqual(second.project?.scenes.map(\.productID), [alpha.id, beta.id])
-        XCTAssertEqual(second.selectedImportProductID, alpha.id)
-        XCTAssertEqual(second.importProducts.count, 2)
+        XCTAssertEqual(restored.products.count, 2)
+        XCTAssertEqual(restored.scenes.map(\.productID), [alpha.id, beta.id])
     }
 
     func testEmptyProjectIsNotAutosaved() throws {
