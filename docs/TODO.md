@@ -77,9 +77,10 @@
   - 수정: `RenderGate`(NSRecursiveLock)로 `FrameComposer.render`·`SubtitleRenderer.render` 직렬화, Export 시작 시 재생 정지, Export 중 프리뷰 비활성, 프리뷰 프레임 캐시.
   - 검증: 20초 타임라인 Export와 프리뷰 557프레임 동시 실행 → 양 비율 2개 완료·크래시 없음(`GADGETCUT_STRESS=1` opt-in 테스트).
 - [x] **T-029** 자동 저장·복구 (크래시 대비)
-  - `AutosaveStore`: `~/Library/Application Support/GadgetCut/autosave/project.json` 단일 JSON. 미디어는 공유 캐시를 참조하므로 패키지 복사 없음.
-  - `AppModel`: 프로젝트 변경 1.5초 디바운스 후 저장, 실행 시 복원(`step=compose`, 첫 장면 선택, 비율 유지), `resetToEmpty`에서 삭제.
-  - 검증: `AutosaveStoreTests` 4 + `AppModelAutosaveTests` 2(디바운스 저장·재실행 복원·빈 프로젝트 미저장). 실앱에서 샘플 → 대본 6장면 → 1.5초 후 14KB 저장 → 재실행 시 6장면 복원 로그 확인.
+  - `AutosaveStore`: 패키지 안 `autosave.json`에 프로젝트 JSON을 저장한다(저장 전 패키지가 없으면 `~/Library/Application Support/GadgetCut/autosave/project.json`). 미디어는 공유 캐시를 참조하므로 패키지 복사 없음.
+  - `AppModel`: 프로젝트 변경 1.5초 디바운스 후 저장, 창 닫기·종료 시 flush, `resetToEmpty`에서 삭제.
+  - **실행 시 자동 복원은 T-051에서 의도적으로 제거**했다. 시작 화면은 라이브러리이고, 사용자가 고른 패키지만 문서 창에서 연다. 자동 저장 파일은 같은 패키지를 다시 열었을 때 편집 내용을 보존하는 용도다.
+  - 검증: `AutosaveStoreTests` 4 + `AppModelAutosaveTests` 2(디바운스 저장·패키지별 대상·빈 프로젝트 미저장).
 - [x] **T-030** Export HUD 비율별 진행·남은 시간
   - `16:9 렌더링 중… (1/2)` / `9:16 렌더링 중… (2/2)`로 현재 패스 표시, 하단에 `16:9 → 9:16 · 1080p30` 순차 표기.
   - 프레임 단계(45% 이후)에서 경과 시간과 진행률로 남은 시간 추정. TTS 구간에는 표시하지 않음.
@@ -108,7 +109,7 @@
 - [x] **T-034** SRT·설명란·썸네일 Export
   - 다듬기 I/O 탭에 `함께 내보내기` 토글 3종(자막 SRT·설명란 TXT·썸네일 PNG) 추가, 기본 모두 켜짐.
   - SRT는 내레이션 장면만(인트로/아웃트로 제외) 타임코드와 함께 1개. 설명란은 제목·가격·마켓·상품 설명(600자)·구매 링크(어필리에이트 우선)·해시태그. 썸네일은 비율별 훅 장면 1프레임 PNG.
-  - 파일은 영상과 같은 폴더에 저장하고 완료 시트에 아이콘·종류와 함께 표시한다. `AppSettings` 커스텀 디코더로 기존 설정을 보존한다.
+  - 파일은 영상과 같은 폴더에 저장하고 내보내기 큐 창의 작업 행에서 아이콘·종류와 함께 확인한다. `AppSettings` 커스텀 디코더로 기존 설정을 보존한다.
   - 검증: `ExportExtrasTests` 5 + `AppSettingsTests` 2 + 단일 비율 E2E(sidecar 3개·SRT 타임코드·TXT 링크·PNG 1080×1920) 통과. 실앱 9장면 16:9 Export 완료(96.1s, MP4 54.3MB + SRT 1.1KB + TXT 1.6KB + PNG 803KB).
 - [x] **T-035** 음성 설정 상태·미리듣기 연결
   - 다듬기 음성 탭의 T-014 플레이스홀더를 제거하고 실제 `resolveModel`/venv/`tts.py`/ref 상태, Qwen/폴백 배지, 모델 폴백 경로를 표시한다.
@@ -163,7 +164,7 @@
 - [x] **T-042** YouTube 설명문 Export
   - 기존 `설명란 TXT`를 YouTube에 바로 붙일 수 있는 설명문으로 확장한다. 첫 줄 제목, 훅 문장, 가격·마켓, 구매 링크, 상품 설명, 어필리에이트 고지, Top N 상품별 타임스탬프, 해시태그 순으로 조립한다.
   - 직접 업로드는 하지 않는다. Export가 앱의 완료 지점이다.
-  - 파일은 영상 옆 `{runBase}-youtube.txt`로 저장하고 완료 시트·토글 문구를 `YouTube 설명문`으로 맞춘다.
+  - 파일은 영상 옆 `{runBase}-youtube.txt`로 저장하고 토글 문구를 `YouTube 설명문`으로 맞춘다.
   - 완료 기준: 어필리에이트 링크가 있으면 고지가 1회 포함되고, 직링크면 고지가 없으며, 3개 이상 상품 라운드업은 10초 이상 상품별 챕터를 만든다. 단일 상품·2개 상품은 챕터 없이도 유효한 설명문이다.
 - [x] **T-037** 스타일 프리셋 저장/공유
   - 다듬기 스타일 탭에 `내 스타일` 추가. 현재 자막 스타일(두 비율의 크기·외곽선·여백·그림자·색·정렬)과 위치를 이름으로 저장하고, 칩을 눌러 두 비율에 한 번에 적용한다. 같은 이름으로 저장하면 기존 항목을 갱신한다.
@@ -178,7 +179,7 @@
 - [x] **T-043** 배치 큐 (T-053 전역 큐로 통합)
   - 저장된 프로젝트 여러 개를 큐에 담아 현재 Export 설정으로 순차 내보낸다. 실패한 항목만 남기고 재시도하며, 완료 시 폴더를 연다.
   - 완료 기준: 3개 프로젝트를 큐에 넣으면 MP4·SRT·YouTube 설명문·썸네일이 프로젝트별로 생성되고, 중간 실패가 다음 항목을 막지 않는다.
-  - **구현**: `BatchExportQueue`(MainActor ObservableObject)가 `.gadgetcut` 패키지를 큐에 담고 `ExportService`를 순차 호출한다. 항목마다 대기·진행·완료·실패 상태와 진행률을 갖고, 실패는 원인을 저장한 뒤 다음 항목으로 넘어간다. 창은 `⇧⌘E`(배치 내보내기)로 열고, 비율은 현재/16:9/9:16/둘 다를 고른다.
+  - **구현**: `BatchExportQueue`(MainActor ObservableObject)가 `.gadgetcut` 패키지를 큐에 담고 `ExportService`를 순차 호출한다. 항목마다 대기·진행·완료·실패 상태와 진행률을 갖고, 실패는 원인을 저장한 뒤 다음 항목으로 넘어간다. T-053에서 이 창과 큐를 `ExportCoordinator`/`ExportWindow`로 통합했다.
   - 검증: `BatchExportQueueTests` 5(중복 무시·제목 읽기·실패 격리·실패만 재시도·완료 항목 비우기). 전체 188개 중 187 통과(1 skip). 목업 `docs/mockups/features/03-batch-export.html`.
 - [x] **T-039** 상품 영상 자동 B-roll
   - `BrollPlanner`가 ready 상태이며 0.5초보다 긴 상품 영상만 골라 특징(feature) 장면 최대 3개에 배치한다. 슬롯별 시작점은 영상의 남는 구간에서 0%/35%/65%로 나눠 같은 인트로가 반복되지 않게 한다.
@@ -197,8 +198,20 @@
   - **세션·자동 저장**: 창 닫기·종료 시 디바운스를 기다리지 않고 자동 저장을 flush한다. 새 소스/패키지를 열기 전에 이전 문서를 flush하고 `projectURL`을 비워 ⌘S 덮어쓰기를 막는다. 메뉴 명령은 포커스된 문서 창만 대상으로 한다.
   - **라이브러리 가드**: 열려 있거나 내보내기 중인 패키지는 이름 변경·휴지통 이동을 막고 안내한다. 이미 열린 프로젝트를 다시 열면 새 창 대신 기존 창을 앞으로 가져온다.
   - **Export**: 동일 프로젝트 중복 큐 방지, 실행 중 작업 제거 시 취소, 임시 오디오·영상 파일 `defer` 정리, 취소 체크 보강, 완료 폴더 열기가 실제 출력 폴더를 연다.
-  - **검증**: `ProjectStoreTests` 6 · `ProjectLibraryTests` 6 · `TTSSynthesisGateTests` 2 · `AppStateTests` 2 · autosave flush·큐 취소·중복 큐 테스트 추가. 전체 208개 중 207 통과·1 skip, Debug 서명 빌드·`~/Applications` 설치 성공.
+  - **검증**: `ProjectStoreTests` 6 · `ProjectLibraryTests` 6 · `TTSSynthesisGateTests` 2 · `AppStateTests` 2 · autosave flush·큐 취소·중복 큐 테스트 추가. 전체 208개 중 207 통과·1 skip, Debug 서명 빌드·`~/Applications` 설치 성공. (T-055 이후 217개 기준으로 갱신)
   - **남은 확인**: 사용자가 설치된 앱에서 라이브러리 → 문서 창 2개 → 내보내기 큐, 이름 변경/휴지통 가드, 창 닫기 직후 재실행 자동 저장을 직접 확인.
+- [x] **T-055** 문서 전환·비동기 경합·Export 세부 수정 (2026-11-15)
+  - **문서 전환**: import·roundup·clipboard·URL 추출이 모두 `prepareForNewDocument()`를 거쳐 이전 문서를 flush하고 `projectURL`·report·진행 상태를 초기화한다. `resetTransientState()`가 선택 장면·미디어·번역·내보내기 비율까지 비워 새 문서에 이전 상태가 남지 않는다.
+  - **비동기 가드**: `importGeneration`/`scriptGeneration` 카운터로 늦게 끝난 미디어 다운로드·LLM 응답이 새 프로젝트에 쓰이지 않게 막고, 이전 미디어 Task를 취소한다. 장면 재작성은 요청 시점 문장과 현재 문장이 같을 때만 적용하고, 번역도 프로젝트 ID와 원문을 대조한다.
+  - **비율 저장**: `AppModel.aspect` 변경이 `project.aspect`에 즉시 반영되고, `openProject`가 저장된 비율을 복원한다. 가져오기·Top N도 현재 비율을 새 프로젝트에 기록한다.
+  - **문서 창**: `DocumentWindow`가 같은 `ProjectRef`를 두 번 열지 않도록 `openedRef`로 1회만 로드하고, `ref` 변경은 `onChange`로 처리한다.
+  - **라이브러리**: 이름 변경·오류 alert를 하나의 `Dialog` enum으로 합쳐 두 `.alert`가 서로를 가리던 문제를 없앴다.
+  - **Export 비율**: `enqueue(packages:aspects:)`의 `aspects`를 옵셔널로 바꿔 `.current`가 각 패키지의 저장 비율을 쓰게 했다. 문구는 `각 프로젝트 비율`/`Each project's ratio`.
+  - **Export 파일명**: 실행 시작 시 `{slug}-{stamp}` base를 한 번만 계산해 MP4·SRT·YouTube 설명문·썸네일이 같은 타임스탬프를 쓴다(분을 넘겨도 어긋나지 않음).
+  - **세이프 존**: `Aspect.safeZone(inset:)`와 `PreviewCanvas.safeZoneInset`을 추가해 설정 슬라이더(2~12%)가 다듬기 가이드에 반영된다. 범위를 벗어난 값은 2~12%로 클램프한다.
+  - **경고 정리**: `DebugLogger`의 unused `try?`, `ExportCoordinator`의 `@Sendable` 진행 클로저·캡처 경고를 정리했다. 남은 경고는 기존 AVFoundation deprecation뿐이다.
+  - **문구**: 삭제된 샘플 미디어를 안내하던 `settings.import.hint`를 원격 미디어 캐시 설명으로 바꿨다(en/ko).
+  - **검증**: `AspectTests` 4 · `AppModelDocumentTests` 4 · `ExportCoordinatorTests.testCurrentChoiceUsesEachPackageRatio` · `ExportPipelineTests` sidecar base 검증 추가. 전체 217개 중 216 통과·1 skip, Debug 빌드 성공.
 
 - [x] **T-047** 앱 내 URL 직접 추출 (WKWebView + JS)
   - 상품 URL을 앱 안의 WKWebView로 열어 JSON-LD(`Product`)·Open Graph·`<img>` 실제 크기를 수집하고 Pick JSON v2로 변환한다. 기존 가져오기 검증·미디어 다운로드 경로를 그대로 재사용한다.
