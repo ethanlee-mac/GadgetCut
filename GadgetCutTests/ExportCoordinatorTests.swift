@@ -20,9 +20,11 @@ final class ExportCoordinatorTests: XCTestCase {
 
     // MARK: Helpers
 
-    private func makePackage(_ title: String) throws -> URL {
+    private func makePackage(_ title: String, aspect: Aspect = .landscape) throws -> URL {
         let url = directory.appendingPathComponent("\(title).gadgetcut", isDirectory: true)
-        try ProjectStore().save(Project(title: title, products: [], scenes: []), to: url)
+        var project = Project(title: title, products: [], scenes: [])
+        project.aspect = aspect
+        try ProjectStore().save(project, to: url)
         return url
     }
 
@@ -56,6 +58,24 @@ final class ExportCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.jobs.count, 1)
         XCTAssertEqual(coordinator.jobs.first?.title, "충전 스테이션")
         XCTAssertFalse(coordinator.isRunning)
+    }
+
+    /// "Current ratio" in the export window means each package's own saved
+    /// ratio, not both ratios for every package.
+    func testCurrentChoiceUsesEachPackageRatio() throws {
+        let wide = try makePackage("가로 프로젝트", aspect: .landscape)
+        let tall = try makePackage("세로 프로젝트", aspect: .portrait)
+
+        coordinator.enqueue(
+            packages: [wide, tall],
+            aspects: nil,
+            settings: AppSettings(),
+            language: .ko
+        )
+
+        XCTAssertEqual(coordinator.jobs.count, 2)
+        XCTAssertEqual(coordinator.jobs.first { $0.title == "가로 프로젝트" }?.aspects, [.landscape])
+        XCTAssertEqual(coordinator.jobs.first { $0.title == "세로 프로젝트" }?.aspects, [.portrait])
     }
 
     func testFailedProjectDoesNotStopTheQueue() async throws {

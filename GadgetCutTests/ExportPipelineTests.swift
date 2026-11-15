@@ -170,7 +170,15 @@ final class ExportPipelineTests: XCTestCase {
         let srt = try String(contentsOf: srtURL, encoding: .utf8)
         XCTAssertTrue(srt.hasPrefix("1\n00:00:00,000 --> 00:00:01,200\n세로 영상만 빠르게 내보내는 테스트입니다."))
 
+        // The video, SRT, description and thumbnail of one run must share the
+        // same `{slug}-{timestamp}` base; a render that crosses a minute used
+        // to give the sidecars a different stamp from the MP4.
+        let videoBase = output.deletingPathExtension().lastPathComponent
+        let expectedBase = String(videoBase.dropLast(Aspect.portrait.rawValue.count + 1))
+        XCTAssertEqual(srtURL.deletingPathExtension().lastPathComponent, expectedBase)
+
         let descriptionURL = try XCTUnwrap(result.sidecars.first { $0.pathExtension == "txt" })
+        XCTAssertEqual(descriptionURL.deletingPathExtension().lastPathComponent, "\(expectedBase)-youtube")
         let description = try String(contentsOf: descriptionURL, encoding: .utf8)
         XCTAssertTrue(description.hasPrefix("Single aspect"))
         XCTAssertTrue(description.contains("가격: USD 46.10"))
@@ -179,6 +187,8 @@ final class ExportPipelineTests: XCTestCase {
 
         let thumbnailURL = try XCTUnwrap(result.sidecars.first { $0.pathExtension == "png" })
         XCTAssertTrue(thumbnailURL.lastPathComponent.contains("thumb-\(Aspect.portrait.rawValue)"))
+        XCTAssertEqual(thumbnailURL.deletingPathExtension().lastPathComponent,
+                       "\(expectedBase)-thumb-\(Aspect.portrait.rawValue)")
         let thumbnail = try XCTUnwrap(NSBitmapImageRep(data: try Data(contentsOf: thumbnailURL)))
         XCTAssertEqual(thumbnail.pixelsWide, Int(Aspect.portrait.pixelSize.width))
         XCTAssertEqual(thumbnail.pixelsHigh, Int(Aspect.portrait.pixelSize.height))
