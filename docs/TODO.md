@@ -213,24 +213,6 @@
   - **문구**: 삭제된 샘플 미디어를 안내하던 `settings.import.hint`를 원격 미디어 캐시 설명으로 바꿨다(en/ko).
   - **검증**: `AspectTests` 4 · `AppModelDocumentTests` 4 · `ExportCoordinatorTests.testCurrentChoiceUsesEachPackageRatio` · `ExportPipelineTests` sidecar base 검증 추가. 전체 217개 중 216 통과·1 skip, Debug 빌드 성공.
 
-- [x] **T-056** Export 카드 GiftToMe 브랜드 팔레트·카피 (2026-11-15)
-  - **팔레트**: `FrameComposer` 안에 `CardPalette`를 분리했다. 크림 `#FBF4EA`·잉크 `#43302B`·리본 `#D9514A`·골드 `#E9A13B`를 쓰고, 작은 텍스트는 대비 보정 변형(`#B5453F`·`#A85F0A`·`#7A5C4B`)을 쓴다. `Theme.swift`와 편집 화면 색은 그대로다.
-  - **분기**: 사용자 이미지/영상이 있으면 검정 62% 스크림 + 흰 텍스트, 없으면 크림 카드 + 브라운 텍스트. 좌상단 바·진행바는 리본 색, 크림 카드에는 그림자를 쓰지 않는다.
-  - **카피**: `export.intro.kicker` = `GIFT TO ME`, `export.outro.thanks` = `오늘의 선물, 마음에 드셨나요?` / `Did today's gift hit the spot?`, `export.outro.cta` = `제품 링크는 고정댓글에 · 구독하면 다음 선물 알림` / `Links in the pinned comment · Subscribe for the next gift`. `finish.io.note`도 미디어 분기·영상 반복/트림 동작에 맞게 고쳤다.
-  - **한글 줄바꿈**: `lineBreakStrategy = .hangulWordPriority`로 9:16에서 음절 고아 줄바꿈을 막았다.
-  - **검증**: `CardBrandTests` 팔레트·대비·긴 한글 제목·아웃트로 양 비율 + `GoldenFrameTests.testCardGoldenFrames`(intro/outro × 16:9/9:16) 추가. 스틸은 `~/Pictures/GadgetCut/brand/preview/`에 생성.
-
-- [x] **T-057** 브랜드 다크 배경 2종 (2026-11-15)
-  - `tools/brand/make-brand-backgrounds.swift`가 `~/Pictures/GadgetCut/brand/brand-bg-1920x1080.png`·`brand-bg-1080x1920.png`를 생성한다. 앱 번들에는 넣지 않는다.
-  - `#241A16 → #33261F` 대각 그라데이션, 리본 `#E86A5F` 10% 대각선 2줄, 골드 `#E9A13B` 6% 글로우 1개, 텍스트·로고 없음. 리본을 모서리에 짧게 제한해 중앙 안전영역을 비웠다.
-  - **검증**: 122KB / 120KB(400KB 이하), sRGB, 1920×1080·1080×1920. `intro-media-169.png`·`intro-media-916.png`에서 62% 스크림 아래 리본 식별 확인.
-
-- [x] **T-058** MP4 인트로·아웃트로 실제 지원 (2026-11-15)
-  - `FrameComposer.drawCardBackground`가 `.video`일 때 `VideoSource`로 실제 프레임을 디코드한다. 카드보다 짧은 소스는 `availableDuration`으로 나머지 연산해 반복하고, 긴 소스는 앞부분만 쓴다. `useVideoFrames == false`면 `ImageStore.videoThumbnail`로 폴백한다.
-  - 손상된 영상은 자산당 1회 `DebugLogger.warn` 후 크림 브랜드 카드로 폴백해 Export를 계속한다. `pruneVideoSources`가 인트로/아웃트로 소스를 장면 전환 뒤 정리한다.
-  - `MediaKind.detect(url:)`가 UTType `.movie`로 `.mov`·`.m4v`·`.webm`을 판별한다. `pickIntroOutro`는 `MediaProbe`로 영상 길이·픽셀 크기를 채우고, `ioCard`는 영상 썸네일을 표시한다.
-  - **검증**: `CardBrandTests` 3색 3초 소스의 0.5/1.5/2.5초 프레임·4초 카드에서 3.5초 루프·손상 파일 폴백·컨테이너 판별. 고정 길이 2.0s/2.5s 유지. 전체 226개 중 225 통과·1 skip, 0 실패.
-
 - [x] **T-047** 앱 내 URL 직접 추출 (WKWebView + JS)
   - 상품 URL을 앱 안의 WKWebView로 열어 JSON-LD(`Product`)·Open Graph·`<img>` 실제 크기를 수집하고 Pick JSON v2로 변환한다. 기존 가져오기 검증·미디어 다운로드 경로를 그대로 재사용한다.
   - 완료 기준: 링크 1개로 제목·가격·이미지 목록이 채워지고, 저해상도(400px 미만) 이미지는 자동으로 제외된다. 파싱 실패 시 원본 URL·HTML을 저장해 수동 보완할 수 있다.
@@ -247,6 +229,21 @@
   - 완료 기준: 검색 → 미리듣기 → `BGM으로 사용`이 되고, 사용한 음원의 제작자·라이선스가 화면에 남는다.
   - **구현**: `StockMusicService`가 `api.openverse.org/v1/audio`를 `license=cc0,pdm`로 조회하고, 선택한 트랙은 `~/Library/Application Support/GadgetCut/music`로 내려받는다. `BGMRef`에 제목·제작자·라이선스를 추가해 다듬기 화면에 표시한다. 앱 번들에는 음악 파일이 없다.
   - 검증: `StockMusicServiceTests` 5(응답 매핑·기본값·라이선스 기본값·파일명 안전성·캐시 폴더). 목업 `docs/mockups/features/02-music-catalog.html`.
+- [x] **T-056** Export 카드 GiftToMe 브랜드 팔레트·카피 (2026-11-15)
+  - **팔레트**: `FrameComposer` 안에 `CardPalette`를 분리했다. 크림 `#FBF4EA`·잉크 `#43302B`·리본 `#D9514A`·골드 `#E9A13B`를 쓰고, 작은 텍스트는 대비 보정 변형(`#B5453F`·`#A85F0A`·`#7A5C4B`)을 쓴다. `Theme.swift`와 편집 화면 색은 그대로다.
+  - **분기**: 사용자 이미지/영상이 있으면 검정 62% 스크림 + 흰 텍스트, 없으면 크림 카드 + 브라운 텍스트. 좌상단 바·진행바는 리본 색, 크림 카드에는 그림자를 쓰지 않는다.
+  - **카피**: `export.intro.kicker` = `GIFT TO ME`, `export.outro.thanks` = `오늘의 선물, 마음에 드셨나요?` / `Did today's gift hit the spot?`, `export.outro.cta` = `제품 링크는 고정댓글에 · 구독하면 다음 선물 알림` / `Links in the pinned comment · Subscribe for the next gift`. `finish.io.note`도 미디어 분기·영상 반복/트림 동작에 맞게 고쳤다.
+  - **한글 줄바꿈**: `lineBreakStrategy = .hangulWordPriority`로 9:16에서 음절 고아 줄바꿈을 막았다.
+  - **검증**: `CardBrandTests` 팔레트·대비·긴 한글 제목·아웃트로 양 비율 + `GoldenFrameTests.testCardGoldenFrames`(intro/outro × 16:9/9:16) 추가. 스틸은 `~/Pictures/GadgetCut/brand/preview/`에 생성.
+- [x] **T-057** 브랜드 다크 배경 2종 (2026-11-15)
+  - `tools/brand/make-brand-backgrounds.swift`가 `~/Pictures/GadgetCut/brand/brand-bg-1920x1080.png`·`brand-bg-1080x1920.png`를 생성한다. 앱 번들에는 넣지 않는다.
+  - `#241A16 → #33261F` 대각 그라데이션, 리본 `#E86A5F` 10% 대각선 2줄, 골드 `#E9A13B` 6% 글로우 1개, 텍스트·로고 없음. 리본을 모서리에 짧게 제한해 중앙 안전영역을 비웠다.
+  - **검증**: 122KB / 120KB(400KB 이하), sRGB, 1920×1080·1080×1920. `intro-media-169.png`·`intro-media-916.png`에서 62% 스크림 아래 리본 식별 확인.
+- [x] **T-058** MP4 인트로·아웃트로 실제 지원 (2026-11-15)
+  - `FrameComposer.drawCardBackground`가 `.video`일 때 `VideoSource`로 실제 프레임을 디코드한다. 카드보다 짧은 소스는 `availableDuration`으로 나머지 연산해 반복하고, 긴 소스는 앞부분만 쓴다. `useVideoFrames == false`면 `ImageStore.videoThumbnail`로 폴백한다.
+  - 손상된 영상은 자산당 1회 `DebugLogger.warn` 후 크림 브랜드 카드로 폴백해 Export를 계속한다. `pruneVideoSources`가 인트로/아웃트로 소스를 장면 전환 뒤 정리한다.
+  - `MediaKind.detect(url:)`가 UTType `.movie`로 `.mov`·`.m4v`·`.webm`을 판별한다. `pickIntroOutro`는 `MediaProbe`로 영상 길이·픽셀 크기를 채우고, `ioCard`는 영상 썸네일을 표시한다.
+  - **검증**: `CardBrandTests` 3색 3초 소스의 0.5/1.5/2.5초 프레임·4초 카드에서 3.5초 루프·손상 파일 폴백·컨테이너 판별. 고정 길이 2.0s/2.5s 유지. 전체 226개 중 225 통과·1 skip, 0 실패.
 
 > YouTube 직접 업로드는 진행하지 않는다. Export(MP4·SRT·YouTube 설명문·썸네일)가 앱의 완료 지점이다.
 > 릴리즈 준비(공증·DMG·배포)는 TODO에서 제외한다. 사용자가 원할 때 별도로 진행한다.
