@@ -164,4 +164,58 @@ final class ExportCoordinatorTests: XCTestCase {
         XCTAssertTrue(coordinator.isExporting(projectID: project.id))
         XCTAssertNotNil(coordinator.job(forProject: project.id))
     }
+
+    func testEnqueueSameProjectTwiceKeepsOneSlot() throws {
+        let project = Project(title: "중복 프로젝트", products: [], scenes: [])
+        let first = coordinator.enqueue(
+            project: project,
+            projectURL: nil,
+            aspects: [.landscape],
+            settings: AppSettings(),
+            language: .ko
+        )
+        let second = coordinator.enqueue(
+            project: project,
+            projectURL: nil,
+            aspects: [.portrait],
+            settings: AppSettings(),
+            language: .ko
+        )
+
+        XCTAssertEqual(first.id, second.id)
+        XCTAssertEqual(coordinator.jobs.count, 1)
+    }
+
+    func testRemoveRunningJobCancelsItAndContinuesQueue() async throws {
+        let first = try makePackage("첫 번째")
+        let second = try makePackage("두 번째")
+        coordinator.enqueue(
+            packages: [first, second],
+            aspects: [.landscape],
+            settings: AppSettings(),
+            language: .ko
+        )
+
+        let started = expectation(description: "first job started")
+        let finished = expectation(description: "queue finished")
+        let result = sampleResult
+        coordinator.exportAction = { project, _, _, _, _ in
+            if project.title == "첫 번째" {
+                started.fulfill()
+                try await Task.sleep(nanoseconds: 30_000_000_000)
+            }
+            return result
+        }
+        coordinator.onFinished = { finished.fulfill() }
+        coordinator.start()
+        await fulfillment(of: [started], timeout: 10)
+
+        let runningID = try XCTUnwrap(coordinator.runningJobID)
+        coordinator.remove(runningID)
+        XCTAssertFalse(coordinator.jobs.contains { $0.id == runningID })
+
+        await fulfillment(of: [finished], timeout: 10)
+        XCTAssertEqual(coordinator.jobs.map(\.title), ["두 번째"])
+        XCTAssertEqual(coordinator.jobs.first?.state, .done)
+    }
 }

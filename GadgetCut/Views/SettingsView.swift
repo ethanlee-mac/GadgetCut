@@ -1120,11 +1120,12 @@ struct SettingsView: View {
             : script
         Task { @MainActor in
             let configuration = TTSService.configuration(settings: settings, language: language)
-            let service = TTSService()
+            // Use the app-wide service so a voice test does not load a second
+            // copy of the multi-gigabyte model.
+            let service = app.tts
             let started = Date()
             do {
                 let result = try await service.synthesize(text: sentence, configuration: configuration)
-                await service.shutdown()
                 let engine = result.usedFallback ? "macOS say" : result.engine.displayName
                 let wall = Date().timeIntervalSince(started)
                 voiceStatus = .ok(String(
@@ -1142,7 +1143,6 @@ struct SettingsView: View {
                            engine, result.duration, wall, result.usedFallback ? "yes" : "no")
                 )
             } catch {
-                await service.shutdown()
                 if let appError = error as? AppError {
                     voiceStatus = .failed(app.localizedError(appError))
                 } else {

@@ -199,6 +199,10 @@ actor TTSService {
     private var loggedFallback = false
     private var systemVoice: String?
     private var systemVoiceChecked = false
+    /// Serializes synthesis across preview and export. The sidecar supports one
+    /// request at a time; without this gate a preview and an export sentence
+    /// can race and the client returns `.busy`.
+    private let gate = TTSSynthesisGate()
 
     private let cacheDirectory: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -222,12 +226,46 @@ actor TTSService {
 
         let cacheKey = self.cacheKey(text: spoken, configuration: configuration)
         let cacheURL = cacheDirectory.appendingPathComponent("\(cacheKey).wav")
-        if FileManager.default.fileExists(atPath: cacheURL.path),
-           let duration = Self.duration(of: cacheURL), duration > 0.05 {
-            DebugLogger.shared.cache("TTS", "hit \(cacheURL.lastPathComponent) · \(String(format: "%.2f", duration))s")
-            return Result(url: cacheURL, duration: duration, engine: engine(for: cacheKey), usedFallback: cacheKey.hasPrefix("say-"))
+        if let cached = cachedResult(cacheURL: cacheURL, cacheKey: cacheKey) {
+            return cached
         }
 
+        // Cache misses share one synthesis slot. Re-check the cache after
+        // waiting: another caller may have produced the same sentence already.
+        await gate.acquire()
+        do {
+            try Task.checkCancellation()
+            if let cached = cachedResult(cacheURL: cacheURL, cacheKey: cacheKey) {
+                await gate.release()
+                return cached
+            }
+            let result = try await synthesizeUnlocked(
+                text: spoken,
+                configuration: configuration,
+                cacheURL: cacheURL
+            )
+            await gate.release()
+            return result
+        } catch {
+            await gate.release()
+            throw error
+        }
+    }
+
+    private func cachedResult(cacheURL: URL, cacheKey: String) -> Result? {
+        guard FileManager.default.fileExists(atPath: cacheURL.path),
+              let duration = Self.duration(of: cacheURL), duration > 0.05 else {
+            return nil
+        }
+        DebugLogger.shared.cache("TTS", "hit \(cacheURL.lastPathComponent) · \(String(format: "%.2f", duration))s")
+        return Result(url: cacheURL, duration: duration, engine: engine(for: cacheKey), usedFallback: cacheKey.hasPrefix("say-"))
+    }
+
+    private func synthesizeUnlocked(
+        text: String,
+        configuration: Configuration,
+        cacheURL: URL
+    ) async throws -> Result {
         let engine = configuration.engine
         let refTextReady = !engine.requiresReferenceTranscript
             || FileManager.default.fileExists(atPath: configuration.refTextPath)
@@ -238,7 +276,7 @@ actor TTSService {
            refTextReady {
             do {
                 let result = try await synthesizeWithSidecar(
-                    text: spoken,
+                    text: text,
                     engine: engine,
                     model: model,
                     python: python,
@@ -262,7 +300,7 @@ actor TTSService {
             throw AppError(.model, 1, messageKey: "error.model.tts", detail: "voice setup incomplete and fallback disabled")
         }
         let fallback = try synthesizeWithSystemVoice(
-            text: spoken,
+            text: text,
             speed: configuration.speed,
             destination: cacheURL,
             allowDictionary: false
@@ -797,5 +835,32 @@ actor TTSService {
         try FileManager.default.removeItem(at: url)
         try FileManager.default.moveItem(at: temporary, to: url)
         return Double(renderedFrames) / sampleRate
+    }
+}
+
+// MARK: - Synthesis gate
+
+/// A FIFO async mutex. `TTSService` owns one gate so preview and export never
+/// talk to the voice daemon at the same time.
+actor TTSSynthesisGate {
+    private var busy = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func acquire() async {
+        if !busy {
+            busy = true
+            return
+        }
+        await withCheckedContinuation { continuation in
+            waiters.append(continuation)
+        }
+    }
+
+    func release() {
+        if waiters.isEmpty {
+            busy = false
+        } else {
+            waiters.removeFirst().resume()
+        }
     }
 }

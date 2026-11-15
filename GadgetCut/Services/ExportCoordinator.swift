@@ -55,28 +55,30 @@ final class ExportCoordinator: ObservableObject {
         _ progress: @escaping (Double, String) -> Void
     ) async throws -> ExportService.Result
 
-    var exportAction: ExportAction = { project, settings, language, aspects, progress in
-        try await ExportService().export(
-            project: project,
-            settings: settings,
-            language: language,
-            aspects: aspects,
-            progress: progress
-        )
-    }
+    var exportAction: ExportAction
 
     /// Called when the queue goes idle. The export window and tests use it.
     var onFinished: (() -> Void)?
     /// Tests queue jobs without running them so the order can be checked.
     var autoStart = true
 
-    private let tts: TTSService
     private var runner: Task<Void, Never>?
     private var cancelledJobIDs: Set<UUID> = []
     private var jobTasks: [UUID: Task<ExportService.Result, Error>] = [:]
 
     init(tts: TTSService = TTSService()) {
-        self.tts = tts
+        // Share the app's single voice service. A second engine would load a
+        // multi-gigabyte model twice (preview + export). The service stays warm
+        // after the job, so export must not shut it down.
+        self.exportAction = { project, settings, language, aspects, progress in
+            try await ExportService(tts: tts, shutsDownTTS: false).export(
+                project: project,
+                settings: settings,
+                language: language,
+                aspects: aspects,
+                progress: progress
+            )
+        }
     }
 
     // MARK: Queue
@@ -90,6 +92,12 @@ final class ExportCoordinator: ObservableObject {
         settings: AppSettings,
         language: AppLanguage
     ) -> Job {
+        // One project should not occupy two queue slots: two renders would run
+        // back to back for no reason and the document would show two progress
+        // strips.
+        if let existing = jobs.first(where: { $0.projectID == project.id && !$0.isFinished }) {
+            return existing
+        }
         let job = Job(
             id: UUID(),
             projectID: project.id,
@@ -116,7 +124,7 @@ final class ExportCoordinator: ObservableObject {
     ) -> Int {
         var added = 0
         for url in packages {
-            guard !jobs.contains(where: { $0.projectURL == url }) else { continue }
+            guard !jobs.contains(where: { $0.projectURL == url && !$0.isFinished }) else { continue }
             do {
                 let project = try ProjectStore().load(from: url)
                 enqueue(project: project, projectURL: url, aspects: aspects, settings: settings, language: language)
@@ -156,6 +164,12 @@ final class ExportCoordinator: ObservableObject {
     }
 
     func remove(_ id: UUID) {
+        if let job = jobs.first(where: { $0.id == id }), !job.isFinished {
+            // Removing a queued/running job is a cancellation, not just a list
+            // edit. Otherwise the render would keep using the voice model after
+            // the user removed it from the queue.
+            cancel(id)
+        }
         jobs.removeAll { $0.id == id }
     }
 
@@ -288,6 +302,7 @@ final class ExportCoordinator: ObservableObject {
     private func finishRunner() {
         runningJobID = nil
         runner = nil
+        cancelledJobIDs.removeAll()
         onFinished?()
     }
 }
