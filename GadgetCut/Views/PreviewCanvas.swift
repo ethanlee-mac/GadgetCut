@@ -16,6 +16,9 @@ struct PreviewCanvas: View {
     var sceneIndex: Int = 0
     var sceneCount: Int = 1
     var showGuides: Bool = false
+    /// Matches the settings slider so the guide shows the same margin the
+    /// user configured.
+    var safeZoneInset: Double = 0.06
     var isSubtitleSelected: Bool = false
     var isEditable: Bool = true
     var language: AppLanguage = .system
@@ -155,7 +158,7 @@ struct PreviewCanvas: View {
     // MARK: Guides
 
     private func safeZone(scale: CGFloat, stageSize: CGSize) -> some View {
-        let safe = aspect.safeZone
+        let safe = aspect.safeZone(inset: safeZoneInset)
         return RoundedRectangle(cornerRadius: 6 * scale)
             .stroke(
                 Color(hex: 0x22D3EE).opacity(0.38),

@@ -44,12 +44,20 @@ enum Aspect: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    var safeZone: CGRect {
+    var safeZone: CGRect { safeZone(inset: 0.06) }
+
+    /// Safe-zone guide for the current canvas inset. The settings slider
+    /// (2–12 %) moves this guide; portrait keeps extra room at the top and
+    /// bottom for platform UI on top of the same inset.
+    func safeZone(inset: Double) -> CGRect {
+        let value = min(max(inset, 0.02), 0.12)
         switch self {
         case .landscape:
-            return CGRect(x: 0.06, y: 0.06, width: 0.88, height: 0.88)
+            return CGRect(x: value, y: value, width: 1 - 2 * value, height: 1 - 2 * value)
         case .portrait:
-            return CGRect(x: 0.07, y: 0.10, width: 0.86, height: 0.80)
+            let x = value + 0.01
+            let y = value + 0.04
+            return CGRect(x: x, y: y, width: 1 - 2 * x, height: 1 - 2 * y)
         }
     }
 }
