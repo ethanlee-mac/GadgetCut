@@ -76,7 +76,7 @@ final class DebugLogger: ObservableObject {
                let data = (entry.line + "\n").data(using: .utf8),
                let handle = try? FileHandle(forWritingTo: url) {
                 defer { try? handle.close() }
-                try? handle.seekToEnd()
+                _ = try? handle.seekToEnd()
                 try? handle.write(contentsOf: data)
             } else if let url = self.logURL {
                 try? (entry.line + "\n").write(to: url, atomically: true, encoding: .utf8)

@@ -117,6 +117,9 @@ final class ExportService {
 
         // 4. Frames + mux for each requested aspect
         var outputs: [URL] = []
+        // One base for the whole run, so the MP4s, SRT, description and
+        // thumbnails share a timestamp even when the render crosses a minute.
+        let runBase = uniqueRunBase(folder: outputFolder, title: project.title)
         let framesBase = 0.45
         let framesSpan = 0.48
         for (aspectIndex, aspect) in aspects.enumerated() {
@@ -146,7 +149,7 @@ final class ExportService {
             )
             defer { try? fileManager.removeItem(at: videoURL) }
             progress(base + span * 0.90, "export.stage.mux")
-            let outputURL = uniqueOutputURL(folder: outputFolder, title: project.title, aspect: aspect)
+            let outputURL = uniqueOutputURL(folder: outputFolder, runBase: runBase, aspect: aspect)
             try await mux(videoURL: videoURL, audioURL: audioURL, to: outputURL)
             outputs.append(outputURL)
             DebugLogger.shared.perf("Export", "\(aspect.label) → \(outputURL.lastPathComponent)")
@@ -158,7 +161,6 @@ final class ExportService {
         if wantsSidecars {
             try Task.checkCancellation()
             progress(0.94, "export.stage.sidecars")
-            let runBase = uniqueRunBase(folder: outputFolder, title: project.title)
             var step = 0
             let totalSteps = (settings.exportSRT ? 1 : 0)
                 + (settings.exportDescription ? 1 : 0)
@@ -625,8 +627,9 @@ final class ExportService {
         try data.write(to: url, options: .atomic)
     }
 
-    /// Sidecars from the same run share a base name. If a previous export in
-    /// the same minute used it, append a counter so nothing is overwritten.
+    /// One base name for a whole export run: `{slug}-{yyyyMMdd-HHmm}`. A
+    /// counter is added when a previous run in the same minute used it, so
+    /// sidecars and videos from different runs never mix.
     private func uniqueRunBase(folder: URL, title: String) -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmm"
@@ -642,11 +645,8 @@ final class ExportService {
         return base
     }
 
-    private func uniqueOutputURL(folder: URL, title: String, aspect: Aspect) -> URL {
-        let slug = Self.slug(title)
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyyMMdd-HHmm"
-        let base = "\(slug)-\(aspect.rawValue)-\(formatter.string(from: Date()))"
+    private func uniqueOutputURL(folder: URL, runBase: String, aspect: Aspect) -> URL {
+        let base = "\(runBase)-\(aspect.rawValue)"
         var candidate = folder.appendingPathComponent("\(base).mp4")
         var counter = 2
         while fileManager.fileExists(atPath: candidate.path) {

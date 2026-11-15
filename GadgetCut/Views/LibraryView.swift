@@ -9,11 +9,25 @@ struct LibraryView: View {
     @EnvironmentObject private var app: AppState
     @Environment(\.openWindow) private var openWindow
     @State private var search: String = ""
-    @State private var renaming: ProjectLibrary.Entry?
     @State private var renameText: String = ""
-    @State private var errorMessage: String?
+    /// One alert slot for both the rename prompt and errors. Two `.alert`
+    /// modifiers on the same view fight for the presentation, and the second
+    /// one (the error) used to swallow the rename dialog.
+    @State private var dialog: Dialog?
     /// Bumped when a package is saved or removed so the cards reload.
     @State private var revision = 0
+
+    private enum Dialog: Identifiable {
+        case rename(ProjectLibrary.Entry)
+        case error(String)
+
+        var id: String {
+            switch self {
+            case .rename(let entry): return "rename-\(entry.url.path)"
+            case .error(let message): return "error-\(message)"
+            }
+        }
+    }
 
     private var entries: [ProjectLibrary.Entry] {
         _ = revision
@@ -37,26 +51,48 @@ struct LibraryView: View {
         .frame(width: 940, height: 620)
         .background(Theme.bg)
         .preferredColorScheme(.dark)
-        .alert(app.t("library.rename"), isPresented: Binding(
-            get: { renaming != nil },
-            set: { if !$0 { renaming = nil } }
+        .alert(dialogTitle, isPresented: Binding(
+            get: { dialog != nil },
+            set: { if !$0 { dialog = nil } }
         )) {
-            TextField(app.t("library.renamePlaceholder"), text: $renameText)
-            Button(app.t("common.cancel"), role: .cancel) { renaming = nil }
-            Button(app.t("common.save")) { commitRename() }
+            dialogActions
         } message: {
-            Text(app.t("library.rename.hint"))
+            Text(dialogMessage)
         }
         .onReceive(NotificationCenter.default.publisher(for: .projectLibraryChanged)) { _ in
             revision += 1
         }
-        .alert(app.t("library.error.title"), isPresented: Binding(
-            get: { errorMessage != nil },
-            set: { if !$0 { errorMessage = nil } }
-        )) {
-            Button(app.t("common.cancel"), role: .cancel) { errorMessage = nil }
-        } message: {
-            Text(errorMessage ?? "")
+    }
+
+    // MARK: Dialog
+
+    private var dialogTitle: String {
+        switch dialog {
+        case .rename: return app.t("library.rename")
+        case .error: return app.t("library.error.title")
+        case nil: return ""
+        }
+    }
+
+    private var dialogMessage: String {
+        switch dialog {
+        case .rename: return app.t("library.rename.hint")
+        case .error(let message): return message
+        case nil: return ""
+        }
+    }
+
+    @ViewBuilder
+    private var dialogActions: some View {
+        switch dialog {
+        case .rename:
+            TextField(app.t("library.renamePlaceholder"), text: $renameText)
+            Button(app.t("common.cancel"), role: .cancel) { dialog = nil }
+            Button(app.t("common.save")) { commitRename() }
+        case .error:
+            Button(app.t("common.cancel"), role: .cancel) { dialog = nil }
+        case nil:
+            EmptyView()
         }
     }
 
@@ -212,17 +248,17 @@ struct LibraryView: View {
     private func beginRename(_ entry: ProjectLibrary.Entry) {
         guard canChange(entry) else { return }
         renameText = entry.title
-        renaming = entry
+        dialog = .rename(entry)
     }
 
     private func commitRename() {
-        guard let entry = renaming else { return }
-        renaming = nil
+        guard case .rename(let entry) = dialog else { return }
+        dialog = nil
         do {
             _ = try app.library.rename(entry, to: renameText)
             revision += 1
         } catch {
-            errorMessage = error.localizedDescription
+            dialog = .error(error.localizedDescription)
         }
     }
 
@@ -232,7 +268,7 @@ struct LibraryView: View {
             try app.library.trash(entry)
             revision += 1
         } catch {
-            errorMessage = error.localizedDescription
+            dialog = .error(error.localizedDescription)
         }
     }
 
@@ -240,7 +276,7 @@ struct LibraryView: View {
     /// still reading its media.
     private func canChange(_ entry: ProjectLibrary.Entry) -> Bool {
         guard !app.isProjectOpen(entry.url), !app.isProjectExporting(entry.url) else {
-            errorMessage = app.t("library.openGuard")
+            dialog = .error(app.t("library.openGuard"))
             return false
         }
         return true

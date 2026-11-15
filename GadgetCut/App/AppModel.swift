@@ -57,7 +57,15 @@ final class AppModel: ObservableObject {
     /// projects contain several; single-product projects always point at the
     /// first one.
     @Published var selectedImportProductID: UUID?
-    @Published var aspect: Aspect = .landscape
+    /// Preview ratio. It is part of the document, so opening a saved project
+    /// restores the ratio the user exported it with.
+    @Published var aspect: Aspect = .landscape {
+        didSet {
+            guard var project, project.aspect != aspect else { return }
+            project.aspect = aspect
+            self.project = project
+        }
+    }
     @Published var playhead: Double = 0
     @Published var isPlaying = false
     /// Non-nil while playback is limited to one scene.
@@ -107,6 +115,12 @@ final class AppModel: ObservableObject {
     /// The files used by the last Top N import, so a retry does not ask the
     /// user to pick them again.
     private var roundupURLs: [URL] = []
+    /// Bumped whenever the window turns into a different document. A media
+    /// download or LLM request that finishes afterwards must not write into
+    /// the new project.
+    private var importGeneration = 0
+    private var scriptGeneration = 0
+    private var mediaTask: Task<Void, Never>?
 
     convenience init() {
         self.init(
@@ -385,6 +399,11 @@ final class AppModel: ObservableObject {
             return
         }
 
+        prepareForNewDocument()
+        // Remember the file list before decoding so the retry button can try
+        // the same Top N even when one file is unreadable.
+        roundupURLs = sorted
+
         var payloads: [PickPayload] = []
         do {
             for url in sorted {
@@ -411,15 +430,16 @@ final class AppModel: ObservableObject {
         let drafts = products.map {
             scriptService.localDraft(product: $0, language: settingsStore.language)
         }
-        let newProject = RoundupBuilder.project(
+        var newProject = RoundupBuilder.project(
             products: products,
             drafts: drafts,
             language: settingsStore.language,
             stylePresetID: settingsStore.settings.stylePresetID,
             outputFolder: settingsStore.settings.outputFolder
         )
+        // A new import keeps the ratio the user is currently working in.
+        newProject.aspect = aspect
         project = newProject
-        roundupURLs = sorted
         sourceName = RoundupBuilder.sourceName(productCount: products.count, language: settingsStore.language)
         sourceURL = nil
         selectedImportProductID = products.first?.id
@@ -428,7 +448,7 @@ final class AppModel: ObservableObject {
         scriptSource = nil
         step = .importStep
         logger.info("Import", "roundup assembled · \(products.count) products · \(newProject.scenes.count) scenes")
-        Task { await resolveMedia() }
+        startMediaResolution()
     }
 
     /// Retry button on the import error/check panel. Roundups remember their
@@ -443,6 +463,7 @@ final class AppModel: ObservableObject {
 
     func openJSON(_ url: URL) {
         logger.info("Import", "[FEATURE] open JSON · \(url.lastPathComponent)")
+        prepareForNewDocument()
         sourceName = url.lastPathComponent
         sourceURL = url
         do {
@@ -464,6 +485,7 @@ final class AppModel: ObservableObject {
     }
 
     func importClipboard() {
+        prepareForNewDocument()
         guard let text = NSPasteboard.general.string(forType: .string) else {
             failImport(AppError(.input, 2, messageKey: "error.input.clipboard", detail: "Clipboard is empty"))
             return
@@ -489,18 +511,12 @@ final class AppModel: ObservableObject {
 
     /// Entry point for payloads that did not come from a file (URL extraction).
     func importPayload(_ payload: PickPayload, name: String) {
+        prepareForNewDocument()
         sourceName = name
         load(payload: payload)
     }
 
     private func load(payload: PickPayload) {
-        // Preserve the previous document's last edit before this window turns
-        // into a new project.
-        flushAutosave()
-        // A new payload is a new, unsaved project. Keeping the old package
-        // URL would make ⌘S overwrite the project that was open before.
-        projectURL = nil
-        autosaveStore.resetTarget()
         let validation = PickImportService.validate(payload)
         report = validation
         guard validation.blockingError == nil else {
@@ -510,6 +526,7 @@ final class AppModel: ObservableObject {
         }
         let product = PickImportService.makeProduct(from: payload)
         var newProject = PickImportService.makeProject(from: product)
+        newProject.aspect = aspect
         newProject.stylePresetID = settingsStore.settings.stylePresetID
         newProject.subtitle.styles = [
             .landscape: .preset(settingsStore.settings.stylePresetID, aspect: .landscape),
@@ -525,15 +542,62 @@ final class AppModel: ObservableObject {
         scriptSource = nil
         step = .importStep
 
-        Task { await resolveMedia() }
+        startMediaResolution()
     }
 
-    private func resolveMedia() async {
-        guard var working = project else { return }
-        let total = max(working.products.count, 1)
+    /// Detaches the window from the document it shows now. The pending edit is
+    /// flushed first, so opening another project never loses it.
+    private func prepareForNewDocument() {
+        pause()
+        flushAutosave()
+        autosaveStore.resetTarget()
+        projectURL = nil
+        project = nil
+        resetTransientState()
+        importPhase = .empty
+    }
+
+    /// State that belongs to one document, not to the window. Reusing these
+    /// values after opening another project would show stale progress, report
+    /// rows, or the previous roundup's file list.
+    private func resetTransientState() {
+        report = nil
+        scriptPhase = .idle
+        scriptSource = nil
+        translationPhase = .idle
+        lastTokenUsage = nil
+        rewritingSceneID = nil
+        sourceName = nil
+        sourceURL = nil
+        roundupURLs = []
+        selectedSceneID = nil
+        selectedMediaID = nil
+        selectedImportProductID = nil
+        playhead = 0
+        exportAspectChoice = .current
+        importGeneration += 1
+        scriptGeneration += 1
+        mediaTask?.cancel()
+        mediaTask = nil
+    }
+
+    private func startMediaResolution() {
+        importGeneration += 1
+        let generation = importGeneration
+        mediaTask?.cancel()
+        mediaTask = Task { [weak self] in
+            await self?.resolveMedia(generation: generation)
+        }
+    }
+
+    private func resolveMedia(generation: Int) async {
+        guard generation == importGeneration, let project else { return }
+        let projectID = project.id
+        let total = max(project.products.count, 1)
         importPhase = .loading(progress: 0.15, message: t("import.loading.media"))
         let allowDownload = settingsStore.settings.autoDownloadMedia
-        for (offset, product) in working.products.enumerated() {
+        for (offset, product) in project.products.enumerated() {
+            guard generation == importGeneration, !Task.isCancelled else { return }
             if total > 1 {
                 let message = t("import.loading.mediaItem")
                     .replacingOccurrences(of: "{i}", with: "\(offset + 1)")
@@ -542,18 +606,27 @@ final class AppModel: ObservableObject {
                 importPhase = .loading(progress: progress, message: message)
             }
             let resolved = await mediaLibrary.resolveAll(product, allowDownload: allowDownload)
-            if let index = working.products.firstIndex(where: { $0.id == resolved.id }) {
-                working.products[index] = resolved
+            guard generation == importGeneration, !Task.isCancelled else { return }
+            guard var live = self.project, live.id == projectID,
+                  let index = live.products.firstIndex(where: { $0.id == resolved.id }) else { continue }
+            // Keep media the user selected while the download was running.
+            for (mediaIndex, media) in live.products[index].media.enumerated() {
+                guard let updated = resolved.media.first(where: { $0.id == media.id }) else { continue }
+                var merged = updated
+                merged.isSelected = updated.isLowResolution ? false : media.isSelected
+                live.products[index].media[mediaIndex] = merged
             }
-            project = working
+            self.project = live
         }
+        guard generation == importGeneration else { return }
         importPhase = .loading(progress: 0.85, message: t("import.loading.checks"))
         refreshReportForMedia()
+        guard generation == importGeneration else { return }
         importPhase = .ready
         selectedMediaID = importProduct?.primaryImage?.id
-        let readyCount = working.products.flatMap(\.media).filter { $0.status == .ready }.count
-        let mediaCount = working.products.flatMap(\.media).count
-        logger.info("Import", "media ready · \(readyCount)/\(mediaCount) · lowRes \(working.products.map(\.lowResolutionCount).reduce(0, +))")
+        let readyCount = self.project?.products.flatMap(\.media).filter { $0.status == .ready }.count ?? 0
+        let mediaCount = self.project?.products.flatMap(\.media).count ?? 0
+        logger.info("Import", "media ready · \(readyCount)/\(mediaCount) · lowRes \(self.project?.products.map(\.lowResolutionCount).reduce(0, +) ?? 0)")
     }
 
     private func refreshReportForMedia() {
@@ -654,10 +727,12 @@ final class AppModel: ObservableObject {
 
     func generateScript(useAI: Bool) async {
         guard let current = project else { return }
+        scriptGeneration += 1
+        let generation = scriptGeneration
         scriptPhase = .generating
         logger.info("Script", "[FEATURE] generate · source=\(useAI ? "llm" : "local") · products=\(current.products.count)")
         if current.products.count > 1 {
-            await generateRoundupScript(products: current.products, useAI: useAI)
+            await generateRoundupScript(products: current.products, useAI: useAI, generation: generation)
             return
         }
         guard let product = current.product else { return }
@@ -677,12 +752,15 @@ final class AppModel: ObservableObject {
                     usage: nil
                 )
             }
+            guard generation == scriptGeneration else { return }
             apply(draft: result.draft, source: result.source, usage: result.usage)
         } catch let error as AppError {
+            guard generation == scriptGeneration else { return }
             scriptPhase = .failed(error)
             banner = error
             logger.error("Script", "\(error.code) \(error.detail)")
         } catch {
+            guard generation == scriptGeneration else { return }
             let appError = AppError(.net, 1, messageKey: "error.net.llm", detail: error.localizedDescription)
             scriptPhase = .failed(appError)
             banner = appError
@@ -696,11 +774,12 @@ final class AppModel: ObservableObject {
     /// One LLM request per product, sequentially so a roundup never fires a
     /// burst of parallel calls. A product whose request fails keeps its local
     /// draft instead of aborting the whole shoot.
-    private func generateRoundupScript(products: [Product], useAI: Bool) async {
+    private func generateRoundupScript(products: [Product], useAI: Bool, generation: Int) async {
         var drafts: [ScriptDraft] = []
         var usedLLM = false
         var usage: ScriptService.TokenUsage?
         for (index, product) in products.enumerated() {
+            guard generation == scriptGeneration, !Task.isCancelled else { return }
             if useAI {
                 do {
                     let result = try await scriptService.generate(
@@ -722,8 +801,8 @@ final class AppModel: ObservableObject {
             }
         }
 
-        guard var live = self.project, live.products.count == products.count else {
-            scriptPhase = .idle
+        guard generation == scriptGeneration,
+              var live = self.project, live.products.count == products.count else {
             return
         }
         let scenes = RoundupBuilder.scenes(products: live.products, drafts: drafts, language: settingsStore.language)
@@ -781,8 +860,13 @@ final class AppModel: ObservableObject {
               let index = current.scenes.firstIndex(where: { $0.id == id }) else { return }
         let scene = current.scenes[index]
         guard let sceneProduct = product(for: scene) else { return }
+        let projectID = current.id
+        let sentText = scene.text
         rewritingSceneID = id
-        defer { rewritingSceneID = nil }
+        defer {
+            // A new document or another rewrite may own this flag by now.
+            if rewritingSceneID == id { rewritingSceneID = nil }
+        }
         logger.info("Script", "[FEATURE] rewrite scene · \(scene.kind.rawValue) · product=\(sceneProduct.source.resolvedTitle)")
 
         // In a roundup the prompt should only see the same product's scenes so
@@ -800,9 +884,12 @@ final class AppModel: ObservableObject {
         )
 
         // Re-read the project after the await: the user may have edited another
-        // scene while the request was in flight.
+        // scene while the request was in flight. A scene whose text changed in
+        // the meantime keeps the newer wording instead of being overwritten.
         guard var live = self.project,
-              let liveIndex = live.scenes.firstIndex(where: { $0.id == id }) else { return }
+              live.id == projectID,
+              let liveIndex = live.scenes.firstIndex(where: { $0.id == id }),
+              live.scenes[liveIndex].text == sentText else { return }
         live.scenes[liveIndex].text = result.rewrite.text
         live.scenes[liveIndex].keyword = result.rewrite.keyword
         live.scenes[liveIndex].duration = live.scenes[liveIndex].estimatedDuration
@@ -849,9 +936,13 @@ final class AppModel: ObservableObject {
     /// Translates every spoken scene and swaps the narration for the
     /// translation. The previous wording stays in `originalText`.
     func translateScenes(to target: TranslationService.Target) async {
-        guard var project else { return }
-        let scenes = project.scenes
+        guard let current = project else { return }
+        let projectID = current.id
+        let scenes = current.scenes
         guard !scenes.isEmpty else { return }
+        // Remember what was sent so a scene the user edits while the request
+        // is running is not overwritten by an older translation.
+        let sentText = Dictionary(uniqueKeysWithValues: scenes.map { ($0.id, $0.text) })
         translationPhase = .translating
         do {
             let translations = try await TranslationService().translate(
@@ -860,24 +951,27 @@ final class AppModel: ObservableObject {
                 settings: settingsStore.settings,
                 apiKey: settingsStore.apiKey
             )
+            guard var live = self.project, live.id == projectID else { return }
             guard !translations.isEmpty else {
                 translationPhase = .idle
                 return
             }
             for (id, text) in translations {
-                guard let index = project.scenes.firstIndex(where: { $0.id == id }) else { continue }
-                if project.scenes[index].originalText == nil {
-                    project.scenes[index].originalText = project.scenes[index].text
+                guard let index = live.scenes.firstIndex(where: { $0.id == id }) else { continue }
+                guard live.scenes[index].text == sentText[id] else { continue }
+                if live.scenes[index].originalText == nil {
+                    live.scenes[index].originalText = live.scenes[index].text
                 }
-                project.scenes[index].text = String(text.prefix(80))
-                project.scenes[index].duration = project.scenes[index].estimatedDuration
+                live.scenes[index].text = String(text.prefix(80))
+                live.scenes[index].duration = live.scenes[index].estimatedDuration
             }
-            project.translationTarget = target.rawValue
-            project.touch()
-            self.project = project
+            live.translationTarget = target.rawValue
+            live.touch()
+            self.project = live
             translationPhase = .idle
             logger.info("Translate", "\(translations.count) scenes → \(target.rawValue)")
         } catch {
+            guard self.project?.id == projectID else { return }
             translationPhase = .failed((error as? AppError)?.detail ?? error.localizedDescription)
             logger.warn("Translate", "failed: \(error.localizedDescription)")
         }
@@ -1344,19 +1438,22 @@ final class AppModel: ObservableObject {
 
     /// Opens a saved project package in this window.
     func openProject(from url: URL) {
-        flushAutosave()
         do {
             let loaded = try projectStore.load(from: url)
+            // Only flush once the new package actually opened; a broken file
+            // must not throw away the document this window is showing.
+            flushAutosave()
+            resetTransientState()
             project = loaded
+            aspect = loaded.aspect
             projectURL = url
             step = .compose
             selectedSceneID = loaded.scenes.first?.id
             selectedImportProductID = loaded.product?.id
             importPhase = .ready
-            report = nil
             sourceName = url.deletingPathExtension().lastPathComponent
             autosaveStore.setTarget(url.appendingPathComponent("autosave.json"))
-            logger.info("Store", "opened \(url.lastPathComponent) · \(loaded.scenes.count) scenes · \(loaded.products.count) products")
+            logger.info("Store", "opened \(url.lastPathComponent) · \(loaded.scenes.count) scenes · \(loaded.products.count) products · \(loaded.aspect.label)")
         } catch {
             let appError = AppError(.store, 1, messageKey: "error.store.project", detail: error.localizedDescription)
             banner = appError
@@ -1389,20 +1486,14 @@ final class AppModel: ObservableObject {
 
     func resetToEmpty() {
         pause()
+        resetTransientState()
         project = nil
         projectURL = nil
         autosaveStore.clear()
         autosaveStore.resetTarget()
-        report = nil
         importPhase = .empty
-        scriptPhase = .idle
-        scriptSource = nil
-        sourceName = nil
-        sourceURL = nil
         step = .importStep
-        selectedSceneID = nil
-        selectedMediaID = nil
-        playhead = 0
+        aspect = .landscape
     }
 }
 

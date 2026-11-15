@@ -52,7 +52,7 @@ final class ExportCoordinator: ObservableObject {
         _ settings: AppSettings,
         _ language: AppLanguage,
         _ aspects: [Aspect],
-        _ progress: @escaping (Double, String) -> Void
+        _ progress: @escaping @Sendable (Double, String) -> Void
     ) async throws -> ExportService.Result
 
     var exportAction: ExportAction
@@ -115,10 +115,13 @@ final class ExportCoordinator: ObservableObject {
 
     /// Adds saved packages to the queue. Broken packages are marked failed
     /// instead of stopping the queue.
+    ///
+    /// `aspects` is nil for the "current ratio" choice: each package then
+    /// renders its own saved ratio instead of both.
     @discardableResult
     func enqueue(
         packages: [URL],
-        aspects: [Aspect],
+        aspects: [Aspect]?,
         settings: AppSettings,
         language: AppLanguage
     ) -> Int {
@@ -127,7 +130,8 @@ final class ExportCoordinator: ObservableObject {
             guard !jobs.contains(where: { $0.projectURL == url && !$0.isFinished }) else { continue }
             do {
                 let project = try ProjectStore().load(from: url)
-                enqueue(project: project, projectURL: url, aspects: aspects, settings: settings, language: language)
+                let resolved = aspects ?? [project.aspect]
+                enqueue(project: project, projectURL: url, aspects: resolved, settings: settings, language: language)
                 added += 1
             } catch {
                 var job = Job(
@@ -136,7 +140,7 @@ final class ExportCoordinator: ObservableObject {
                     title: url.deletingPathExtension().lastPathComponent,
                     projectURL: url,
                     project: Project(title: url.deletingPathExtension().lastPathComponent, products: [], scenes: []),
-                    aspects: aspects,
+                    aspects: aspects ?? [.landscape],
                     settings: settings,
                     language: language
                 )
@@ -262,9 +266,9 @@ final class ExportCoordinator: ObservableObject {
                 job.settings,
                 job.language,
                 job.aspects
-            ) { [weak self] fraction, message in
+            ) { fraction, message in
                 Task { @MainActor in
-                    guard let self, let index = self.jobs.firstIndex(where: { $0.id == job.id }) else { return }
+                    guard let index = self.jobs.firstIndex(where: { $0.id == job.id }) else { return }
                     self.jobs[index].progress = fraction
                     self.jobs[index].message = message
                 }

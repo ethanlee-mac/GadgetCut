@@ -74,7 +74,7 @@
 "batch.addHint" = "Choose .gadgetcut package folders.";
 "batch.empty" = "The queue is empty. Add saved projects and they are exported in order.";
 "batch.openFolder" = "Open folder";
-"batch.aspect.current" = "Current ratio";
+"batch.aspect.current" = "Each project's ratio";
 "batch.aspect.169" = "16:9";
 "batch.aspect.916" = "9:16";
 "batch.aspect.both" = "Both";
@@ -432,7 +432,7 @@
 "settings.autoDownload" = "Download remote media";
 "settings.includeVideo" = "Include product video";
 "settings.skipLowRes" = "Skip low-resolution images";
-"settings.import.hint" = "The sample media is bundled with the app, so it works offline. Remote media is cached by URL hash.";
+"settings.import.hint" = "Remote product media is downloaded once and cached by URL hash for offline reuse.";
 "settings.preset" = "Default caption preset";
 "settings.safeZone" = "Safe zone inset";
 "settings.introOutro" = "Include intro and outro";
