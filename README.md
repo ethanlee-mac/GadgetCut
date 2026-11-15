@@ -19,7 +19,7 @@ Turn a product JSON into a narrated gadget video on macOS — with your own clon
 - Edit sentences, scene order, media, and duration — no timeline UI required
 - Style captions and drag them directly on the preview (16:9 and 9:16 separately)
 - Toggle a safe-zone guide in the preview and set its inset (2–12 %) in Settings
-- Add intro/outro clips, BGM with automatic ducking, and free public-domain music
+- Add Gift to Me branded intro/outro cards with image or MP4 backgrounds (auto loop/trim), BGM with automatic ducking, and free public-domain music (T-056~T-058)
 - Project library in `~/Documents/GadgetCut`, one window per project (T-052)
 - App-wide export queue — keep editing other projects while it runs (T-043/T-053)
 - Export 1080p30 MP4 for YouTube and Shorts, plus SRT, a YouTube description, and thumbnails (T-034/T-042)
