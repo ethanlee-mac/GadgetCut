@@ -98,6 +98,54 @@ struct SubtitlePosition: Codable, Equatable {
     }
 }
 
+// MARK: - Video overlay
+
+/// Graphics drawn on top of the video, separate from the subtitle block.
+/// `.minimal` is the original title/price treatment; `.banner` follows the
+/// ranking-list layout used by gadget channels.
+enum OverlayStyle: String, Codable, CaseIterable, Identifiable {
+    case minimal
+    case banner
+
+    var id: String { rawValue }
+
+    var localizationKey: String { "overlay.style.\(rawValue)" }
+}
+
+struct OverlaySettings: Codable, Equatable {
+    var style: OverlayStyle = .minimal
+    var showsRank: Bool = true
+    var showsPrice: Bool = true
+    /// `{price}` is replaced with the product price at render time. An empty
+    /// string hides the price strip.
+    var priceTemplate: String = "{price}"
+    var showsCallouts: Bool = true
+    var showsCounter: Bool = true
+
+    static let minimalDefault = OverlaySettings()
+
+    static let bannerDefault = OverlaySettings(
+        style: .banner,
+        showsRank: true,
+        showsPrice: true,
+        priceTemplate: "{price}",
+        showsCallouts: true,
+        showsCounter: false
+    )
+
+    /// Resolves the editable price line. `{price}` is the only token; a
+    /// template without it is drawn verbatim. Empty or missing prices hide
+    /// the strip instead of drawing an em dash.
+    func priceLine(for price: String) -> String? {
+        let resolved = price.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !resolved.isEmpty, resolved != "—" else { return nil }
+        let template = priceTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !template.isEmpty else { return nil }
+        guard template.contains("{price}") else { return template }
+        return template.replacingOccurrences(of: "{price}", with: resolved)
+    }
+}
+
 struct SubtitleStyle: Codable, Equatable {
     var presetID: String = StylePreset.pricePunch.id
     var fontName: String = "SF Pro Display"
@@ -129,6 +177,16 @@ struct SubtitleStyle: Codable, Equatable {
             style.outlineGap = 5
             style.maxWidthRatio = 0.84
             style.fontSize = aspect == .portrait ? 72 : 62
+        case StylePreset.directWay.id:
+            // Long, calm information captions. The keyword keeps the fill
+            // color so the sentence reads as one block, like the reference.
+            style.outlineWidth = 7
+            style.outlineGap = 3
+            style.shadowRadius = 10
+            style.shadowOpacity = 0.6
+            style.maxWidthRatio = 0.95
+            style.keywordHex = "#FFFFFF"
+            style.fontSize = aspect == .portrait ? 46 : 40
         default:
             style.outlineWidth = 6
             style.outlineGap = 4
@@ -199,6 +257,8 @@ struct StylePreset: Identifiable, Equatable {
     let nameKey: String
     let detailKey: String
     let sampleKey: String
+    /// The overlay package that belongs with this caption style.
+    var defaultOverlay: OverlayStyle = .minimal
 
     static let pricePunch = StylePreset(
         id: "price-punch",
@@ -218,8 +278,15 @@ struct StylePreset: Identifiable, Equatable {
         detailKey: "preset.shortPunch.detail",
         sampleKey: "preset.shortPunch.sample"
     )
+    static let directWay = StylePreset(
+        id: "direct-way",
+        nameKey: "preset.directWay.name",
+        detailKey: "preset.directWay.detail",
+        sampleKey: "preset.directWay.sample",
+        defaultOverlay: .banner
+    )
 
-    static let all: [StylePreset] = [.pricePunch, .informative, .shortPunch]
+    static let all: [StylePreset] = [.pricePunch, .informative, .shortPunch, .directWay]
 
     static func named(_ id: String) -> StylePreset {
         all.first { $0.id == id } ?? .pricePunch
@@ -541,6 +608,9 @@ struct Project: Identifiable, Codable, Equatable {
     var stylePresetID: String = StylePreset.pricePunch.id
     var voiceProfile: VoiceProfile?
     var subtitle: SubtitleSettings = SubtitleSettings()
+    /// Optional so projects saved before T-059 still decode; `nil` is the
+    /// original minimal overlay.
+    var overlay: OverlaySettings?
     var products: [Product]
     var scenes: [Scene]
     var intro: MediaAsset?

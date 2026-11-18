@@ -78,12 +78,20 @@ final class FrameComposer {
     private var badgeCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
     private var priceCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
     private var counterCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
+    private var bannerTitleCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
+    private var bannerPriceCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
+    private var calloutCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
     private var fittedFontCache: [String: (size: CGFloat, fits: Bool)] = [:]
 
     private let bg = NSColor(hexString: "#0B0B10") ?? .black
     private let elevated = NSColor(hexString: "#1C1C26") ?? .darkGray
     private let accent = NSColor(hexString: "#6D5EF8") ?? .systemIndigo
     private let yellow = NSColor(hexString: "#FFD60A") ?? .systemYellow
+
+    // Overlay graphics are exported pixels, so use explicit sRGB values rather
+    // than semantic system colors that change with appearance settings.
+    private let bannerRed = NSColor(hexString: "#D9332E") ?? .systemRed
+    private let bannerBlue = NSColor(hexString: "#1D6F9E") ?? .systemTeal
 
     init(
         project: Project,
@@ -189,7 +197,9 @@ final class FrameComposer {
             if drawsSubtitles {
                 drawSubtitle(scene, localTime: localTime, duration: timed.duration)
             }
-            drawCounter(index: counterIndex ?? index, count: counterCount ?? timeline.scenes.count)
+            if (project.overlay ?? OverlaySettings.minimalDefault).showsCounter {
+                drawCounter(index: counterIndex ?? index, count: counterCount ?? timeline.scenes.count)
+            }
         }
         drawProgress(overall: overall, card: scene.kind == .intro || scene.kind == .outro)
         pruneVideoSources(keep: index, previous: index > 0 && localTime < transition)
@@ -227,18 +237,39 @@ final class FrameComposer {
             drawGradientBackground()
         }
 
-        drawBrandRow(product: product)
         // The closing CTA belongs to the whole roundup, not to the last item,
         // so it shows the project title instead of one product's name.
         let labelProduct = scene.kind == .cta ? nil : product
-        drawTitle(product: labelProduct)
-        drawPricePill(product: labelProduct)
-        if let hero {
-            drawHero(
-                hero,
-                progress: scene.motion == .none ? 0 : progress,
-                imageScale: scene.imageScaleValue
-            )
+        let overlay = project.overlay ?? OverlaySettings.minimalDefault
+        if overlay.style == .banner {
+            // Hero first: the banner and callouts must stay legible when a
+            // large imageScale pushes the product card toward the top.
+            if let hero {
+                drawHero(
+                    hero,
+                    progress: scene.motion == .none ? 0 : progress,
+                    imageScale: scene.imageScaleValue
+                )
+            }
+            let bottom = drawBanner(product: labelProduct, overlay: overlay)
+            if let labelProduct {
+                drawCallouts(
+                    product: labelProduct,
+                    overlay: overlay,
+                    top: bottom + 16 * scale
+                )
+            }
+        } else {
+            drawBrandRow(product: product)
+            drawTitle(product: labelProduct)
+            drawPricePill(product: labelProduct)
+            if let hero {
+                drawHero(
+                    hero,
+                    progress: scene.motion == .none ? 0 : progress,
+                    imageScale: scene.imageScaleValue
+                )
+            }
         }
     }
 
@@ -364,6 +395,205 @@ final class FrameComposer {
         price.text.draw(
             at: NSPoint(x: rect.midX - price.size.width / 2, y: rect.midY - price.size.height / 2)
         )
+    }
+
+    // MARK: Information banner (Direct Way style)
+
+    /// Draws the rank badge, title banner and price strip. Returns the bottom
+    /// edge so callouts can stack underneath without guessing the height.
+    @discardableResult
+    private func drawBanner(product: Product?, overlay: OverlaySettings) -> CGFloat {
+        let top = (isPortrait ? 96 : 48) * scale
+        let badgeSide = (isPortrait ? 84 : 76) * scale
+        let rank = overlay.showsRank ? rankNumber(for: product) : nil
+        var cursorX = margin
+
+        if let rank {
+            let rect = CGRect(x: cursorX, y: top, width: badgeSide, height: badgeSide)
+            bannerRed.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 8 * scale, yRadius: 8 * scale).fill()
+            let number = NSAttributedString(string: "\(rank)", attributes: [
+                .font: NSFont.systemFont(ofSize: (isPortrait ? 46 : 42) * scale, weight: .heavy),
+                .foregroundColor: NSColor.white
+            ])
+            let size = number.size()
+            number.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2))
+            cursorX = rect.maxX + 10 * scale
+        }
+
+        let title = product?.source.resolvedTitle ?? project.title
+        let titleFontSize = (isPortrait ? 40 : 36) * scale
+        let titleKey = "title|\(title)|\(Int(titleFontSize))"
+        let titleText: (text: NSAttributedString, size: CGSize)
+        if let cached = bannerTitleCache[titleKey] {
+            titleText = cached
+        } else {
+            let attributed = NSAttributedString(string: title, attributes: [
+                .font: NSFont.systemFont(ofSize: titleFontSize, weight: .heavy),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.95)
+            ])
+            titleText = (attributed, attributed.size())
+            bannerTitleCache[titleKey] = titleText
+        }
+
+        let padding: CGFloat = 18 * scale
+        let maxTitleWidth = width - cursorX - margin
+        let bannerWidth = max(0, min(titleText.size.width + padding * 2, maxTitleWidth))
+        var bottom = top + badgeSide
+
+        if bannerWidth > padding * 2 {
+            let rect = CGRect(x: cursorX, y: top, width: bannerWidth, height: badgeSide)
+            let path = NSBezierPath(roundedRect: rect, xRadius: 10 * scale, yRadius: 10 * scale)
+            NSColor.black.withAlphaComponent(0.78).setFill()
+            path.fill()
+            NSColor.white.withAlphaComponent(0.85).setStroke()
+            path.lineWidth = max(2, 2 * scale)
+            path.stroke()
+            drawFittedText(
+                title,
+                in: rect.insetBy(dx: padding, dy: 9 * scale),
+                maxFont: titleFontSize,
+                minFont: 18 * scale,
+                weight: .heavy,
+                color: NSColor.white.withAlphaComponent(0.95),
+                alignment: .left,
+                maxLines: 1,
+                shadow: false
+            )
+        }
+
+        guard overlay.showsPrice,
+              let product,
+              let line = overlay.priceLine(for: product.source.resolvedPrice)
+        else { return bottom }
+
+        let priceFontSize = (isPortrait ? 26 : 24) * scale
+        let priceKey = "price|\(line)|\(Int(priceFontSize))"
+        let priceText: (text: NSAttributedString, size: CGSize)
+        if let cached = bannerPriceCache[priceKey] {
+            priceText = cached
+        } else {
+            let attributed = NSAttributedString(string: line, attributes: [
+                .font: NSFont.systemFont(ofSize: priceFontSize, weight: .bold),
+                .foregroundColor: NSColor.white
+            ])
+            priceText = (attributed, attributed.size())
+            bannerPriceCache[priceKey] = priceText
+        }
+
+        let stripHeight = (isPortrait ? 48 : 44) * scale
+        let stripPadding: CGFloat = 14 * scale
+        let stripWidth = min(priceText.size.width + stripPadding * 2, width - margin * 2)
+        let strip = CGRect(
+            x: margin,
+            y: bottom + 8 * scale,
+            width: max(stripWidth, stripPadding * 2),
+            height: stripHeight
+        )
+        bannerBlue.setFill()
+        NSBezierPath(rect: strip).fill()
+        priceText.text.draw(
+            at: NSPoint(
+                x: strip.minX + stripPadding,
+                y: strip.midY - priceText.size.height / 2
+            )
+        )
+        bottom = strip.maxY
+        return bottom
+    }
+
+    private func rankNumber(for product: Product?) -> Int? {
+        guard project.products.count > 1,
+              let product,
+              let index = project.products.firstIndex(where: { $0.id == product.id })
+        else { return nil }
+        return index + 1
+    }
+
+    private func drawCallouts(product: Product, overlay: OverlaySettings, top: CGFloat) {
+        guard overlay.showsCallouts else { return }
+        let labels = NarrationText.calloutLabels(features: product.source.features, limit: 3)
+        guard !labels.isEmpty else { return }
+
+        let fontSize = 15 * scale
+        let font = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
+        let rowHeight = 36 * scale
+        let iconSide = 24 * scale
+        let padding: CGFloat = 12 * scale
+        let iconGap: CGFloat = 6 * scale
+        let gap: CGFloat = 8 * scale
+        let maxTextWidth = 180 * scale
+
+        struct Callout {
+            let label: String
+            let text: NSAttributedString
+            let width: CGFloat
+        }
+
+        let items: [Callout] = labels.map { label in
+            let key = "callout|\(label)|\(Int(fontSize))"
+            let attributed: NSAttributedString
+            if let cached = calloutCache[key] {
+                attributed = cached.text
+            } else {
+                let string = NSAttributedString(string: label, attributes: [
+                    .font: font,
+                    .foregroundColor: NSColor.white.withAlphaComponent(0.92)
+                ])
+                calloutCache[key] = (string, string.size())
+                attributed = string
+            }
+            let textWidth = min(attributed.size().width, maxTextWidth)
+            let width = padding * 2 + iconSide + iconGap + textWidth
+            return Callout(label: label, text: attributed, width: width)
+        }
+
+        // Left column under the price strip, matching the reference: the right
+        // side of the frame is reserved for the product card.
+        var cursorX = margin
+
+        for item in items {
+            let rect = CGRect(x: cursorX, y: top, width: item.width, height: rowHeight)
+            NSColor.black.withAlphaComponent(0.38).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: rowHeight / 2, yRadius: rowHeight / 2).fill()
+
+            let circle = CGRect(
+                x: rect.minX + padding,
+                y: rect.midY - iconSide / 2,
+                width: iconSide,
+                height: iconSide
+            )
+            NSColor.white.withAlphaComponent(0.16).setFill()
+            NSBezierPath(ovalIn: circle).fill()
+            let check = NSBezierPath()
+            check.move(to: CGPoint(x: circle.minX + circle.width * 0.28, y: circle.midY))
+            check.line(to: CGPoint(x: circle.minX + circle.width * 0.44, y: circle.midY + circle.height * 0.18))
+            check.line(to: CGPoint(x: circle.minX + circle.width * 0.74, y: circle.midY - circle.height * 0.18))
+            check.lineWidth = max(1.5, 2 * scale)
+            check.lineCapStyle = .round
+            check.lineJoinStyle = .round
+            NSColor.white.withAlphaComponent(0.9).setStroke()
+            check.stroke()
+
+            let textWidth = rect.width - padding * 2 - iconSide - iconGap
+            drawFittedText(
+                item.label,
+                in: CGRect(
+                    x: circle.maxX + iconGap,
+                    y: rect.minY + 6 * scale,
+                    width: textWidth,
+                    height: rect.height - 12 * scale
+                ),
+                maxFont: fontSize,
+                minFont: 10 * scale,
+                weight: .semibold,
+                color: NSColor.white.withAlphaComponent(0.92),
+                alignment: .left,
+                maxLines: 1,
+                shadow: false
+            )
+            cursorX = rect.maxX + gap
+        }
     }
 
     private func drawHero(_ image: NSImage, progress: Double, imageScale: Double = 1.0) {

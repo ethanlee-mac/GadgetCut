@@ -1167,9 +1167,53 @@ final class AppModel: ObservableObject {
         for ratio in Aspect.allCases {
             project.subtitle.setStyle(.preset(id, aspect: ratio), for: ratio)
         }
+        applyDefaultOverlay(for: StylePreset.named(id), to: &project)
         project.touch()
         self.project = project
         settingsStore.settings.stylePresetID = id
+    }
+
+    /// Switches the video graphics package without touching the caption style.
+    /// The banner preset needs the default price line to match the reference;
+    /// a user-edited line is preserved.
+    func setOverlayStyle(_ style: OverlayStyle) {
+        guard var project else { return }
+        var overlay = project.overlay ?? OverlaySettings.minimalDefault
+        overlay.style = style
+        if style == .banner {
+            overlay.showsCounter = false
+            if overlay.priceTemplate == "{price}" {
+                overlay.priceTemplate = t("overlay.banner.priceTemplate")
+            }
+        } else {
+            overlay.showsCounter = true
+        }
+        project.overlay = overlay
+        project.touch()
+        self.project = project
+    }
+
+    func updateOverlay(_ mutate: (inout OverlaySettings) -> Void) {
+        guard var project else { return }
+        var overlay = project.overlay ?? OverlaySettings.minimalDefault
+        mutate(&overlay)
+        project.overlay = overlay
+        project.touch()
+        self.project = project
+    }
+
+    private func applyDefaultOverlay(for preset: StylePreset, to project: inout Project) {
+        var overlay = project.overlay ?? OverlaySettings.minimalDefault
+        overlay.style = preset.defaultOverlay
+        if preset.defaultOverlay == .banner {
+            overlay.showsCounter = false
+            if overlay.priceTemplate == "{price}" {
+                overlay.priceTemplate = t("overlay.banner.priceTemplate")
+            }
+        } else {
+            overlay.showsCounter = true
+        }
+        project.overlay = overlay
     }
 
     // MARK: Subtitle style presets

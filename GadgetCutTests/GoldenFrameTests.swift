@@ -121,7 +121,96 @@ final class GoldenFrameTests: XCTestCase {
         }
     }
 
+    /// T-059: the opt-in Direct Way banner. Two products so the rank badge
+    /// appears, and a feature scene so callouts are covered.
+    func testBannerGoldenFrames() throws {
+        let project = try makeBannerProject()
+        let goldenDirectory = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("Golden", isDirectory: true)
+        try FileManager.default.createDirectory(at: goldenDirectory, withIntermediateDirectories: true)
+        let updateGoldens = FileManager.default.fileExists(
+            atPath: goldenDirectory.appendingPathComponent(".update-goldens").path
+        )
+
+        for aspect in Aspect.allCases {
+            let scene = project.scenes[0]
+            let timeline = TimelineBuilder.build(scenes: [scene])
+            let composer = FrameComposer(
+                project: project,
+                aspect: aspect,
+                timeline: timeline,
+                size: aspect.previewSize,
+                useVideoFrames: false,
+                language: .ko,
+                channelName: "GADGETCUT",
+                drawsSubtitles: true,
+                counterIndex: 0,
+                counterCount: project.scenes.count
+            )
+            let image = try XCTUnwrap(composer.render(at: scene.duration * 0.5))
+            let name = "banner-\(aspect.rawValue)"
+            let url = goldenDirectory.appendingPathComponent("\(name).png")
+
+            guard !updateGoldens, FileManager.default.fileExists(atPath: url.path) else {
+                try writePNG(image, to: url)
+                if !updateGoldens {
+                    XCTFail("Created missing golden \(name).png — review it, commit it, then rerun.")
+                }
+                continue
+            }
+
+            let golden = try loadPNG(url)
+            let diff = try compare(image, golden)
+            XCTAssertLessThan(diff.meanAbsoluteError, 1.0, "\(name): mean channel error too high")
+            XCTAssertLessThan(diff.changedFraction, 0.005, "\(name): too many changed pixels")
+        }
+    }
+
     // MARK: Fixture
+
+    private func makeBannerProject() throws -> Project {
+        let heroURL = try XCTUnwrap(
+            TestFixtures.mediaURL("product-hero", extension: "jpg"),
+            "test fixture media missing"
+        )
+        var hero = MediaAsset(localPath: heroURL.path, kind: .image)
+        hero.status = .ready
+        hero.pixelWidth = 1200
+        hero.pixelHeight = 1200
+        hero.fileName = "product-hero.jpg"
+
+        var first = Product(source: TestFixtures.payload, media: [hero])
+        first.source.title = "UHOMEBUY 800W 10포트 충전기 | KR 플러그"
+        first.source.priceText = "32,300원"
+        var second = Product(source: TestFixtures.payload, media: [hero])
+        second.source.title = "ASOMETECH 140W 충전 스테이션"
+        second.source.priceText = "$46.10"
+
+        var scene = Scene(
+            productID: first.id,
+            kind: .feature,
+            text: "PD 3.0, QC 3.0, PPS등 주요 고속 충전 프로토콜을 지원해서 대부분의 기기에서 사용가능해요.",
+            keyword: nil,
+            mediaID: hero.id,
+            duration: 3
+        )
+        scene.motion = .none
+        scene.transition = .cut
+
+        var project = Project(
+            title: "가젯 충전기 Top 2",
+            products: [first, second],
+            scenes: [scene]
+        )
+        for aspect in Aspect.allCases {
+            project.subtitle.setStyle(.preset(StylePreset.directWay.id, aspect: aspect), for: aspect)
+        }
+        var overlay = OverlaySettings.bannerDefault
+        overlay.priceTemplate = "약 {price} · 추가할인"
+        project.overlay = overlay
+        return project
+    }
 
     private func makeCardProject() throws -> Project {
         let heroURL = try XCTUnwrap(

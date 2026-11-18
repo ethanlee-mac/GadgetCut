@@ -54,6 +54,12 @@
 "preset.shortPunch.name" = "숏폼펀치";
 "preset.shortPunch.detail" = "두꺼운 외곽선, 세로 영상 우선";
 "preset.shortPunch.sample" = "8-IN-1";
+"preset.directWay.name" = "Direct Way형";
+"preset.directWay.detail" = "긴 문장, 상단 정보 배너";
+"preset.directWay.sample" = "PD 3.0 · QC 3.0";
+"overlay.style.minimal" = "기본";
+"overlay.style.banner" = "정보 배너";
+"overlay.banner.priceTemplate" = "약 {price} · 추가할인";
 
 /* Project */
 "project.save.title" = "GadgetCut 프로젝트 저장";
@@ -337,7 +343,7 @@
 "finish.testPlayback" = "미리보기";
 "finish.style.presets" = "스타일 프리셋";
 "finish.style.presetsHint" = "두 비율에 모두 적용";
-"finish.style.presetNote" = "프리셋을 고르면 아래 자막 스타일이 초기화됩니다.";
+"finish.style.presetNote" = "프리셋을 고르면 자막 스타일과 영상 배너가 함께 바뀝니다.";
 "finish.style.allSubtitles" = "전체 자막";
 "finish.style.size" = "크기";
 "finish.style.outline" = "외곽선";
@@ -345,6 +351,11 @@
 "finish.style.shadow" = "그림자";
 "finish.style.maxWidth" = "최대 폭";
 "finish.style.lineHeight" = "줄 높이";
+"finish.overlay.title" = "영상 배너";
+"finish.overlay.callouts" = "특징 라벨";
+"finish.overlay.pricePlaceholder" = "가격 문구 ({price})";
+"finish.overlay.priceHelp" = "`{price}` 자리에 상품 가격이 들어갑니다. 비우면 가격 띠를 숨깁니다.";
+"finish.overlay.help" = "순위 배지·제목 배너·가격 띠를 영상 위에 그립니다. 기본은 현재 모양입니다.";
 "finish.style.pronunciation" = "발음";
 "finish.style.applied" = "적용됨";
 "finish.style.dictionaryOff" = "꺼짐";
