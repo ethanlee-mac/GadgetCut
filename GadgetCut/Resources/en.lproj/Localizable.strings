@@ -54,6 +54,12 @@
 "preset.shortPunch.name" = "Short Punch";
 "preset.shortPunch.detail" = "Heavy outline, vertical-first";
 "preset.shortPunch.sample" = "8-IN-1";
+"preset.directWay.name" = "Direct Way";
+"preset.directWay.detail" = "Long lines, top info banner";
+"preset.directWay.sample" = "PD 3.0 · QC 3.0";
+"overlay.style.minimal" = "Minimal";
+"overlay.style.banner" = "Info banner";
+"overlay.banner.priceTemplate" = "About {price} · extra discount";
 
 /* Project */
 "project.save.title" = "Save GadgetCut project";
@@ -337,7 +343,7 @@
 "finish.testPlayback" = "Preview";
 "finish.style.presets" = "Style presets";
 "finish.style.presetsHint" = "Applies to both ratios";
-"finish.style.presetNote" = "Choosing a preset resets the caption style below.";
+"finish.style.presetNote" = "A preset resets both the caption style and the video banner.";
 "finish.style.allSubtitles" = "All captions";
 "finish.style.size" = "Size";
 "finish.style.outline" = "Outline";
@@ -345,6 +351,11 @@
 "finish.style.shadow" = "Shadow";
 "finish.style.maxWidth" = "Max width";
 "finish.style.lineHeight" = "Line height";
+"finish.overlay.title" = "Video banner";
+"finish.overlay.callouts" = "Feature labels";
+"finish.overlay.pricePlaceholder" = "Price line ({price})";
+"finish.overlay.priceHelp" = "`{price}` is replaced with the product price. Leave it empty to hide the strip.";
+"finish.overlay.help" = "Draws the rank badge, title banner and price strip on the video. Minimal keeps the current look.";
 "finish.style.pronunciation" = "Pronunciation";
 "finish.style.applied" = "Applied";
 "finish.style.dictionaryOff" = "Off";

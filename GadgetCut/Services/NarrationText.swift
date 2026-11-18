@@ -79,6 +79,62 @@ enum NarrationText {
         return nil
     }
 
+    /// Short labels for the video overlay (T-059). Marketplace features are
+    /// often full sentences or spec dumps, so keep the head of a bullet and
+    /// skip anything that cannot be said in `maxLength` characters. Returning
+    /// fewer labels is intentional: a bad label is worse than no label.
+    static func calloutLabels(
+        features: [String],
+        limit: Int = 3,
+        maxLength: Int = 22
+    ) -> [String] {
+        guard limit > 0, maxLength > 0 else { return [] }
+        var result: [String] = []
+        var seen = Set<String>()
+
+        for raw in features {
+            var value = clean(raw)
+            for separator in [" — ", " – ", " | ", " - ", ": "] {
+                if let range = value.range(of: separator) {
+                    value = String(value[..<range.lowerBound])
+                }
+            }
+            for separator in [" with ", " for ", " that ", " and "] {
+                if let range = value.range(of: separator, options: .caseInsensitive) {
+                    value = String(value[..<range.lowerBound])
+                }
+            }
+            // Korean feature bullets usually continue into a verb phrase.
+            // Trim the tail only when a meaningful head remains.
+            for ending in [
+                "해서", "하며", "하고", "되어", "되며", "지원", "가능", "제공",
+                "채택", "합니다", "해요", "입니다", "습니다"
+            ] {
+                if let range = value.range(of: ending) {
+                    let head = String(value[..<range.lowerBound])
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if head.count >= 4 {
+                        value = head
+                        break
+                    }
+                }
+            }
+            if value.count > maxLength, let comma = value.firstIndex(of: ",") {
+                let head = String(value[..<comma])
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if head.count >= 4 { value = head }
+            }
+            value = value.trimmingCharacters(in: CharacterSet(charactersIn: " ,;|·-"))
+            guard (4...maxLength).contains(value.count) else { continue }
+            guard value.rangeOfCharacter(from: .letters) != nil else { continue }
+            let key = value.lowercased()
+            guard seen.insert(key).inserted else { continue }
+            result.append(value)
+            if result.count == limit { break }
+        }
+        return result
+    }
+
     // MARK: Helpers
 
     /// Cuts over-long text at a comma (clause) boundary first, then at a word

@@ -687,7 +687,7 @@ struct FinishView: View {
                     }
                 }
             }
-            .frame(width: 400)
+            .frame(width: 520)
 
             VStack(alignment: .leading, spacing: 5) {
                 SectionLabel(text: model.t("finish.style.allSubtitles"))
@@ -696,9 +696,10 @@ struct FinishView: View {
                     styleSlider(model.t("finish.style.outline"), keyPath: \.outlineWidth, range: 0...16, step: 1, suffix: "px")
                     styleSlider(model.t("finish.style.gap"), keyPath: \.outlineGap, range: 0...12, step: 1, suffix: "px")
                     styleSlider(model.t("finish.style.shadow"), keyPath: \.shadowRadius, range: 0...24, step: 1, suffix: "px")
-                    styleSlider(model.t("finish.style.maxWidth"), keyPath: \.maxWidthRatio, range: 0.60...0.90, step: 0.01, suffix: "%", scale: 100)
+                    styleSlider(model.t("finish.style.maxWidth"), keyPath: \.maxWidthRatio, range: 0.60...0.98, step: 0.01, suffix: "%", scale: 100)
                     styleSlider(model.t("finish.style.lineHeight"), keyPath: \.lineHeight, range: 1.0...1.4, step: 0.01, suffix: "", format: "%.2f")
                 }
+                overlayControls
             }
             .frame(maxWidth: .infinity)
 
@@ -755,6 +756,60 @@ struct FinishView: View {
 
     private var dictionaryPreview: [PronunciationEntry] {
         Array(model.settingsStore.settings.pronunciationEntries.prefix(3))
+    }
+
+    private var overlayStyle: OverlayStyle {
+        model.project?.overlay?.style ?? .minimal
+    }
+
+    /// Output-graphics controls live next to the caption sliders because both
+    /// change exported pixels, not editor chrome.
+    private var overlayControls: some View {
+        HStack(spacing: 8) {
+            Text(model.t("finish.overlay.title"))
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(Theme.text3)
+                .help(model.t("finish.overlay.help"))
+            SegmentedControl(
+                items: OverlayStyle.allCases,
+                title: { model.t($0.localizationKey) },
+                selection: Binding(
+                    get: { overlayStyle },
+                    set: { model.setOverlayStyle($0) }
+                ),
+                compact: true
+            )
+            if overlayStyle == .banner {
+                Toggle(isOn: Binding(
+                    get: { model.project?.overlay?.showsCallouts ?? true },
+                    set: { value in model.updateOverlay { $0.showsCallouts = value } }
+                )) {
+                    Text(model.t("finish.overlay.callouts"))
+                        .font(.system(size: 9))
+                        .foregroundStyle(Theme.text2)
+                }
+                .toggleStyle(.checkbox)
+                .controlSize(.mini)
+
+                TextField(
+                    model.t("finish.overlay.pricePlaceholder"),
+                    text: Binding(
+                        get: { model.project?.overlay?.priceTemplate ?? "{price}" },
+                        set: { value in model.updateOverlay { $0.priceTemplate = value } }
+                    )
+                )
+                .textFieldStyle(.plain)
+                .font(.system(size: 9))
+                .padding(.horizontal, 6)
+                .frame(height: 22)
+                .frame(maxWidth: 190)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Theme.bg))
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Theme.stroke, lineWidth: 1))
+                .help(model.t("finish.overlay.priceHelp"))
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(height: 24)
     }
 
     private func customPresetChip(_ preset: SubtitlePreset) -> some View {
