@@ -1564,6 +1564,56 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: Thumbnail studio
+
+    /// Designs for the current cut. Projects saved before the studio existed
+    /// fall back to the three starter variants generated from product data.
+    var thumbnailDesigns: [ThumbnailDesign] {
+        guard let project else { return [] }
+        if let designs = project.thumbnailDesigns, !designs.isEmpty { return designs }
+        return defaultThumbnailDesigns(for: project)
+    }
+
+    /// Returns the designs and writes the generated starters into the project
+    /// on first open, so Export and the studio always share one source.
+    @discardableResult
+    func ensureThumbnailDesigns() -> [ThumbnailDesign] {
+        guard let project else { return [] }
+        if let designs = project.thumbnailDesigns, !designs.isEmpty { return designs }
+        let designs = defaultThumbnailDesigns(for: project)
+        updateThumbnailDesigns(designs)
+        return designs
+    }
+
+    func defaultThumbnailDesigns(for project: Project) -> [ThumbnailDesign] {
+        let product = project.product
+        let hookScene = project.scenes.first { $0.effectiveRole == .hook }
+        return ThumbnailDesign.defaultSet(
+            title: product?.source.title ?? project.title,
+            hook: hookScene?.text,
+            price: product?.source.priceText ?? "",
+            features: product?.source.features ?? [],
+            brand: product?.source.brand ?? settingsStore.settings.channelName,
+            backgroundPath: product?.primaryImage?.localPath,
+            newLabel: t("thumbnail.label.new"),
+            dealLabel: t("thumbnail.label.deal"),
+            pickLabel: product?.source.brand ?? t("thumbnail.label.pick")
+        )
+    }
+
+    func updateThumbnailDesigns(_ designs: [ThumbnailDesign]) {
+        guard var project else { return }
+        project.thumbnailDesigns = designs.isEmpty ? nil : designs
+        project.touch()
+        self.project = project
+    }
+
+    func resetThumbnailDesigns() {
+        guard let project else { return }
+        updateThumbnailDesigns(defaultThumbnailDesigns(for: project))
+        logger.info("Thumbnail", "designs reset · 3 variants")
+    }
+
     // MARK: Export
 
     /// Hands the project to the app-wide export queue. The document window

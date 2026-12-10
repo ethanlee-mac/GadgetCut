@@ -15,6 +15,7 @@ struct FinishView: View {
     @State private var presetName = ""
     @State private var presetNotice: String?
     @State private var showStockMusic = false
+    @State private var showThumbnailStudio = false
 
     private enum VoiceStatus: Equatable {
         case idle
@@ -70,6 +71,10 @@ struct FinishView: View {
         }
         .sheet(isPresented: $showStockMusic) {
             StockMusicView()
+                .environmentObject(model)
+        }
+        .sheet(isPresented: $showThumbnailStudio) {
+            ThumbnailStudioView()
                 .environmentObject(model)
         }
     }
@@ -1272,6 +1277,9 @@ struct FinishView: View {
                     .toggleStyle(.checkbox)
                     .font(.system(size: 10))
                     .foregroundStyle(Theme.text2)
+                AppButton(title: model.t("finish.io.thumbnailStudio"), systemName: "photo.on.rectangle.angled", compact: true) {
+                    showThumbnailStudio = true
+                }
                 Hint(text: model.t("finish.io.extras.note"), size: 8.5)
                 Spacer()
             }

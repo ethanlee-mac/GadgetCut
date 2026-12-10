@@ -164,9 +164,11 @@ final class ExportService {
             try Task.checkCancellation()
             progress(0.94, "export.stage.sidecars")
             var step = 0
+            let designCount = project.thumbnailDesigns?.count ?? 0
+            let thumbnailSteps = designCount > 0 ? designCount : aspects.count
             let totalSteps = (settings.exportSRT ? 1 : 0)
                 + (settings.exportDescription ? 1 : 0)
-                + (settings.exportThumbnail ? aspects.count : 0)
+                + (settings.exportThumbnail ? thumbnailSteps : 0)
             func nextProgress() {
                 step += 1
                 progress(0.94 + 0.05 * (Double(step) / Double(max(totalSteps, 1))), "export.stage.sidecars")
@@ -193,20 +195,34 @@ final class ExportService {
                 nextProgress()
             }
             if settings.exportThumbnail {
-                for aspect in aspects {
-                    try Task.checkCancellation()
-                    let url = outputFolder.appendingPathComponent("\(runBase)-thumb-\(aspect.rawValue).png")
-                    try writeThumbnail(
-                        project: project,
-                        aspect: aspect,
-                        timeline: timeline,
-                        language: language,
-                        channelName: settings.channelName,
-                        to: url
-                    )
-                    sidecars.append(url)
-                    DebugLogger.shared.info("Export", "thumbnail \(aspect.label) → \(url.lastPathComponent)")
-                    nextProgress()
+                let designs = project.thumbnailDesigns ?? []
+                if designs.isEmpty {
+                    for aspect in aspects {
+                        try Task.checkCancellation()
+                        let url = outputFolder.appendingPathComponent("\(runBase)-thumb-\(aspect.rawValue).png")
+                        try writeThumbnail(
+                            project: project,
+                            aspect: aspect,
+                            timeline: timeline,
+                            language: language,
+                            channelName: settings.channelName,
+                            to: url
+                        )
+                        sidecars.append(url)
+                        DebugLogger.shared.info("Export", "thumbnail \(aspect.label) → \(url.lastPathComponent)")
+                        nextProgress()
+                    }
+                } else {
+                    // Studio designs are fixed 1080×1920 posters, so they are
+                    // written once per variant instead of once per aspect.
+                    for (index, design) in designs.enumerated() {
+                        try Task.checkCancellation()
+                        let url = outputFolder.appendingPathComponent("\(runBase)-thumb-\(index + 1).png")
+                        try writeDesignThumbnail(design: design, to: url)
+                        sidecars.append(url)
+                        DebugLogger.shared.info("Export", "thumbnail v\(index + 1) → \(url.lastPathComponent)")
+                        nextProgress()
+                    }
                 }
             }
         }
@@ -678,6 +694,15 @@ final class ExportService {
         let representation = NSBitmapImageRep(cgImage: image)
         guard let data = representation.representation(using: .png, properties: [:]) else {
             throw AppError(.render, 1, messageKey: "error.render.export", detail: "thumbnail png")
+        }
+        try data.write(to: url, options: .atomic)
+    }
+
+    /// Writes one thumbnail-studio poster. The design already carries every
+    /// layer position, so the file is a straight 1080×1920 render.
+    private func writeDesignThumbnail(design: ThumbnailDesign, to url: URL) throws {
+        guard let data = ThumbnailComposer.pngData(for: design) else {
+            throw AppError(.render, 1, messageKey: "error.render.export", detail: "design thumbnail png")
         }
         try data.write(to: url, options: .atomic)
     }

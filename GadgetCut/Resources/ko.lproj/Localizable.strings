@@ -732,3 +732,36 @@
 /* 가져오기 — 빈 소스 */
 "import.source.empty.title" = "아직 소스가 없습니다";
 "import.empty.hint" = "Pick JSON, 링크, Top N 묶음을 열 수 있습니다.";
+
+/* Thumbnail studio (P1-3) */
+"finish.io.thumbnailStudio" = "썸네일 스튜디오";
+"thumbnail.studio.title" = "썸네일 스튜디오";
+"thumbnail.studio.subtitle" = "1080×1920 · 변형 3종이 Export에 함께 저장됩니다";
+"thumbnail.studio.done" = "완료";
+"thumbnail.studio.reset" = "초기화";
+"thumbnail.studio.empty" = "상품을 먼저 불러와야 썸네일을 만들 수 있습니다.";
+"thumbnail.studio.variants" = "변형";
+"thumbnail.studio.variant" = "변형 {n}";
+"thumbnail.studio.dragHint" = "라벨을 끌어 레이어 위치를 정합니다. 위치는 프로젝트에 저장됩니다.";
+"thumbnail.studio.exportSize" = "1080×1920로 Export";
+"thumbnail.studio.copy" = "문구";
+"thumbnail.studio.headline" = "제목";
+"thumbnail.studio.price" = "가격";
+"thumbnail.studio.label" = "라벨";
+"thumbnail.studio.copyHint" = "비어 있는 레이어는 그리지 않습니다.";
+"thumbnail.studio.background" = "배경";
+"thumbnail.studio.useProductImage" = "상품 이미지";
+"thumbnail.studio.chooseImage" = "이미지 선택…";
+"thumbnail.studio.backgroundGradient" = "브랜드 그라디언트 (이미지 없음)";
+"thumbnail.studio.frame" = "프레임 오버레이";
+"thumbnail.studio.chooseFrame" = "PNG 선택…";
+"thumbnail.studio.removeFrame" = "제거";
+"thumbnail.studio.frameHint" = "투명 PNG 선택 사항. 사용자 파일만 사용합니다.";
+"thumbnail.studio.frameScale" = "크기";
+"thumbnail.studio.layer.headline" = "제목";
+"thumbnail.studio.layer.price" = "가격";
+"thumbnail.studio.layer.label" = "라벨";
+"thumbnail.studio.layer.frame" = "프레임";
+"thumbnail.label.new" = "신상";
+"thumbnail.label.deal" = "특가";
+"thumbnail.label.pick" = "에디터 픽";

@@ -60,6 +60,9 @@ final class LocalizationTests: XCTestCase {
             used.insert(layout.localizationKey)
             used.insert(layout.hintKey)
         }
+        for layer in ["headline", "price", "label", "frame"] {
+            used.insert("thumbnail.studio.layer.\(layer)")
+        }
         for preset in StylePreset.all {
             used.insert(preset.nameKey)
             used.insert(preset.detailKey)

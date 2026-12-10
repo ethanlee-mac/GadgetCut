@@ -732,3 +732,36 @@
 /* Import — empty source */
 "import.source.empty.title" = "No source yet";
 "import.empty.hint" = "Open Pick JSON, a link, or a Top N roundup.";
+
+/* Thumbnail studio (P1-3) */
+"finish.io.thumbnailStudio" = "Thumbnail Studio";
+"thumbnail.studio.title" = "Thumbnail Studio";
+"thumbnail.studio.subtitle" = "1080×1920 · three variants travel with the export";
+"thumbnail.studio.done" = "Done";
+"thumbnail.studio.reset" = "Reset";
+"thumbnail.studio.empty" = "Import a product first to design a thumbnail.";
+"thumbnail.studio.variants" = "Variants";
+"thumbnail.studio.variant" = "Variant {n}";
+"thumbnail.studio.dragHint" = "Drag a label to place that layer. Positions are saved with the project.";
+"thumbnail.studio.exportSize" = "Exports at 1080×1920";
+"thumbnail.studio.copy" = "Copy";
+"thumbnail.studio.headline" = "Headline";
+"thumbnail.studio.price" = "Price";
+"thumbnail.studio.label" = "Label";
+"thumbnail.studio.copyHint" = "Empty layers are skipped.";
+"thumbnail.studio.background" = "Background";
+"thumbnail.studio.useProductImage" = "Product image";
+"thumbnail.studio.chooseImage" = "Choose image…";
+"thumbnail.studio.backgroundGradient" = "Brand gradient (no image)";
+"thumbnail.studio.frame" = "Frame overlay";
+"thumbnail.studio.chooseFrame" = "Choose PNG…";
+"thumbnail.studio.removeFrame" = "Remove";
+"thumbnail.studio.frameHint" = "Optional transparent PNG. User files only.";
+"thumbnail.studio.frameScale" = "Scale";
+"thumbnail.studio.layer.headline" = "Headline";
+"thumbnail.studio.layer.price" = "Price";
+"thumbnail.studio.layer.label" = "Label";
+"thumbnail.studio.layer.frame" = "Frame";
+"thumbnail.label.new" = "NEW";
+"thumbnail.label.deal" = "BEST DEAL";
+"thumbnail.label.pick" = "EDITOR'S PICK";

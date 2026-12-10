@@ -714,6 +714,105 @@ struct BGMRef: Codable, Equatable {
     var license: String?
 }
 
+// MARK: - Thumbnail studio
+
+/// Normalized canvas coordinate (0…1). The origin is top-left, matching
+/// SwiftUI gestures; the CoreGraphics renderer flips it when drawing.
+struct ThumbnailPoint: Codable, Equatable {
+    var x: Double
+    var y: Double
+
+    static let center = ThumbnailPoint(x: 0.5, y: 0.5)
+
+    var clamped: ThumbnailPoint {
+        ThumbnailPoint(x: min(max(x, 0.04), 0.96), y: min(max(y, 0.04), 0.96))
+    }
+}
+
+/// One 1080×1920 thumbnail variant. All text is optional so a design can be a
+/// pure price card; the renderer skips empty layers.
+struct ThumbnailDesign: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var headline: String = ""
+    var priceText: String = ""
+    var labelText: String = ""
+    /// User image under the text. `nil` falls back to a dark brand gradient.
+    var backgroundPath: String?
+    /// Optional transparent PNG frame drawn above everything else.
+    var framePath: String?
+    var headlinePoint = ThumbnailPoint(x: 0.5, y: 0.20)
+    var pricePoint = ThumbnailPoint(x: 0.5, y: 0.66)
+    var labelPoint = ThumbnailPoint(x: 0.5, y: 0.75)
+    var framePoint = ThumbnailPoint(x: 0.5, y: 0.5)
+    /// Frame width relative to the 1080pt canvas (0.5…1.4).
+    var frameScale: Double = 1.0
+
+    var clampedFrameScale: Double { min(max(frameScale, 0.5), 1.4) }
+
+    /// Three starting points that look good without any dragging: title-first,
+    /// hook-first, and feature-first. The user can move every layer afterward.
+    static func defaultSet(
+        title: String,
+        hook: String?,
+        price: String,
+        features: [String],
+        brand: String,
+        backgroundPath: String?,
+        newLabel: String,
+        dealLabel: String,
+        pickLabel: String
+    ) -> [ThumbnailDesign] {
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallback = cleanTitle.isEmpty ? "GadgetCut" : cleanTitle
+        let firstFeature = features.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let secondFeature = features.count > 1
+            ? features[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            : firstFeature
+        let cleanHook = hook?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+        var first = ThumbnailDesign()
+        first.headline = Self.limit(fallback, 54)
+        first.priceText = price
+        first.labelText = newLabel
+        first.backgroundPath = backgroundPath
+        first.headlinePoint = ThumbnailPoint(x: 0.5, y: 0.18)
+        first.pricePoint = ThumbnailPoint(x: 0.5, y: 0.67)
+        first.labelPoint = ThumbnailPoint(x: 0.5, y: 0.76)
+
+        var second = ThumbnailDesign()
+        second.headline = Self.limit(cleanHook.isEmpty ? fallback : cleanHook, 60)
+        second.priceText = price
+        second.labelText = pickLabel.isEmpty ? brand : pickLabel
+        second.backgroundPath = backgroundPath
+        second.headlinePoint = ThumbnailPoint(x: 0.5, y: 0.25)
+        second.pricePoint = ThumbnailPoint(x: 0.5, y: 0.70)
+        second.labelPoint = ThumbnailPoint(x: 0.5, y: 0.79)
+
+        var third = ThumbnailDesign()
+        third.headline = Self.limit(firstFeature.isEmpty ? fallback : firstFeature, 52)
+        third.priceText = price
+        third.labelText = dealLabel
+        third.backgroundPath = backgroundPath
+        third.headlinePoint = ThumbnailPoint(x: 0.5, y: 0.16)
+        third.pricePoint = ThumbnailPoint(x: 0.5, y: 0.63)
+        third.labelPoint = ThumbnailPoint(x: 0.5, y: 0.72)
+        if !secondFeature.isEmpty {
+            third.labelText = dealLabel.isEmpty ? Self.limit(secondFeature, 18) : dealLabel
+        }
+
+        return [first, second, third]
+    }
+
+    private static func limit(_ text: String, _ count: Int) -> String {
+        let collapsed = text
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard collapsed.count > count else { return collapsed }
+        return String(collapsed.prefix(count)).trimmingCharacters(in: .whitespacesAndNewlines) + "…"
+    }
+}
+
 struct Project: Identifiable, Codable, Equatable {
     var schemaVersion: Int = 1
     var id = UUID()
@@ -733,6 +832,9 @@ struct Project: Identifiable, Codable, Equatable {
     var exportLabel: String?
     var products: [Product]
     var scenes: [Scene]
+    /// Thumbnail studio designs. Optional because projects saved before the
+    /// studio existed fall back to the hook-still sidecar.
+    var thumbnailDesigns: [ThumbnailDesign]?
     var intro: MediaAsset?
     var outro: MediaAsset?
     var bgm: BGMRef?
