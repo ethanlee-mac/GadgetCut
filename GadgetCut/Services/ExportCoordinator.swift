@@ -27,6 +27,9 @@ final class ExportCoordinator: ObservableObject {
         let aspects: [Aspect]
         let settings: AppSettings
         let language: AppLanguage
+        /// `H1C2` for a batch copy; nil for a normal single export. Two jobs for
+        /// the same project are allowed when the label differs.
+        var variantLabel: String?
         var state: State = .queued
         var progress: Double = 0
         var message: String = ""
@@ -90,23 +93,29 @@ final class ExportCoordinator: ObservableObject {
         projectURL: URL?,
         aspects: [Aspect],
         settings: AppSettings,
-        language: AppLanguage
+        language: AppLanguage,
+        variantLabel: String? = nil
     ) -> Job {
         // One project should not occupy two queue slots: two renders would run
         // back to back for no reason and the document would show two progress
-        // strips.
-        if let existing = jobs.first(where: { $0.projectID == project.id && !$0.isFinished }) {
+        // strips. Variant batches are the exception: H1C1 and H1C2 are
+        // different cuts and must both render.
+        if let existing = jobs.first(where: {
+            $0.projectID == project.id && $0.variantLabel == variantLabel && !$0.isFinished
+        }) {
             return existing
         }
         let job = Job(
             id: UUID(),
             projectID: project.id,
-            title: project.title.isEmpty ? "Untitled" : project.title,
+            title: (project.title.isEmpty ? "Untitled" : project.title)
+                + (variantLabel.map { " · \($0)" } ?? ""),
             projectURL: projectURL,
             project: project,
             aspects: aspects,
             settings: settings,
-            language: language
+            language: language,
+            variantLabel: variantLabel
         )
         jobs.append(job)
         if autoStart { start() }

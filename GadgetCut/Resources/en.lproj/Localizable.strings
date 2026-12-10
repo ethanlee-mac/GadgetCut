@@ -258,6 +258,8 @@
 "compose.inspector.title" = "Inspector";
 "compose.inspector.subtitleEmpty" = "No scene selected";
 "compose.inspector.kind" = "Scene kind";
+"compose.inspector.variantHook" = "Hook A/B";
+"compose.inspector.variantCTA" = "CTA A/B";
 "compose.inspector.media" = "Media";
 "compose.inspector.mediaOf" = "{name}";
 "compose.inspector.mediaHint" = "First 4 ready media items";
@@ -618,6 +620,8 @@
 "export.hud.eta" = "About {t} left";
 "export.aspect.label" = "Export aspect";
 "export.aspect.hint" = "Only the selected ratio is rendered";
+"export.variants.toggle" = "Export every hook × CTA cut";
+"export.variants.hint" = "Queues {n} videos with -H#C# filenames";
 "export.aspect.current" = "Current";
 "export.aspect.landscape" = "16:9";
 "export.aspect.portrait" = "9:16";

@@ -721,6 +721,26 @@ struct ComposeView: View {
                             }
                         }
 
+                        if let variants = model.project?.variants {
+                            if scene.effectiveRole == .hook, variants.hooks.count > 1 {
+                                variantSection(
+                                    title: model.t("compose.inspector.variantHook"),
+                                    values: variants.hooks,
+                                    selected: variants.selectedHook
+                                ) { index in
+                                    model.selectVariant(hookIndex: index)
+                                }
+                            } else if scene.effectiveRole == .cta, variants.ctas.count > 1 {
+                                variantSection(
+                                    title: model.t("compose.inspector.variantCTA"),
+                                    values: variants.ctas,
+                                    selected: variants.selectedCTA
+                                ) { index in
+                                    model.selectVariant(ctaIndex: index)
+                                }
+                            }
+                        }
+
                         mediaPicker(scene)
 
                         heroScaleControl(scene)
@@ -871,6 +891,61 @@ struct ComposeView: View {
             return model.t("compose.inspector.subtitleEmpty")
         }
         return "SCENE \(String(format: "%02d", index + 1)) · \(String(format: "%.1fs", scene.duration))"
+    }
+
+    /// A/B chips for the hook or CTA beat. Selecting one rewrites the scene in
+    /// place so timing and media stay untouched.
+    private func variantSection(
+        title: String,
+        values: [String],
+        selected: Int,
+        onSelect: @escaping (Int) -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                SectionLabel(text: title)
+                Spacer()
+                Text("\(values.count)")
+                    .font(.system(size: 9, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Theme.text3)
+            }
+            VStack(spacing: 4) {
+                ForEach(Array(values.enumerated()), id: \.offset) { index, value in
+                    Button {
+                        onSelect(index)
+                    } label: {
+                        HStack(spacing: 7) {
+                            Text("\(index + 1)")
+                                .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(index == selected ? Theme.accent : Theme.text3)
+                                .frame(width: 14)
+                            Text(value)
+                                .font(.system(size: 10))
+                                .foregroundStyle(index == selected ? Theme.text : Theme.text2)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if index == selected {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .foregroundStyle(Theme.accent)
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(index == selected ? Theme.accent.opacity(0.10) : Color.black.opacity(0.2))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6)
+                                .stroke(index == selected ? Theme.accent.opacity(0.45) : Theme.stroke, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
     }
 
     private func mediaPicker(_ scene: Scene) -> some View {

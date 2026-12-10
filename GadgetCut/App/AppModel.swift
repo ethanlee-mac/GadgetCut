@@ -838,6 +838,19 @@ final class AppModel: ObservableObject {
         if project.title.isEmpty || project.title == "Untitled product" {
             project.title = draft.title
         }
+        var variants = VariantSet()
+        variants.hooks = draft.hookVariants ?? []
+        variants.ctas = draft.ctaVariants ?? []
+        if variants.hooks.isEmpty, let hook = newScenes.first(where: { $0.effectiveRole == .hook }) {
+            variants.hooks = [hook.text]
+        }
+        if variants.ctas.isEmpty, let cta = newScenes.first(where: { $0.effectiveRole == .cta }) {
+            variants.ctas = [cta.text]
+        }
+        project.variants = variants
+        if variants.hasVariants {
+            project = project.applyingVariant(hookIndex: 0, ctaIndex: 0)
+        }
         project.touch()
         self.project = project
         selectedSceneID = newScenes.first?.id
@@ -846,7 +859,7 @@ final class AppModel: ObservableObject {
         lastTokenUsage = usage
         playhead = 0
         step = .compose
-        logger.info("Script", "applied \(newScenes.count) scenes · source=\(source.rawValue)")
+        logger.info("Script", "applied \(newScenes.count) scenes · source=\(source.rawValue) · hooks=\(variants.hooks.count) ctas=\(variants.ctas.count)")
     }
 
     // MARK: Scene editing
@@ -927,6 +940,7 @@ final class AppModel: ObservableObject {
         if project.scenes[index].duration <= 0 {
             project.scenes[index].duration = project.scenes[index].estimatedDuration
         }
+        project.syncVariantText(for: id)
         project.touch()
         self.project = project
     }
@@ -1008,8 +1022,44 @@ final class AppModel: ObservableObject {
     func updateSceneKind(_ id: UUID, kind: SceneKind) {
         guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
         project.scenes[index].kind = kind
+        // Keep the narrative role in step with the layout choice. A role that
+        // has no matching kind (proof) is cleared so the scene behaves as a
+        // normal feature again.
+        switch kind {
+        case .hook: project.scenes[index].role = .hook
+        case .feature: project.scenes[index].role = project.scenes[index].role == .proof ? nil : .feature
+        case .price: project.scenes[index].role = .price
+        case .cta: project.scenes[index].role = .cta
+        case .intro: project.scenes[index].role = .intro
+        case .outro: project.scenes[index].role = .outro
+        }
         project.touch()
         self.project = project
+    }
+
+    /// Switches the hook or CTA wording inside the current cut. The scene list
+    /// is not regenerated, so timing and media choices stay put.
+    func selectVariant(hookIndex: Int? = nil, ctaIndex: Int? = nil) {
+        guard var project else { return }
+        project.selectVariant(hookIndex: hookIndex, ctaIndex: ctaIndex)
+        project.touch()
+        self.project = project
+        if let hookIndex, let scene = project.scenes.first(where: { $0.effectiveRole == .hook }) {
+            selectedSceneID = scene.id
+            logger.info("Script", "variant · hook H\(hookIndex + 1)")
+        } else if let ctaIndex, let scene = project.scenes.first(where: { $0.effectiveRole == .cta }) {
+            selectedSceneID = scene.id
+            logger.info("Script", "variant · CTA C\(ctaIndex + 1)")
+        }
+    }
+
+    func setExportAllVariants(_ enabled: Bool) {
+        guard var project, var variants = project.variants else { return }
+        variants.exportAllCombinations = enabled
+        project.variants = variants
+        project.touch()
+        self.project = project
+        logger.info("Export", "all variants \(enabled ? "on" : "off") · \(variants.combinations.count) combination(s)")
     }
 
     func updateSceneDuration(_ id: UUID, duration: Double) {
@@ -1513,12 +1563,33 @@ final class AppModel: ObservableObject {
         guard canExport, let project else { return }
         let aspects = exportAspects
         guard !aspects.isEmpty else { return }
+        let settings = settingsStore.settings
+        let language = settingsStore.language
+        if let variants = project.variants,
+           variants.exportAllCombinations,
+           variants.combinations.count > 1 {
+            for combo in variants.combinations {
+                let label = variants.label(hookIndex: combo.hook, ctaIndex: combo.cta)
+                var copy = project.applyingVariant(hookIndex: combo.hook, ctaIndex: combo.cta)
+                copy.exportLabel = label
+                exportCoordinator.enqueue(
+                    project: copy,
+                    projectURL: projectURL,
+                    aspects: aspects,
+                    settings: settings,
+                    language: language,
+                    variantLabel: label
+                )
+            }
+            logger.info("Export", "queued variant batch · \(variants.combinations.count) cuts · \(project.title)")
+            return
+        }
         exportCoordinator.enqueue(
             project: project,
             projectURL: projectURL,
             aspects: aspects,
-            settings: settingsStore.settings,
-            language: settingsStore.language
+            settings: settings,
+            language: language
         )
         logger.info("Export", "queued · \(project.scenes.count) scenes · \(project.title) · \(aspects.map(\.label).joined(separator: "+"))")
     }

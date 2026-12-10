@@ -498,6 +498,78 @@ enum SceneKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Editorial position inside the shopping template. `SceneKind` stays small
+/// because it drives behaviour (media, badges, export); the role describes the
+/// narrative beat, so a proof beat can reuse the feature layout without adding
+/// a new render path.
+enum SceneRole: String, Codable, CaseIterable, Identifiable {
+    case hook
+    case feature
+    case proof
+    case price
+    case cta
+    case intro
+    case outro
+
+    var id: String { rawValue }
+    var localizationKey: String { "scene.role.\(rawValue)" }
+
+    var badgeColorHex: String {
+        switch self {
+        case .hook: return "#6D5EF8"
+        case .feature: return "#22D3EE"
+        case .proof: return "#0A84FF"
+        case .price: return "#FFD60A"
+        case .cta: return "#30D158"
+        case .intro, .outro: return "#A1A1AA"
+        }
+    }
+}
+
+/// Hook and CTA alternatives for a shopping script. The selected pair is what
+/// the preview shows; the full matrix is only rendered when the user asks for
+/// it, so a normal export still costs one render.
+struct VariantSet: Codable, Equatable {
+    var hooks: [String] = []
+    var ctas: [String] = []
+    var selectedHook: Int = 0
+    var selectedCTA: Int = 0
+    var exportAllCombinations: Bool = false
+
+    var hasVariants: Bool { hooks.count > 1 || ctas.count > 1 }
+
+    var selectedHookText: String? {
+        guard hooks.indices.contains(selectedHook) else { return hooks.first }
+        return hooks[selectedHook]
+    }
+
+    var selectedCTAText: String? {
+        guard ctas.indices.contains(selectedCTA) else { return ctas.first }
+        return ctas[selectedCTA]
+    }
+
+    /// `H1C2`, one-based so filenames and the UI match what people count.
+    func label(hookIndex: Int, ctaIndex: Int) -> String {
+        "H\(hookIndex + 1)C\(ctaIndex + 1)"
+    }
+
+    var combinations: [(hook: Int, cta: Int)] {
+        let hookCount = max(hooks.count, 1)
+        let ctaCount = max(ctas.count, 1)
+        return (0..<hookCount).flatMap { hook in
+            (0..<ctaCount).map { cta in (hook, cta) }
+        }
+    }
+}
+
+struct VariantCombination: Identifiable, Equatable {
+    var hookIndex: Int
+    var ctaIndex: Int
+    var label: String
+
+    var id: String { label }
+}
+
 enum MotionKind: String, Codable, CaseIterable, Identifiable {
     case none
     case kenBurns
@@ -539,10 +611,25 @@ struct Scene: Identifiable, Codable, Equatable {
     /// Narration before it was translated. Kept so a dubbing pass can be
     /// undone without regenerating the script.
     var originalText: String?
+    /// Shopping-template beat. Optional so older projects keep decoding; when
+    /// absent the beat is derived from `kind`.
+    var role: SceneRole?
     var duration: Double
     var motion: MotionKind = .kenBurns
     var transition: TransitionKind = .crossDissolve
     var isMuted: Bool = false
+
+    var effectiveRole: SceneRole {
+        if let role { return role }
+        switch kind {
+        case .hook: return .hook
+        case .feature: return .feature
+        case .price: return .price
+        case .cta: return .cta
+        case .intro: return .intro
+        case .outro: return .outro
+        }
+    }
 
     var mediaStartValue: Double { max(0, mediaStart ?? 0) }
 
@@ -611,6 +698,12 @@ struct Project: Identifiable, Codable, Equatable {
     /// Optional so projects saved before T-059 still decode; `nil` is the
     /// original minimal overlay.
     var overlay: OverlaySettings?
+    /// Hook/CTA alternatives. Optional for projects saved before the shopping
+    /// template existed.
+    var variants: VariantSet?
+    /// Set on throwaway copies queued by the variant batch, so filenames carry
+    /// `-H1C2` without changing the title shown on intro cards.
+    var exportLabel: String?
     var products: [Product]
     var scenes: [Scene]
     var intro: MediaAsset?
@@ -637,6 +730,63 @@ struct Project: Identifiable, Codable, Equatable {
 
     var product: Product? { products.first }
 
+    /// Copies the project and swaps the hook/CTA narration for one combination.
+    /// The copy keeps the project id; the export queue separates jobs by their
+    /// variant label instead.
+    func applyingVariant(hookIndex: Int, ctaIndex: Int) -> Project {
+        var copy = self
+        guard var set = copy.variants else { return copy }
+        if set.hooks.indices.contains(hookIndex),
+           let sceneIndex = copy.scenes.firstIndex(where: { $0.effectiveRole == .hook }) {
+            copy.scenes[sceneIndex].text = String(set.hooks[hookIndex].prefix(80))
+            copy.scenes[sceneIndex].duration = copy.scenes[sceneIndex].estimatedDuration
+        }
+        if set.ctas.indices.contains(ctaIndex),
+           let sceneIndex = copy.scenes.firstIndex(where: { $0.effectiveRole == .cta }) {
+            copy.scenes[sceneIndex].text = String(set.ctas[ctaIndex].prefix(80))
+            copy.scenes[sceneIndex].duration = copy.scenes[sceneIndex].estimatedDuration
+        }
+        set.selectedHook = min(max(hookIndex, 0), max(set.hooks.count - 1, 0))
+        set.selectedCTA = min(max(ctaIndex, 0), max(set.ctas.count - 1, 0))
+        copy.variants = set
+        return copy
+    }
+
+    /// Keeps the variant list in sync when the hook or CTA scene is edited by
+    /// hand, so re-selecting that variant restores the newer wording.
+    mutating func syncVariantText(for sceneID: UUID) {
+        guard var set = variants,
+              let scene = scenes.first(where: { $0.id == sceneID }) else { return }
+        switch scene.effectiveRole {
+        case .hook where set.hooks.indices.contains(set.selectedHook):
+            set.hooks[set.selectedHook] = scene.text
+        case .cta where set.ctas.indices.contains(set.selectedCTA):
+            set.ctas[set.selectedCTA] = scene.text
+        default:
+            return
+        }
+        variants = set
+    }
+
+    mutating func selectVariant(hookIndex: Int? = nil, ctaIndex: Int? = nil) {
+        guard var set = variants else { return }
+        if let hookIndex, set.hooks.indices.contains(hookIndex) {
+            set.selectedHook = hookIndex
+            if let sceneIndex = scenes.firstIndex(where: { $0.effectiveRole == .hook }) {
+                scenes[sceneIndex].text = String(set.hooks[hookIndex].prefix(80))
+                scenes[sceneIndex].duration = scenes[sceneIndex].estimatedDuration
+            }
+        }
+        if let ctaIndex, set.ctas.indices.contains(ctaIndex) {
+            set.selectedCTA = ctaIndex
+            if let sceneIndex = scenes.firstIndex(where: { $0.effectiveRole == .cta }) {
+                scenes[sceneIndex].text = String(set.ctas[ctaIndex].prefix(80))
+                scenes[sceneIndex].duration = scenes[sceneIndex].estimatedDuration
+            }
+        }
+        variants = set
+    }
+
     mutating func touch() {
         updatedAt = Date()
     }
@@ -649,6 +799,8 @@ struct ScriptSceneDraft: Codable, Equatable {
     var text: String
     var visual: String?
     var keyword: String?
+    /// Shopping-template beat; `proof` maps to a feature-kind scene.
+    var role: SceneRole?
 }
 
 struct ScriptDraft: Codable, Equatable {
@@ -657,6 +809,10 @@ struct ScriptDraft: Codable, Equatable {
     var scenes: [ScriptSceneDraft]
     var description: String?
     var titleVariants: [String]?
+    /// 3 A/B hooks and 2 CTAs for the shopping template. Optional so replies
+    /// from older prompts and old cached drafts still decode.
+    var hookVariants: [String]?
+    var ctaVariants: [String]?
 }
 
 // MARK: - Import report

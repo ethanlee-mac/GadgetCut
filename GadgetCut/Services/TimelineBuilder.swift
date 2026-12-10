@@ -51,14 +51,15 @@ enum SceneFactory {
             let text = String(item.text.prefix(80))
             var scene = Scene(
                 productID: product.id,
-                kind: item.kind,
+                kind: item.role == .proof ? .feature : item.kind,
                 text: text,
                 keyword: item.keyword,
                 mediaID: mediaID,
                 duration: 4.0
             )
+            scene.role = item.role
             scene.duration = scene.estimatedDuration
-            scene.motion = item.kind == .hook ? .punchIn : .kenBurns
+            scene.motion = item.role == .hook || item.kind == .hook ? .punchIn : .kenBurns
             scene.transition = .crossDissolve
             scenes.append(scene)
         }

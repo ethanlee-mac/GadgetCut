@@ -258,6 +258,8 @@
 "compose.inspector.title" = "인스펙터";
 "compose.inspector.subtitleEmpty" = "선택된 장면 없음";
 "compose.inspector.kind" = "장면 종류";
+"compose.inspector.variantHook" = "훅 A/B";
+"compose.inspector.variantCTA" = "CTA A/B";
 "compose.inspector.media" = "미디어";
 "compose.inspector.mediaOf" = "{name}";
 "compose.inspector.mediaHint" = "준비된 미디어 중 처음 4개";
@@ -618,6 +620,8 @@
 "export.hud.eta" = "남은 시간 약 {t}";
 "export.aspect.label" = "내보내기 비율";
 "export.aspect.hint" = "선택한 비율만 렌더링합니다";
+"export.variants.toggle" = "훅 × CTA 조합 모두 내보내기";
+"export.variants.hint" = "{n}개 영상을 -H#C# 파일명으로 큐에 넣습니다";
 "export.aspect.current" = "현재";
 "export.aspect.landscape" = "16:9";
 "export.aspect.portrait" = "9:16";

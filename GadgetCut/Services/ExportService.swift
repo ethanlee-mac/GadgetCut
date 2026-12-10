@@ -119,7 +119,9 @@ final class ExportService {
         var outputs: [URL] = []
         // One base for the whole run, so the MP4s, SRT, description and
         // thumbnails share a timestamp even when the render crosses a minute.
-        let runBase = uniqueRunBase(folder: outputFolder, title: project.title)
+        // Variant batches add their label so H1C2 does not overwrite H1C1.
+        let runTitle = project.exportLabel.map { "\(project.title) \($0)" } ?? project.title
+        let runBase = uniqueRunBase(folder: outputFolder, title: runTitle)
         let framesBase = 0.45
         let framesSpan = 0.48
         for (aspectIndex, aspect) in aspects.enumerated() {

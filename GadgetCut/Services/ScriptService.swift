@@ -298,34 +298,77 @@ final class ScriptService {
         let keywordPrice = price.replacingOccurrences(of: "USD ", with: "$")
 
         let ko = language.resolvedCode == "ko"
-        func scene(_ kind: SceneKind, _ text: String, _ keyword: String?, _ visual: String) -> ScriptSceneDraft {
-            ScriptSceneDraft(kind: kind, text: text, visual: visual, keyword: keyword)
+        func scene(_ kind: SceneKind, _ text: String, _ keyword: String?, _ visual: String, _ role: SceneRole? = nil) -> ScriptSceneDraft {
+            ScriptSceneDraft(kind: kind, text: text, visual: visual, keyword: keyword, role: role)
+        }
+
+        // Five-beat shopping template: hook → features → proof → price → CTA.
+        // The third feature line (or the rating) becomes the proof beat so the
+        // local draft already has the shape the LLM variant matrix expects.
+        let hookVariants: [String]
+        let ctaVariants: [String]
+        if ko {
+            hookVariants = [
+                "이게 \(keywordPrice)라고?",
+                "\(shortTitle), 가격부터 보세요",
+                "\(price)면 일단 눈길 가죠"
+            ]
+            ctaVariants = [
+                "링크는 설명란에 있어요. 구경해 보세요",
+                "더 궁금하면 설명란 링크를 눌러 주세요"
+            ]
+        } else {
+            hookVariants = [
+                "This is only \(keywordPrice)?",
+                "\(shortTitle) for \(price)",
+                "Wait, \(keywordPrice) for this?"
+            ]
+            ctaVariants = [
+                "Link in the description. Go take a look",
+                "Curious? The link is in the description"
+            ]
         }
 
         var scenes: [ScriptSceneDraft] = []
-        let visuals = ["closeup", "detail", "detail"]
+        scenes.append(scene(.hook, hookVariants[0], keywordPrice, "hero", .hook))
+        let visuals = ["closeup", "detail"]
+        if let feature = featureLines.first {
+            scenes.append(scene(.feature, feature, firstKeyword(feature), visuals[0], .feature))
+        }
+        // Proof beat: second spec line, rating or a description line. It keeps
+        // the five-beat shape without repeating the feature sentence.
+        if featureLines.count > 1 {
+            let proof = featureLines[1]
+            scenes.append(scene(.feature, proof, firstKeyword(proof), "detail", .proof))
+        } else if let rating = source.rating, !rating.isEmpty {
+            let proof = ko
+                ? "평점 \(rating), 숫자가 말해 주죠"
+                : "Rated \(rating) by buyers"
+            scenes.append(scene(.feature, proof, nil, "detail", .proof))
+        } else if let description = source.description,
+                  let line = description
+                    .split(whereSeparator: { ".!?\n".contains($0) })
+                    .map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+                    .first(where: { !$0.isEmpty }) {
+            let proof = NarrationText.cap(line, limit: 80)
+            scenes.append(scene(.feature, proof, firstKeyword(proof), "detail", .proof))
+        }
         if ko {
-            scenes.append(scene(.hook, "이게 \(keywordPrice)라고?", keywordPrice, "hero"))
-            for (index, line) in featureLines.enumerated() {
-                scenes.append(scene(.feature, line, firstKeyword(line), visuals[index % visuals.count]))
-            }
-            scenes.append(scene(.price, "\(shortTitle), 지금 \(price)예요", keywordPrice, "price"))
-            scenes.append(scene(.cta, "링크는 설명란에 있어요. 구경해 보세요", "설명란", "cta"))
+            scenes.append(scene(.price, "\(shortTitle), 지금 \(price)예요", keywordPrice, "price", .price))
+            scenes.append(scene(.cta, ctaVariants[0], "설명란", "cta", .cta))
         } else {
-            scenes.append(scene(.hook, "This is only \(keywordPrice)?", keywordPrice, "hero"))
-            for (index, line) in featureLines.enumerated() {
-                scenes.append(scene(.feature, line, firstKeyword(line), visuals[index % visuals.count]))
-            }
-            scenes.append(scene(.price, "\(shortTitle) for \(price)", keywordPrice, "price"))
-            scenes.append(scene(.cta, "Link in the description. Go take a look", "description", "cta"))
+            scenes.append(scene(.price, "\(shortTitle) for \(price)", keywordPrice, "price", .price))
+            scenes.append(scene(.cta, ctaVariants[0], "description", "cta", .cta))
         }
 
         return ScriptDraft(
             title: title,
-            hook: scenes.first?.text,
+            hook: hookVariants[0],
             scenes: scenes,
             description: source.description,
-            titleVariants: [title]
+            titleVariants: [title],
+            hookVariants: hookVariants,
+            ctaVariants: ctaVariants
         )
     }
 
@@ -353,7 +396,19 @@ enum PromptLibrary {
         let languageLine = language.resolvedCode == "ko"
             ? "All narration must be natural Korean. Keep product and unit names in their original form."
             : "All narration must be natural English."
-        return text + "\n\n" + languageLine
+        let variantLine = """
+
+        ## Variant fields (v0.2)
+        Return these fields in addition to the output contract above:
+        - "hookVariants": exactly 3 alternative opening lines for scene 1. Each under 80 characters,
+          each a different angle (price, outcome, question), all supported by the input.
+        - "ctaVariants": exactly 2 alternative closing lines. Each under 80 characters: one direct,
+          one soft. Do not promise discounts or stock levels.
+        - Every scene may carry "role": "hook", "feature", "proof", "price" or "cta".
+          Use "proof" for a spec, rating or detail beat; its "kind" stays "feature".
+        Keep at least one "hook", one "price" and one "cta" scene.
+        """
+        return text + variantLine + "\n\n" + languageLine
     }
 
     static func userMessage(product: Product, language: AppLanguage) throws -> String {
@@ -483,7 +538,35 @@ enum PromptLibrary {
         guard draft.scenes.contains(where: { $0.kind == .hook }) else {
             throw AppError(.net, 2, messageKey: "error.net.script", detail: "Missing hook scene")
         }
-        return draft
+        var sanitized = draft
+        sanitized.hookVariants = sanitizeVariants(draft.hookVariants, limit: 5)
+        sanitized.ctaVariants = sanitizeVariants(draft.ctaVariants, limit: 4)
+        if sanitized.hookVariants?.isEmpty != false,
+           let hook = draft.scenes.first(where: { $0.kind == .hook }) {
+            sanitized.hookVariants = [String(hook.text.prefix(80))]
+        }
+        if sanitized.ctaVariants?.isEmpty != false,
+           let cta = draft.scenes.first(where: { $0.kind == .cta }) {
+            sanitized.ctaVariants = [String(cta.text.prefix(80))]
+        }
+        return sanitized
+    }
+
+    /// Keeps A/B lists short and usable: trims, caps at 80 characters, drops
+    /// duplicates and empty lines. A repeated hook is worse than no variant.
+    private static func sanitizeVariants(_ values: [String]?, limit: Int) -> [String]? {
+        guard let values else { return nil }
+        var seen: Set<String> = []
+        var result: [String] = []
+        for value in values {
+            let text = NarrationText.cap(value.trimmingCharacters(in: .whitespacesAndNewlines), limit: 80)
+            guard !text.isEmpty else { continue }
+            let key = text.lowercased()
+            guard seen.insert(key).inserted else { continue }
+            result.append(text)
+            if result.count == limit { break }
+        }
+        return result
     }
 
     private static func stripFences(_ raw: String) -> String {

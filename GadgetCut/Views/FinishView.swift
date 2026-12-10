@@ -551,6 +551,30 @@ struct FinishView: View {
                         compact: true
                     )
                 }
+                if let variants = model.project?.variants,
+                   variants.combinations.count > 1 {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(isOn: Binding(
+                            get: { model.project?.variants?.exportAllCombinations ?? false },
+                            set: { model.setExportAllVariants($0) }
+                        )) {
+                            Text(model.t("export.variants.toggle"))
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(Theme.text2)
+                        }
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .tint(Theme.accent)
+                        Hint(
+                            text: model.t("export.variants.hint")
+                                .replacingOccurrences(of: "{n}", with: "\(variants.combinations.count)"),
+                            size: 8.5
+                        )
+                    }
+                    .padding(7)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Theme.accent.opacity(0.05)))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.accent.opacity(0.15), lineWidth: 1))
+                }
                 HStack(spacing: 6) {
                     AppButton(title: model.t("finish.testPlayback"), systemName: "play", compact: true, wide: true) {
                         model.togglePlayback()
