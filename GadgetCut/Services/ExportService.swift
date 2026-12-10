@@ -483,8 +483,18 @@ final class ExportService {
             let audio = try readMonoWav(audioURL)
             let count = min(audio.count, totalFrames - startFrame)
             guard count > 0 else { continue }
+            // A synthesized tail can end mid-waveform (or be cut by the export
+            // length), so ramp each narration in and out over 8 ms to remove
+            // the discontinuity click at every scene boundary.
+            let fadeFrames = max(1, min(Int(0.008 * sampleRate), count / 4))
             for index in 0..<count {
-                let sample = audio[index]
+                var gain: Float = 1
+                if index < fadeFrames {
+                    gain = Float(index) / Float(fadeFrames)
+                } else if index >= count - fadeFrames {
+                    gain = Float(count - index) / Float(fadeFrames)
+                }
+                let sample = audio[index] * gain
                 channels[0][startFrame + index] += sample
                 channels[1][startFrame + index] += sample
                 narrationMask[startFrame + index] = 1
@@ -497,6 +507,21 @@ final class ExportService {
             do {
                 let music = try readStereo(url: URL(fileURLWithPath: bgmPath))
                 guard !music.left.isEmpty else { throw AppError(.audio, 1, messageKey: "error.render.export", detail: "empty music") }
+                // Crossfade the loop tail into the head so the seam is
+                // continuous instead of a hard jump every time the BGM wraps.
+                var loopLeft = music.left
+                var loopRight = music.right
+                let seam = max(1, min(Int(0.02 * sampleRate), loopLeft.count / 8))
+                if loopLeft.count > seam * 2 {
+                    let tailStart = loopLeft.count - seam
+                    for index in 0..<seam {
+                        let t = Float(index) / Float(seam)
+                        loopLeft[index] = loopLeft[index] * t + loopLeft[tailStart + index] * (1 - t)
+                        loopRight[index] = loopRight[index] * t + loopRight[tailStart + index] * (1 - t)
+                    }
+                    loopLeft.removeLast(seam)
+                    loopRight.removeLast(seam)
+                }
                 let volumeDB = project.bgm?.volumeDB ?? settings.bgmVolumeDB
                 let baseGain = Float(pow(10, volumeDB / 20))
                 let duckGain = settings.bgmDucking ? Float(pow(10, -12.0 / 20)) : 1
@@ -505,9 +530,9 @@ final class ExportService {
                 for frame in 0..<totalFrames {
                     let target: Float = (settings.bgmDucking && narrationMask[frame] > 0.5) ? duckGain : 1
                     envelope = target + (envelope - target) * ramp
-                    let musicIndex = frame % music.left.count
-                    channels[0][frame] += music.left[musicIndex] * baseGain * envelope
-                    channels[1][frame] += music.right[musicIndex] * baseGain * envelope
+                    let musicIndex = frame % loopLeft.count
+                    channels[0][frame] += loopLeft[musicIndex] * baseGain * envelope
+                    channels[1][frame] += loopRight[musicIndex] * baseGain * envelope
                 }
                 DebugLogger.shared.info("Export", "BGM mixed · \(URL(fileURLWithPath: bgmPath).lastPathComponent) · \(Int(volumeDB)) dB")
             } catch {
@@ -525,14 +550,47 @@ final class ExportService {
         return url
     }
 
-    private func readMonoWav(_ url: URL) throws -> [Float] {
+    /// `AVAudioFile.read(into:)` stops at the last full 1024-frame packet and
+    /// silently omits the remainder. The omitted tail can end mid-waveform and
+    /// is audible as a click at every narration cut. Read exact chunks until the
+    /// declared frame count has been consumed.
+    /// Internal so the partial-final-block regression test can call it.
+    func readAudioBuffer(_ url: URL) throws -> (format: AVAudioFormat, count: Int, buffer: AVAudioPCMBuffer)? {
         let file = try AVAudioFile(forReading: url)
         let format = file.processingFormat
-        let frames = AVAudioFrameCount(file.length)
-        guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return [] }
-        try file.read(into: buffer)
-        guard let data = buffer.floatChannelData else { return [] }
-        let count = Int(buffer.frameLength)
+        let total = Int(file.length)
+        guard total > 0,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(total)) else {
+            return nil
+        }
+        var written = 0
+        while written < total {
+            let request = AVAudioFrameCount(min(total - written, 16_384))
+            guard let chunk = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: request) else { break }
+            try file.read(into: chunk, frameCount: request)
+            let received = Int(chunk.frameLength)
+            guard received > 0,
+                  let source = chunk.floatChannelData,
+                  let destination = buffer.floatChannelData else { break }
+            for channel in 0..<Int(format.channelCount) {
+                memcpy(destination[channel] + written, source[channel], received * MemoryLayout<Float>.size)
+            }
+            written += received
+            // A read may return fewer frames than requested even before EOF.
+            // Keep going: the next request asks for the exact remainder, which
+            // is the only form the final partial packet accepts.
+            if received == 0 { break }
+        }
+        guard written > 0 else { return nil }
+        buffer.frameLength = AVAudioFrameCount(written)
+        return (format, written, buffer)
+    }
+
+    private func readMonoWav(_ url: URL) throws -> [Float] {
+        guard let audio = try readAudioBuffer(url), audio.count > 0,
+              let data = audio.buffer.floatChannelData else { return [] }
+        let format = audio.format
+        let count = audio.count
         var output = [Float](repeating: 0, count: count)
         let channelCount = Int(format.channelCount)
         for index in 0..<count {
@@ -549,15 +607,10 @@ final class ExportService {
     }
 
     private func readStereo(url: URL) throws -> (left: [Float], right: [Float]) {
-        let file = try AVAudioFile(forReading: url)
-        let format = file.processingFormat
-        let frames = AVAudioFrameCount(file.length)
-        guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else {
-            return ([], [])
-        }
-        try file.read(into: buffer)
-        guard let data = buffer.floatChannelData else { return ([], []) }
-        let count = Int(buffer.frameLength)
+        guard let audio = try readAudioBuffer(url), audio.count > 0,
+              let data = audio.buffer.floatChannelData else { return ([], []) }
+        let format = audio.format
+        let count = audio.count
         let channelCount = Int(format.channelCount)
         var left = [Float](repeating: 0, count: count)
         var right = [Float](repeating: 0, count: count)
