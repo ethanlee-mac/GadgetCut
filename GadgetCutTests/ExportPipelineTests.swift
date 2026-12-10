@@ -197,3 +197,42 @@ final class ExportPipelineTests: XCTestCase {
         XCTAssertFalse(files.contains { $0.contains(Aspect.landscape.rawValue) })
     }
 }
+
+/// Regression for the narration-tail click: a single `AVAudioFile.read(into:)`
+/// returns only whole 1024-frame packets, dropping the final partial block.
+final class ExportAudioReadTests: XCTestCase {
+    func testReadAudioBufferKeepsPartialFinalBlock() throws {
+        let frames = 5_000 // 4 × 1024 + 904: one short final packet.
+        let format = try XCTUnwrap(AVAudioFormat(
+            commonFormat: .pcmFormatFloat32,
+            sampleRate: 48_000,
+            channels: 1,
+            interleaved: false
+        ))
+        let source = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)))
+        source.frameLength = AVAudioFrameCount(frames)
+        let samples = try XCTUnwrap(source.floatChannelData?[0])
+        for index in 0..<frames {
+            samples[index] = Float(index) / Float(frames)
+        }
+
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gc-audio-read-\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        do {
+            let file = try AVAudioFile(
+                forWriting: url,
+                settings: format.settings,
+                commonFormat: .pcmFormatFloat32,
+                interleaved: false
+            )
+            try file.write(from: source)
+        }
+
+        let result = try XCTUnwrap(ExportService().readAudioBuffer(url))
+        XCTAssertEqual(result.count, frames)
+        XCTAssertEqual(Int(result.buffer.frameLength), frames)
+        let read = try XCTUnwrap(result.buffer.floatChannelData?[0])
+        XCTAssertEqual(read[frames - 1], samples[frames - 1], accuracy: 1e-6)
+    }
+}
