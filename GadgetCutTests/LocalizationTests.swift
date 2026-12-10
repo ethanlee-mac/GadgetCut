@@ -63,6 +63,10 @@ final class LocalizationTests: XCTestCase {
         for layer in ["headline", "price", "label", "frame"] {
             used.insert("thumbnail.studio.layer.\(layer)")
         }
+        for style in SFXStyle.allCases {
+            used.insert(style.localizationKey)
+            used.insert(style.detailKey)
+        }
         for preset in StylePreset.all {
             used.insert(preset.nameKey)
             used.insert(preset.detailKey)

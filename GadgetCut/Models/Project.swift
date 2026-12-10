@@ -714,6 +714,38 @@ struct BGMRef: Codable, Equatable {
     var license: String?
 }
 
+// MARK: - Transition SFX
+
+/// Scene-transition sounds. `.none` is the default so projects made before
+/// P1-4 keep exporting exactly the same audio.
+enum SFXStyle: String, Codable, CaseIterable, Identifiable {
+    case none
+    case whoosh
+    case pop
+    case click
+
+    var id: String { rawValue }
+    var localizationKey: String { "sfx.style.\(rawValue)" }
+    var detailKey: String { "sfx.style.\(rawValue).detail" }
+}
+
+struct TransitionSFXSettings: Codable, Equatable {
+    var style: SFXStyle = .none
+    /// User-supplied or CC0 file. When present it plays instead of the
+    /// runtime-synthesized wave. The app bundles no SFX media at all.
+    var customPath: String?
+    var volumeDB: Double = -18
+    /// 0.1…1.0. Shapes the synthesized envelope; a user file only gets a light
+    /// gain trim so deliberate recordings keep their character.
+    var intensity: Double = 0.6
+    /// Slide scene cuts onto BGM onsets. Ignored when no BGM is selected.
+    var beatSnap: Bool = false
+
+    var clampedVolumeDB: Double { min(max(volumeDB, -40), -6) }
+    var clampedIntensity: Double { min(max(intensity, 0.1), 1) }
+    var isEnabled: Bool { style != .none }
+}
+
 // MARK: - Thumbnail studio
 
 /// Normalized canvas coordinate (0…1). The origin is top-left, matching
@@ -838,6 +870,9 @@ struct Project: Identifiable, Codable, Equatable {
     var intro: MediaAsset?
     var outro: MediaAsset?
     var bgm: BGMRef?
+    /// Transition sounds and beat snapping. Optional so projects saved before
+    /// P1-4 decode with both features off.
+    var sfx: TransitionSFXSettings?
     /// Language code the narration was translated into ("en" / "ko").
     /// `nil` means the project speaks its original language.
     var translationTarget: String?

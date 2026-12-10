@@ -1396,6 +1396,41 @@ final class AppModel: ObservableObject {
         logger.info("Audio", updated == nil ? "BGM cleared" : "BGM set · \(URL(fileURLWithPath: updated!.path).lastPathComponent)")
     }
 
+    // MARK: Transition SFX
+
+    private func mutateSFX(_ change: (inout TransitionSFXSettings) -> Void) {
+        guard var project else { return }
+        var sfx = project.sfx ?? TransitionSFXSettings()
+        change(&sfx)
+        sfx.volumeDB = sfx.clampedVolumeDB
+        sfx.intensity = sfx.clampedIntensity
+        project.sfx = sfx
+        project.touch()
+        self.project = project
+    }
+
+    func setSFXStyle(_ style: SFXStyle) {
+        mutateSFX { $0.style = style }
+        logger.info("Audio", "SFX style · \(style.rawValue)")
+    }
+
+    func setSFXCustomPath(_ path: String?) {
+        mutateSFX { $0.customPath = path }
+        logger.info("Audio", path == nil ? "SFX custom cleared" : "SFX custom set")
+    }
+
+    func setSFXVolume(_ db: Double) {
+        mutateSFX { $0.volumeDB = db }
+    }
+
+    func setSFXIntensity(_ value: Double) {
+        mutateSFX { $0.intensity = value }
+    }
+
+    func setBeatSnap(_ enabled: Bool) {
+        mutateSFX { $0.beatSnap = enabled }
+    }
+
     func setIntroOutro(_ asset: MediaAsset?, isIntro: Bool) {
         guard var project else { return }
         if isIntro {

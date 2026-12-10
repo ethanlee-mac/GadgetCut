@@ -1242,6 +1242,69 @@ struct FinishView: View {
                 Hint(text: model.t("finish.bgm.note"), size: 8.5)
             }
             .frame(maxWidth: .infinity)
+
+            VStack(alignment: .leading, spacing: 5) {
+                SectionLabel(text: model.t("sfx.title"))
+                HStack(spacing: 6) {
+                    Picker("", selection: Binding(
+                        get: { model.project?.sfx?.style ?? .none },
+                        set: { model.setSFXStyle($0) }
+                    )) {
+                        ForEach(SFXStyle.allCases) { style in
+                            Text(model.t(style.localizationKey)).tag(style)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .controlSize(.small)
+                    .frame(width: 96)
+                    .help(model.t((model.project?.sfx?.style ?? .none).detailKey))
+                    AppButton(title: model.t("sfx.custom.choose"), systemName: "waveform", kind: .ghost, compact: true) {
+                        pickSFX()
+                    }
+                    .help(model.t("sfx.note"))
+                    if let path = model.project?.sfx?.customPath, !path.isEmpty {
+                        Text(URL(fileURLWithPath: path).lastPathComponent)
+                            .font(.system(size: 8.5))
+                            .foregroundStyle(Theme.text3)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Button {
+                            model.setSFXCustomPath(nil)
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 8))
+                                .foregroundStyle(Theme.text3)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                HStack(alignment: .top, spacing: 10) {
+                    RangeRow(
+                        label: model.t("sfx.volume"),
+                        value: Binding(get: { model.project?.sfx?.volumeDB ?? -18 }, set: { model.setSFXVolume($0) }),
+                        range: -40...(-6),
+                        step: 1,
+                        display: { "\(Int($0)) dB" }
+                    )
+                    RangeRow(
+                        label: model.t("sfx.intensity"),
+                        value: Binding(get: { model.project?.sfx?.intensity ?? 0.6 }, set: { model.setSFXIntensity($0) }),
+                        range: 0.1...1.0,
+                        step: 0.05,
+                        display: { String(format: "%.0f%%", $0 * 100) }
+                    )
+                }
+                Toggle(model.t("sfx.beatSnap"), isOn: Binding(
+                    get: { model.project?.sfx?.beatSnap ?? false },
+                    set: { model.setBeatSnap($0) }
+                ))
+                .toggleStyle(.checkbox)
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.text2)
+                Hint(text: model.t("sfx.beatSnap.note"), size: 8.5)
+            }
+            .frame(width: 300, alignment: .leading)
         }
     }
 
@@ -1331,6 +1394,16 @@ struct FinishView: View {
         panel.allowsMultipleSelection = false
         if panel.runModal() == .OK, let url = panel.url {
             model.setBGM(BGMRef(path: url.path))
+        }
+    }
+
+    private func pickSFX() {
+        let panel = NSOpenPanel()
+        panel.title = model.t("sfx.custom.choose")
+        panel.allowedContentTypes = [.audio]
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            model.setSFXCustomPath(url.path)
         }
     }
 

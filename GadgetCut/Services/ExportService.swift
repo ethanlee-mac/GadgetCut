@@ -98,7 +98,36 @@ final class ExportService {
         // 2. Timeline (intro / outro cards are part of the exported film)
         let includeCards = settings.useIntroOutro
         let timelineScenes = makeTimelineScenes(project: project, prepared: prepared, includeCards: includeCards, language: language)
-        let timeline = TimelineBuilder.build(scenes: timelineScenes)
+        var timeline = TimelineBuilder.build(scenes: timelineScenes)
+        // Beat snap is opt-in. It slides each cut to the nearest BGM onset but
+        // stops at the narration length, so the last syllable is never clipped.
+        if let sfx = project.sfx, sfx.beatSnap,
+           let bgmPath = resolvedBGMPath(project: project, settings: settings) {
+            let onsets = BeatAnalyzer.onsets(in: URL(fileURLWithPath: bgmPath))
+            if !onsets.isEmpty {
+                let minimumByScene = Dictionary(uniqueKeysWithValues: prepared.map {
+                    ($0.scene.id, max(0.6, $0.audioDuration + 0.18))
+                })
+                let minimums = timelineScenes.map { scene -> Double in
+                    if scene.kind == .intro || scene.kind == .outro { return 0.8 }
+                    return minimumByScene[scene.id] ?? max(0.6, scene.duration * 0.6)
+                }
+                let originalDurations = timelineScenes.map(\.duration)
+                let snapped = BeatAnalyzer.snap(
+                    durations: originalDurations,
+                    minimums: minimums,
+                    onsets: onsets
+                )
+                if snapped != originalDurations {
+                    var adjusted = timelineScenes
+                    for index in adjusted.indices {
+                        adjusted[index].duration = snapped[index]
+                    }
+                    timeline = TimelineBuilder.build(scenes: adjusted)
+                    DebugLogger.shared.info("Export", "Beat snap · \(onsets.count) onsets · \(adjusted.count) scenes")
+                }
+            }
+        }
         var sceneDurations: [UUID: Double] = [:]
         for timed in timeline.scenes where timed.scene.kind != .intro && timed.scene.kind != .outro {
             sceneDurations[timed.scene.id] = timed.duration
@@ -472,6 +501,13 @@ final class ExportService {
 
     // MARK: Audio mix
 
+    /// Project music wins over the settings default; both must exist on disk.
+    private func resolvedBGMPath(project: Project, settings: AppSettings) -> String? {
+        let path = project.bgm?.path ?? (settings.bgmPath.isEmpty ? nil : settings.bgmPath)
+        guard let path, fileManager.fileExists(atPath: path) else { return nil }
+        return path
+    }
+
     private func mixAudio(
         project: Project,
         settings: AppSettings,
@@ -520,8 +556,7 @@ final class ExportService {
         }
 
         // BGM, looped to the film length with a 12 dB duck under narration.
-        let bgmPath = project.bgm?.path ?? (settings.bgmPath.isEmpty ? nil : settings.bgmPath)
-        if let bgmPath, fileManager.fileExists(atPath: bgmPath) {
+        if let bgmPath = resolvedBGMPath(project: project, settings: settings) {
             do {
                 let music = try readStereo(url: URL(fileURLWithPath: bgmPath))
                 guard !music.left.isEmpty else { throw AppError(.audio, 1, messageKey: "error.render.export", detail: "empty music") }
@@ -555,6 +590,30 @@ final class ExportService {
                 DebugLogger.shared.info("Export", "BGM mixed · \(URL(fileURLWithPath: bgmPath).lastPathComponent) · \(Int(volumeDB)) dB")
             } catch {
                 DebugLogger.shared.warn("Export", "BGM skipped: \(error.localizedDescription)")
+            }
+        }
+
+        // Transition SFX. Synthesized waveforms are generated at runtime, so no
+        // sound files are bundled; a user/CC0 path overrides the style.
+        if let sfx = project.sfx, sfx.isEnabled {
+            let samples = TransitionSFX.samples(settings: sfx, sampleRate: sampleRate)
+            if !samples.isEmpty {
+                let gain = Float(pow(10, sfx.clampedVolumeDB / 20))
+                let lead = TransitionSFX.leadIn(settings: sfx)
+                var lastEnd = -Double.greatestFiniteMagnitude
+                for timed in timeline.scenes.dropFirst() {
+                    let start = timed.start - lead
+                    guard start >= 0.02, start - lastEnd >= 0.08 else { continue }
+                    let startFrame = Int(start * sampleRate)
+                    let count = min(samples.count, totalFrames - startFrame)
+                    guard startFrame >= 0, count > 0 else { continue }
+                    for index in 0..<count {
+                        channels[0][startFrame + index] += samples[index] * gain
+                        channels[1][startFrame + index] += samples[index] * gain
+                    }
+                    lastEnd = start + Double(count) / sampleRate
+                }
+                DebugLogger.shared.info("Export", "SFX mixed · \(sfx.style.rawValue) · \(Int(sfx.clampedVolumeDB)) dB")
             }
         }
 
