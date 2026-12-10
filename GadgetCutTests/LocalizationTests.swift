@@ -56,6 +56,10 @@ final class LocalizationTests: XCTestCase {
         for key in ["import", "compose", "finish"] {
             used.insert("step.\(key)")
         }
+        for layout in SceneLayout.allCases {
+            used.insert(layout.localizationKey)
+            used.insert(layout.hintKey)
+        }
         for preset in StylePreset.all {
             used.insert(preset.nameKey)
             used.insert(preset.detailKey)

@@ -570,6 +570,29 @@ struct VariantCombination: Identifiable, Equatable {
     var id: String { label }
 }
 
+/// Information-heavy layouts that replace the plain subtitle/banner pass.
+/// Optional on `Scene` so projects written before this feature keep decoding
+/// and rendering exactly as before.
+enum SceneLayout: String, Codable, CaseIterable, Identifiable {
+    case specCard
+    case comparison
+    case statHighlight
+    case topHook
+
+    var id: String { rawValue }
+    var localizationKey: String { "layout.\(rawValue)" }
+    var hintKey: String { "layout.hint.\(rawValue)" }
+
+    /// Layouts that read their content from a feature list rather than the
+    /// scene line. Compose uses this to show the right hint.
+    var usesFeatures: Bool {
+        switch self {
+        case .specCard, .comparison: return true
+        case .statHighlight, .topHook: return false
+        }
+    }
+}
+
 enum MotionKind: String, Codable, CaseIterable, Identifiable {
     case none
     case kenBurns
@@ -614,6 +637,10 @@ struct Scene: Identifiable, Codable, Equatable {
     /// Shopping-template beat. Optional so older projects keep decoding; when
     /// absent the beat is derived from `kind`.
     var role: SceneRole?
+    /// Draws an information layout (spec card, comparison, statistic, top
+    /// hook) instead of the plain subtitle pass. Optional for the same
+    /// backward-compatibility reason as `role`.
+    var layout: SceneLayout?
     var duration: Double
     var motion: MotionKind = .kenBurns
     var transition: TransitionKind = .crossDissolve

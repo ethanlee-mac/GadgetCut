@@ -42,6 +42,19 @@
 "motion.kenBurns" = "Ken Burns";
 "motion.punchIn" = "Punch in";
 "motion.none.hint" = "Static frame. Use for readable spec cards.";
+"layout.none" = "Default";
+"layout.specCard" = "Spec card";
+"layout.comparison" = "Checklist";
+"layout.statHighlight" = "Big number";
+"layout.topHook" = "Top hook";
+"layout.hint.none" = "Subtitle and banner only.";
+"layout.hint.specCard" = "3–5 feature rows in a card. Reads product features.";
+"layout.hint.comparison" = "Feature list with a check on this product.";
+"layout.hint.statHighlight" = "Pulls the first number from the scene line.";
+"layout.hint.topHook" = "Two-line hook banner at the top.";
+"layout.specCard.heading" = "Key specs";
+"layout.comparison.feature" = "Feature";
+"layout.comparison.product" = "This product";
 "transition.cut" = "Cut";
 "transition.crossDissolve" = "Cross dissolve";
 "transition.fade" = "Fade";
@@ -258,6 +271,7 @@
 "compose.inspector.title" = "Inspector";
 "compose.inspector.subtitleEmpty" = "No scene selected";
 "compose.inspector.kind" = "Scene kind";
+"compose.inspector.layout" = "Layout";
 "compose.inspector.variantHook" = "Hook A/B";
 "compose.inspector.variantCTA" = "CTA A/B";
 "compose.inspector.media" = "Media";

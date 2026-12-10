@@ -42,6 +42,19 @@
 "motion.kenBurns" = "켄 번스";
 "motion.punchIn" = "펀치 인";
 "motion.none.hint" = "정지 화면입니다. 읽기 쉬운 스펙 카드에 적합합니다.";
+"layout.none" = "기본";
+"layout.specCard" = "스펙 카드";
+"layout.comparison" = "기능 체크";
+"layout.statHighlight" = "수치 강조";
+"layout.topHook" = "상단 훅";
+"layout.hint.none" = "자막과 배너만 사용합니다.";
+"layout.hint.specCard" = "특징 3~5개를 카드로 보여줍니다.";
+"layout.hint.comparison" = "기능 목록과 이 제품 체크 표시를 보여줍니다.";
+"layout.hint.statHighlight" = "장면 문장의 첫 숫자를 크게 강조합니다.";
+"layout.hint.topHook" = "상단에 2줄 훅 배너를 그립니다.";
+"layout.specCard.heading" = "핵심 스펙";
+"layout.comparison.feature" = "기능";
+"layout.comparison.product" = "이 제품";
 "transition.cut" = "컷";
 "transition.crossDissolve" = "크로스 디졸브";
 "transition.fade" = "페이드";
@@ -258,6 +271,7 @@
 "compose.inspector.title" = "인스펙터";
 "compose.inspector.subtitleEmpty" = "선택된 장면 없음";
 "compose.inspector.kind" = "장면 종류";
+"compose.inspector.layout" = "레이아웃";
 "compose.inspector.variantHook" = "훅 A/B";
 "compose.inspector.variantCTA" = "CTA A/B";
 "compose.inspector.media" = "미디어";

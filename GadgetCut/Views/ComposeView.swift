@@ -721,6 +721,21 @@ struct ComposeView: View {
                             }
                         }
 
+                        VStack(alignment: .leading, spacing: 6) {
+                            SectionLabel(text: model.t("compose.inspector.layout"))
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 4) {
+                                layoutChip(title: model.t("layout.none"), selected: scene.layout == nil) {
+                                    model.updateSceneLayout(scene.id, layout: nil)
+                                }
+                                ForEach(SceneLayout.allCases) { layout in
+                                    layoutChip(title: model.t(layout.localizationKey), selected: scene.layout == layout) {
+                                        model.updateSceneLayout(scene.id, layout: layout)
+                                    }
+                                }
+                            }
+                            Hint(text: layoutHint(scene.layout), size: 9)
+                        }
+
                         if let variants = model.project?.variants {
                             if scene.effectiveRole == .hook, variants.hooks.count > 1 {
                                 variantSection(
@@ -1070,6 +1085,24 @@ struct ComposeView: View {
         case .kenBurns: return "1.00 → 1.08 · 0.5s ease-in-out"
         case .punchIn: return "1.00 → 1.04 · 0.25s"
         }
+    }
+
+    private func layoutHint(_ layout: SceneLayout?) -> String {
+        guard let layout else { return model.t("layout.hint.none") }
+        return model.t(layout.hintKey)
+    }
+
+    private func layoutChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(selected ? Theme.text : Theme.text3)
+                .frame(maxWidth: .infinity)
+                .frame(height: 25)
+                .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.white.opacity(0.10) : Color.black.opacity(0.2)))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.stroke, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: Script footer

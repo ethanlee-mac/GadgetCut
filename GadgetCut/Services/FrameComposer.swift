@@ -194,7 +194,9 @@ final class FrameComposer {
         }
 
         if scene.kind != .intro, scene.kind != .outro {
-            if drawsSubtitles {
+            // Layout scenes carry their own information typography, so the
+            // subtitle pass would stack a second copy of the same line.
+            if drawsSubtitles, scene.layout == nil {
                 drawSubtitle(scene, localTime: localTime, duration: timed.duration)
             }
             if (project.overlay ?? OverlaySettings.minimalDefault).showsCounter {
@@ -237,6 +239,17 @@ final class FrameComposer {
             drawGradientBackground()
         }
 
+        if let layout = scene.layout {
+            drawLayoutScene(
+                layout,
+                scene: scene,
+                product: scene.kind == .cta ? nil : product,
+                hero: hero,
+                progress: scene.motion == .none ? 0 : progress
+            )
+            return
+        }
+
         // The closing CTA belongs to the whole roundup, not to the last item,
         // so it shows the project title instead of one product's name.
         let labelProduct = scene.kind == .cta ? nil : product
@@ -271,6 +284,466 @@ final class FrameComposer {
                 )
             }
         }
+    }
+
+    // MARK: Information layouts
+
+    private func drawLayoutScene(
+        _ layout: SceneLayout,
+        scene: Scene,
+        product: Product?,
+        hero: NSImage?,
+        progress: Double
+    ) {
+        drawBrandRow(product: product)
+        switch layout {
+        case .specCard:
+            drawLayoutHero(hero, progress: progress)
+            drawSpecCard(scene: scene, product: product)
+        case .comparison:
+            drawLayoutHero(hero, progress: progress)
+            drawComparisonCard(scene: scene, product: product)
+        case .statHighlight:
+            if let hero {
+                if isPortrait {
+                    drawHero(hero, progress: progress)
+                } else {
+                    // Keep the stat block on the right and the product on the
+                    // left so the big number never sits on the image.
+                    let side = min(width * 0.44, height - 160 * scale)
+                    drawHero(
+                        hero,
+                        progress: progress,
+                        centerX: margin + side / 2,
+                        top: (height - side) / 2,
+                        maxSide: side
+                    )
+                }
+            }
+            drawStatHighlight(scene: scene, product: product)
+        case .topHook:
+            drawTopHook(scene: scene)
+            if let hero { drawHero(hero, progress: progress) }
+        }
+    }
+
+    /// Portrait keeps the regular centered hero and stacks the card beneath
+    /// it. Landscape moves the hero to the right so the card gets a full
+    /// usable column on the left.
+    private func drawLayoutHero(_ hero: NSImage?, progress: Double) {
+        guard let hero else { return }
+        if isPortrait {
+            drawHero(hero, progress: progress)
+        } else {
+            let side = isPortrait ? 0 : min(width * 0.38, height - 120 * scale)
+            drawHero(
+                hero,
+                progress: progress,
+                centerX: width - margin - side / 2,
+                top: (height - side) / 2,
+                maxSide: side
+            )
+        }
+    }
+
+    private func layoutRows(scene: Scene, product: Product?, limit: Int, maxLength: CGFloat) -> [String] {
+        let labels = NarrationText.calloutLabels(
+            features: product?.source.features ?? [],
+            limit: limit,
+            maxLength: Int(maxLength)
+        )
+        if !labels.isEmpty { return labels }
+        let text = scene.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? [] : [text]
+    }
+
+    private func layoutCardRect(height cardHeight: CGFloat) -> CGRect {
+        let cardWidth: CGFloat
+        if isPortrait {
+            cardWidth = width - margin * 2
+        } else {
+            let side = min(width * 0.38, height - 120 * scale)
+            cardWidth = width - margin * 2 - side - 24 * scale
+        }
+        let y: CGFloat
+        if isPortrait {
+            y = height - 70 * scale - cardHeight
+        } else {
+            // Center the card against the hero column so landscape scenes do
+            // not leave the lower half of the frame empty.
+            y = (height - cardHeight) / 2
+        }
+        return CGRect(x: margin, y: y, width: cardWidth, height: cardHeight)
+    }
+
+    private func drawSpecCard(scene: Scene, product: Product?) {
+        let rows = layoutRows(
+            scene: scene,
+            product: product,
+            limit: isPortrait ? 5 : 4,
+            maxLength: 34
+        )
+        guard !rows.isEmpty else { return }
+
+        let rowHeight = (isPortrait ? 58 : 46) * scale
+        let headerHeight = 52 * scale
+        let padding = 24 * scale
+        let rowGap = 12 * scale
+        let cardHeight = padding * 2 + headerHeight
+            + CGFloat(rows.count) * rowHeight
+            + CGFloat(max(0, rows.count - 1)) * rowGap
+        let card = layoutCardRect(height: cardHeight)
+        drawLayoutCardBackground(card)
+
+        let heading = L10n.string("layout.specCard.heading", language: language)
+        drawLayoutHeading(
+            heading,
+            in: CGRect(
+                x: card.minX + padding,
+                y: card.minY + padding,
+                width: card.width - padding * 2,
+                height: headerHeight
+            )
+        )
+
+        var cursorY = card.minY + padding + headerHeight
+        let circleSide = 30 * scale
+        for row in rows {
+            let circle = CGRect(
+                x: card.minX + padding,
+                y: cursorY + (rowHeight - circleSide) / 2,
+                width: circleSide,
+                height: circleSide
+            )
+            accent.withAlphaComponent(0.22).setFill()
+            NSBezierPath(ovalIn: circle).fill()
+            drawCheckMark(in: circle, color: NSColor.white.withAlphaComponent(0.92))
+
+            drawFittedText(
+                row,
+                in: CGRect(
+                    x: circle.maxX + 14 * scale,
+                    y: cursorY + 4 * scale,
+                    width: card.width - padding * 2 - circleSide - 14 * scale,
+                    height: rowHeight - 8 * scale
+                ),
+                maxFont: 32 * scale,
+                minFont: 15 * scale,
+                weight: .semibold,
+                color: NSColor.white.withAlphaComponent(0.94),
+                alignment: .left,
+                maxLines: 1,
+                shadow: false
+            )
+            cursorY += rowHeight + rowGap
+        }
+    }
+
+    private func drawComparisonCard(scene: Scene, product: Product?) {
+        let rows = layoutRows(
+            scene: scene,
+            product: product,
+            limit: isPortrait ? 4 : 4,
+            maxLength: 28
+        )
+        guard !rows.isEmpty else { return }
+
+        let rowHeight = (isPortrait ? 56 : 46) * scale
+        let headerHeight = 56 * scale
+        let padding = 24 * scale
+        let cardHeight = padding * 2 + headerHeight + CGFloat(rows.count) * rowHeight
+        let card = layoutCardRect(height: cardHeight)
+        drawLayoutCardBackground(card)
+
+        let columnSplit = card.minX + card.width * 0.62
+        let leftWidth = columnSplit - card.minX - padding - 16 * scale
+        let rightWidth = card.maxX - padding - columnSplit
+
+        drawFittedText(
+            L10n.string("layout.comparison.feature", language: language).uppercased(),
+            in: CGRect(
+                x: card.minX + padding,
+                y: card.minY + padding,
+                width: leftWidth,
+                height: headerHeight
+            ),
+            maxFont: 22 * scale,
+            minFont: 14 * scale,
+            weight: .bold,
+            color: NSColor.white.withAlphaComponent(0.45),
+            alignment: .left,
+            maxLines: 1,
+            shadow: false
+        )
+        drawFittedText(
+            L10n.string("layout.comparison.product", language: language),
+            in: CGRect(
+                x: columnSplit,
+                y: card.minY + padding,
+                width: rightWidth,
+                height: headerHeight
+            ),
+            maxFont: 22 * scale,
+            minFont: 14 * scale,
+            weight: .bold,
+            color: accent.withAlphaComponent(0.95),
+            alignment: .center,
+            maxLines: 1,
+            shadow: false
+        )
+
+        var cursorY = card.minY + padding + headerHeight
+        for (index, row) in rows.enumerated() {
+            if index > 0 {
+                NSColor.white.withAlphaComponent(0.08).setFill()
+                NSBezierPath(rect: CGRect(
+                    x: card.minX + padding,
+                    y: cursorY,
+                    width: card.width - padding * 2,
+                    height: max(1, scale)
+                )).fill()
+            }
+            drawFittedText(
+                row,
+                in: CGRect(
+                    x: card.minX + padding,
+                    y: cursorY + 4 * scale,
+                    width: leftWidth,
+                    height: rowHeight - 8 * scale
+                ),
+                maxFont: 30 * scale,
+                minFont: 15 * scale,
+                weight: .medium,
+                color: NSColor.white.withAlphaComponent(0.92),
+                alignment: .left,
+                maxLines: 1,
+                shadow: false
+            )
+
+            let circleSide = 30 * scale
+            let circle = CGRect(
+                x: columnSplit + (rightWidth - circleSide) / 2,
+                y: cursorY + (rowHeight - circleSide) / 2,
+                width: circleSide,
+                height: circleSide
+            )
+            accent.withAlphaComponent(0.9).setFill()
+            NSBezierPath(ovalIn: circle).fill()
+            drawCheckMark(in: circle.insetBy(dx: 2 * scale, dy: 2 * scale), color: .white)
+            cursorY += rowHeight
+        }
+    }
+
+    private func drawStatHighlight(scene: Scene, product: Product?) {
+        let parts = statParts(from: scene.text)
+        let blockWidth = isPortrait ? width - margin * 2 : width * 0.30
+        let blockX = isPortrait ? margin : width - margin - blockWidth
+        let top: CGFloat = isPortrait
+            ? 1340 * scale
+            : (height - 280 * scale) / 2
+
+        let eyebrow = product?.source.resolvedTitle ?? project.title
+        drawFittedText(
+            eyebrow,
+            in: CGRect(
+                x: blockX,
+                y: top,
+                width: blockWidth,
+                height: 36 * scale
+            ),
+            maxFont: 24 * scale,
+            minFont: 13 * scale,
+            weight: .semibold,
+            color: NSColor.white.withAlphaComponent(0.5),
+            alignment: isPortrait ? .center : .left,
+            maxLines: 1,
+            shadow: false
+        )
+
+        let valueFont = (isPortrait ? 176 : 118) * scale
+        let unitFont = (isPortrait ? 64 : 44) * scale
+        let lines = NSMutableAttributedString(string: parts.value, attributes: [
+            .font: NSFont.systemFont(ofSize: valueFont, weight: .heavy),
+            .foregroundColor: NSColor.white
+        ])
+        if !parts.unit.isEmpty {
+            lines.append(NSAttributedString(string: " " + parts.unit, attributes: [
+                .font: NSFont.systemFont(ofSize: unitFont, weight: .bold),
+                .foregroundColor: accent
+            ]))
+        }
+
+        let available = blockWidth
+        let measured = lines.size()
+        if measured.width > available, measured.width > 0 {
+            let factor = available / measured.width
+            lines.addAttribute(
+                .font,
+                value: NSFont.systemFont(ofSize: valueFont * factor, weight: .heavy),
+                range: NSRange(location: 0, length: lines.length)
+            )
+            if !parts.unit.isEmpty {
+                let unitRange = NSRange(
+                    location: max(0, lines.length - (parts.unit.count + 1)),
+                    length: parts.unit.count + 1
+                )
+                if NSMaxRange(unitRange) <= lines.length {
+                    lines.addAttribute(
+                        .font,
+                        value: NSFont.systemFont(ofSize: unitFont * factor, weight: .bold),
+                        range: unitRange
+                    )
+                }
+            }
+        }
+
+        let numberY = top + 48 * scale
+        let size = lines.size()
+        let drawX = isPortrait
+            ? blockX + (blockWidth - size.width) / 2
+            : blockX
+        lines.draw(at: NSPoint(x: drawX, y: numberY))
+
+        let underlineY = numberY + size.height + 12 * scale
+        accent.setFill()
+        NSBezierPath(roundedRect: CGRect(
+            x: isPortrait ? blockX + (blockWidth - 110 * scale) / 2 : blockX,
+            y: underlineY,
+            width: 110 * scale,
+            height: 6 * scale
+        ), xRadius: 3 * scale, yRadius: 3 * scale).fill()
+
+        drawFittedText(
+            scene.text,
+            in: CGRect(
+                x: blockX,
+                y: underlineY + 22 * scale,
+                width: blockWidth,
+                height: (isPortrait ? 150 : 110) * scale
+            ),
+            maxFont: 36 * scale,
+            minFont: 18 * scale,
+            weight: .medium,
+            color: NSColor.white.withAlphaComponent(0.75),
+            alignment: isPortrait ? .center : .left,
+            maxLines: 2,
+            shadow: false
+        )
+    }
+
+    private func drawTopHook(scene: Scene) {
+        let banner = isPortrait
+            ? CGRect(
+                x: margin,
+                y: 96 * scale,
+                width: width - margin * 2,
+                height: 250 * scale
+            )
+            : CGRect(
+                x: margin,
+                y: 104 * scale,
+                width: width * 0.62,
+                height: 140 * scale
+            )
+        let path = NSBezierPath(roundedRect: banner, xRadius: 22 * scale, yRadius: 22 * scale)
+        NSColor.black.withAlphaComponent(0.55).setFill()
+        path.fill()
+        NSColor.white.withAlphaComponent(0.10).setStroke()
+        path.lineWidth = max(1, scale)
+        path.stroke()
+
+        accent.setFill()
+        NSBezierPath(roundedRect: CGRect(
+            x: banner.minX,
+            y: banner.minY,
+            width: 8 * scale,
+            height: banner.height
+        ), xRadius: 4 * scale, yRadius: 4 * scale).fill()
+
+        drawFittedText(
+            scene.text,
+            in: CGRect(
+                x: banner.minX + 30 * scale,
+                y: banner.minY + 16 * scale,
+                width: banner.width - 48 * scale,
+                height: banner.height - 32 * scale
+            ),
+            maxFont: (isPortrait ? 60 : 40) * scale,
+            minFont: (isPortrait ? 28 : 20) * scale,
+            weight: .heavy,
+            color: NSColor.white,
+            alignment: .left,
+            maxLines: 2,
+            shadow: false
+        )
+    }
+
+    private func drawLayoutCardBackground(_ rect: CGRect) {
+        let path = NSBezierPath(roundedRect: rect, xRadius: 26 * scale, yRadius: 26 * scale)
+        NSColor.black.withAlphaComponent(0.62).setFill()
+        path.fill()
+        NSColor.white.withAlphaComponent(0.10).setStroke()
+        path.lineWidth = max(1, scale)
+        path.stroke()
+    }
+
+    private func drawLayoutHeading(_ text: String, in rect: CGRect) {
+        accent.setFill()
+        NSBezierPath(roundedRect: CGRect(
+            x: rect.minX,
+            y: rect.minY + 8 * scale,
+            width: 5 * scale,
+            height: rect.height - 16 * scale
+        ), xRadius: 2.5 * scale, yRadius: 2.5 * scale).fill()
+        drawFittedText(
+            text,
+            in: CGRect(
+                x: rect.minX + 16 * scale,
+                y: rect.minY,
+                width: rect.width - 16 * scale,
+                height: rect.height
+            ),
+            maxFont: 26 * scale,
+            minFont: 14 * scale,
+            weight: .bold,
+            color: NSColor.white.withAlphaComponent(0.9),
+            alignment: .left,
+            maxLines: 1,
+            shadow: false
+        )
+    }
+
+    private func drawCheckMark(in circle: CGRect, color: NSColor) {
+        let check = NSBezierPath()
+        check.move(to: CGPoint(x: circle.minX + circle.width * 0.28, y: circle.midY))
+        check.line(to: CGPoint(x: circle.minX + circle.width * 0.44, y: circle.midY + circle.height * 0.18))
+        check.line(to: CGPoint(x: circle.minX + circle.width * 0.74, y: circle.midY - circle.height * 0.18))
+        check.lineWidth = max(1.5, 2.4 * scale)
+        check.lineCapStyle = .round
+        check.lineJoinStyle = .round
+        color.setStroke()
+        check.stroke()
+    }
+
+    /// Pulls the first number token out of the scene line. Falls back to the
+    /// whole line when no digit is present so the layout never renders blank.
+    private func statParts(from text: String) -> (value: String, unit: String) {
+        let pattern = #"([$₩€£]?\s?\d[\d,\.]*)\s*([A-Za-z%가-힣]{0,4})"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else {
+            return (text, "")
+        }
+        let source = text as NSString
+        guard let match = regex.firstMatch(
+            in: text,
+            range: NSRange(location: 0, length: source.length)
+        ) else { return (text, "") }
+        let value = source.substring(with: match.range(at: 1))
+            .trimmingCharacters(in: .whitespaces)
+        let unit = match.range(at: 2).location == NSNotFound
+            ? ""
+            : source.substring(with: match.range(at: 2))
+        guard !value.isEmpty else { return (text, "") }
+        return (value, unit)
     }
 
     private var isPortrait: Bool { height > width }
@@ -596,23 +1069,38 @@ final class FrameComposer {
         }
     }
 
-    private func drawHero(_ image: NSImage, progress: Double, imageScale: Double = 1.0) {
+    private func drawHero(
+        _ image: NSImage,
+        progress: Double,
+        imageScale: Double = 1.0,
+        centerX: CGFloat? = nil,
+        top: CGFloat? = nil,
+        maxSide: CGFloat? = nil
+    ) {
         let baseWidth = isPortrait ? width - margin * 2 : width - margin * 2 - 200 * scale
         let baseHeight: CGFloat = (isPortrait ? 760 : 560) * scale
         // Let the user grow the product card, but never past the stage margins.
-        let maxWidth = min(baseWidth * CGFloat(imageScale), width - margin * 2)
-        let maxHeight = min(baseHeight * CGFloat(imageScale), height - margin * 2)
+        var maxWidth = min(baseWidth * CGFloat(imageScale), width - margin * 2)
+        var maxHeight = min(baseHeight * CGFloat(imageScale), height - margin * 2)
+        if let maxSide {
+            maxWidth = min(maxWidth, maxSide)
+            maxHeight = min(maxHeight, maxSide)
+        }
         let source = image.size
         guard source.width > 0, source.height > 0 else { return }
         let factor = min(maxWidth / source.width, maxHeight / source.height)
         let cardWidth = source.width * factor
         let cardHeight = source.height * factor
         let rect = CGRect(
-            x: (width - cardWidth) / 2,
-            y: (isPortrait ? 900 : 500) * scale - cardHeight / 2,
+            x: (centerX ?? width / 2) - cardWidth / 2,
+            y: top ?? ((isPortrait ? 900 : 500) * scale - cardHeight / 2),
             width: cardWidth,
             height: cardHeight
         )
+        drawHeroCard(image, in: rect, progress: progress)
+    }
+
+    private func drawHeroCard(_ image: NSImage, in rect: CGRect, progress: Double) {
         let radius = 26 * scale
 
         let shadow = NSShadow()

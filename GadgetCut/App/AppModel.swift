@@ -1037,6 +1037,15 @@ final class AppModel: ObservableObject {
         self.project = project
     }
 
+    /// Chooses an information layout for one scene. `nil` restores the plain
+    /// subtitle/banner pass.
+    func updateSceneLayout(_ id: UUID, layout: SceneLayout?) {
+        guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
+        project.scenes[index].layout = layout
+        project.touch()
+        self.project = project
+    }
+
     /// Switches the hook or CTA wording inside the current cut. The scene list
     /// is not regenerated, so timing and media choices stay put.
     func selectVariant(hookIndex: Int? = nil, ctaIndex: Int? = nil) {
