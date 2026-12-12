@@ -440,6 +440,10 @@
 "finish.voice.found" = "있음";
 "finish.voice.missing" = "없음";
 "finish.voice.playback" = "재생";
+"finish.voice.projectPick" = "이 프로젝트에서 쓸 목소리입니다. 바꾸면 미리보기를 다시 만듭니다.";
+"finish.voice.emptyScripts" = "대본 없는 장면 {count}개";
+"finish.voice.emptyScriptsHint" = "대본이 없는 장면은 음성이 나오지 않아 미리보기에서 조용합니다. 대본 탭에서 입력하세요.";
+"finish.script.empty" = "대본 없음 — 미리보기에서 무음";
 "finish.voice.configuredPath" = "설정한 경로: {path}";
 "finish.voice.fallbackBadge" = "폴백";
 "finish.voice.ready" = "준비됨";
@@ -620,6 +624,11 @@
 "settings.voice.transcribe.autoDone" = "목소리 {count}개의 대본을 자동으로 만들었습니다. 틀린 부분만 고치세요.";
 "settings.voice.transcribe.autoPartial" = "{total}개 중 {done}개 대본을 만들었습니다. 나머지는 직접 입력하세요.";
 "settings.voice.speech" = "발화";
+"settings.voice.symbolRules" = "기호 읽기";
+"settings.voice.symbolHint" = "금액과 치수를 음성으로 읽을 때만 바꿔 읽습니다. 대본과 자막은 원문을 그대로 유지합니다.";
+"settings.voice.symbolDimensions" = "치수를 말로 읽기 (11 × 11 × 5 cm)";
+"settings.voice.symbolRulesHint" = "통화별로 읽을 말을 직접 고칠 수 있습니다. 비워 두면 기본값으로 읽습니다.";
+"settings.voice.symbolWord" = "읽는 말";
 "settings.voice.normalization" = "발음 사전 적용";
 "settings.voice.dictionary" = "발음 사전";
 "settings.voice.dictionaryHint" = "TTS 입력에만 자동으로 적용됩니다. 화면 자막은 원문을 그대로 유지하며, 긴 항목이 먼저 적용됩니다.";

@@ -87,6 +87,7 @@ actor TTSService {
         var applyDictionary: Bool
         var allowFallback: Bool
         var pronunciationEntries: [PronunciationEntry] = PronunciationDictionary.defaults
+        var normalizationRules: SpeechTextNormalizer.Rules = .default
         var qwen: QwenOptions = QwenOptions()
         var vox: VoxOptions = VoxOptions()
 
@@ -134,6 +135,7 @@ actor TTSService {
             applyDictionary: settings.ttsNormalizationEnabled,
             allowFallback: settings.ttsFallbackEnabled,
             pronunciationEntries: settings.pronunciationEntries,
+            normalizationRules: settings.speechNormalizationRules,
             qwen: QwenOptions(
                 language: settings.qwenLanguage,
                 temperature: settings.qwenTemperature,
@@ -223,7 +225,11 @@ actor TTSService {
         }
         // A lone `×` reaches Qwen as the Unicode name ("곱하기 싸인"), so sizes
         // are spelled out here for every engine and every stored script.
-        let normalized = SpeechTextNormalizer.normalize(trimmed, language: configuration.language)
+        let normalized = SpeechTextNormalizer.normalize(
+            trimmed,
+            language: configuration.language,
+            rules: configuration.normalizationRules
+        )
         // The pronunciation dictionary holds Korean terms. Applying it to an
         // English dubbing pass would rewrite words that are already correct.
         let spoken = (configuration.applyDictionary && normalized.containsHangul)
@@ -734,7 +740,8 @@ actor TTSService {
             "tts-v4", fallback ? "say" : engine.rawValue, text, model,
             configuration.refAudioPath, stamp,
             configuration.refTextPath, textStamp,
-            configuration.language, String(format: "%.2f", configuration.speed), dictionary, options
+            configuration.language, String(format: "%.2f", configuration.speed), dictionary,
+            configuration.normalizationRules.cacheToken, options
         ].joined(separator: "|")
         let digest = SHA256.hash(data: Data(raw.utf8))
         let prefix: String

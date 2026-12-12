@@ -21,16 +21,49 @@ enum SpeechTextNormalizer {
         }
     }
 
-    static func normalize(_ text: String, language: String) -> String {
-        normalize(text, language: Language(code: language))
+    /// The spoken words the rules substitute. Settings > Voice exposes these
+    /// so a Korean reading of a foreign price can match the channel's habit
+    /// ("달러" vs "불") without touching the stored script.
+    struct Rules: Equatable {
+        var dollar: String = "달러"
+        var won: String = "원"
+        var euro: String = "유로"
+        /// Off keeps "11 × 11 × 5 cm" as written, e.g. for a channel that
+        /// wants the engine's own reading.
+        var readsDimensions: Bool = true
+
+        static let `default` = Rules()
+
+        /// Folded into the TTS cache key so an edited word re-synthesizes.
+        var cacheToken: String {
+            "\(dollar)/\(won)/\(euro)/\(readsDimensions ? "dims" : "raw")"
+        }
+
+        func spoken(for currency: Currency) -> String {
+            switch currency {
+            case .dollar: return dollar
+            case .won: return won
+            case .euro: return euro
+            }
+        }
     }
 
-    static func normalize(_ text: String, language: Language) -> String {
+    enum Currency {
+        case dollar, won, euro
+    }
+
+    static func normalize(_ text: String, language: String, rules: Rules = .default) -> String {
+        normalize(text, language: Language(code: language), rules: rules)
+    }
+
+    static func normalize(_ text: String, language: Language, rules: Rules = .default) -> String {
         guard !text.isEmpty else { return text }
-        var result = replaceCurrencies(in: text, language: language)
-        result = replaceDimensions(in: result, language: language, parts: 3)
-        result = replaceDimensions(in: result, language: language, parts: 2)
-        result = replaceTrailingMultiplier(in: result, language: language)
+        var result = replaceCurrencies(in: text, language: language, rules: rules)
+        if rules.readsDimensions {
+            result = replaceDimensions(in: result, language: language, parts: 3)
+            result = replaceDimensions(in: result, language: language, parts: 2)
+            result = replaceTrailingMultiplier(in: result, language: language)
+        }
         return result
     }
 
@@ -68,15 +101,15 @@ enum SpeechTextNormalizer {
 
     // MARK: Rewrites
 
-    private static func replaceCurrencies(in text: String, language: Language) -> String {
+    private static func replaceCurrencies(in text: String, language: Language, rules: Rules) -> String {
         var result = replace(in: text, regex: moneyPrefix) { groups in
-            spoken(amount: groups[2], token: groups[1], language: language)
+            spoken(amount: groups[2], token: groups[1], language: language, rules: rules)
         }
         result = replace(in: result, regex: moneySymbol) { groups in
-            spoken(amount: groups[2], token: groups[1], language: language)
+            spoken(amount: groups[2], token: groups[1], language: language, rules: rules)
         }
         result = replace(in: result, regex: moneySuffix) { groups in
-            spoken(amount: groups[1], token: groups[2], language: language)
+            spoken(amount: groups[1], token: groups[2], language: language, rules: rules)
         }
         return result
     }
@@ -115,15 +148,19 @@ enum SpeechTextNormalizer {
         return output
     }
 
-    private static func spoken(amount: String, token: String, language: Language) -> String {
+    private static func spoken(amount: String, token: String, language: Language, rules: Rules) -> String {
         let upper = token.uppercased()
         let currency: String
-        if upper.contains("USD") || token.contains("$") {
-            currency = language == .english ? "dollars" : "달러"
+        if language == .english {
+            currency = upper.contains("USD") || token.contains("$")
+                ? "dollars"
+                : (upper.contains("KRW") || token.contains("₩") ? "won" : "euros")
+        } else if upper.contains("USD") || token.contains("$") {
+            currency = rules.spoken(for: .dollar)
         } else if upper.contains("KRW") || token.contains("₩") {
-            currency = language == .english ? "won" : "원"
+            currency = rules.spoken(for: .won)
         } else {
-            currency = language == .english ? "euros" : "유로"
+            currency = rules.spoken(for: .euro)
         }
         return "\(amount) \(currency)"
     }

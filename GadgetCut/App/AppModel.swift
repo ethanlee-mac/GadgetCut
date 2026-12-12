@@ -1523,14 +1523,8 @@ final class AppModel: ObservableObject {
 
     func play() {
         guard !isExporting, !scenes.isEmpty else { return }
-        playbackLimit = nil
-        scenePreviewID = nil
-        if playhead >= timeline.totalDuration - 0.05 { playhead = 0 }
-        playbackBase = playhead
-        playbackStartedAt = Date()
-        isPlaying = true
-        startPlaybackTimer()
-        startVoicePlayback()
+        let start = playhead >= timeline.totalDuration - 0.05 ? 0 : playhead
+        startPlayback(from: start, limit: nil, sceneID: nil)
     }
 
     /// Plays only `sceneID`, from its start to its end, then pauses. This is
@@ -1539,16 +1533,7 @@ final class AppModel: ObservableObject {
     func playScene(_ sceneID: UUID) {
         guard !isExporting,
               let timed = timeline.scenes.first(where: { $0.scene.id == sceneID }) else { return }
-        pause()
-        selectedSceneID = sceneID
-        playhead = timed.start
-        playbackBase = timed.start
-        playbackStartedAt = Date()
-        playbackLimit = timed.end
-        scenePreviewID = sceneID
-        isPlaying = true
-        startPlaybackTimer()
-        startVoicePlayback()
+        startPlayback(from: timed.start, limit: timed.end, sceneID: sceneID)
     }
 
     func pause() {
@@ -1601,13 +1586,19 @@ final class AppModel: ObservableObject {
 
     // MARK: Voice preview
 
-    /// Starts the narration track at the playhead. The first play of a changed
-    /// project prepares it in the background (cache misses only); later plays
-    /// and seeks reuse the mixed file. Playback starts silently instead of
-    /// delaying the picture, then the track joins at the current time.
-    private func startVoicePlayback() {
-        guard let project, !project.scenes.isEmpty else { return }
-        let timeline = self.timeline
+    /// Prepares the narration track before the picture moves. A cache hit goes
+    /// straight to playback; a miss keeps the playhead still and shows the
+    /// "preparing voice" state, so a preview never opens with silent seconds
+    /// that are really just an unfinished voice track.
+    private func startPlayback(from time: Double, limit: Double?, sceneID: UUID?) {
+        pause()
+        playhead = min(max(time, 0), timeline.totalDuration)
+        playbackLimit = limit
+        scenePreviewID = sceneID
+        if let sceneID, let timed = timeline.scenes.first(where: { $0.scene.id == sceneID }) {
+            selectedSceneID = timed.scene.id
+        }
+
         let configuration = voiceConfiguration
         let key = VoicePreviewMixer.trackKey(
             timeline: timeline,
@@ -1625,7 +1616,7 @@ final class AppModel: ObservableObject {
         if let track = voiceTrack, track.key == key,
            FileManager.default.fileExists(atPath: track.url.path) {
             isPreparingVoicePreview = false
-            playVoiceTrack(track)
+            beginPlayback(at: time, track: track)
             return
         }
 
@@ -1642,12 +1633,12 @@ final class AppModel: ObservableObject {
                 guard !Task.isCancelled, self.voiceGeneration == generation else { return }
                 self.isPreparingVoicePreview = false
                 guard let track else {
-                    self.logger.warn("Preview", "voice track unavailable")
+                    self.logger.warn("Preview", "voice track unavailable · playing without narration")
+                    self.beginPlayback(at: time, track: nil)
                     return
                 }
                 self.voiceTrack = track
-                guard self.isPlaying else { return }
-                self.playVoiceTrack(track)
+                self.beginPlayback(at: time, track: track)
             } catch is CancellationError {
                 guard self.voiceGeneration == generation else { return }
                 self.isPreparingVoicePreview = false
@@ -1655,8 +1646,17 @@ final class AppModel: ObservableObject {
                 guard self.voiceGeneration == generation else { return }
                 self.isPreparingVoicePreview = false
                 self.logger.warn("Preview", "voice prepare failed · \(error.localizedDescription)")
+                self.beginPlayback(at: time, track: nil)
             }
         }
+    }
+
+    private func beginPlayback(at time: Double, track: VoicePreviewMixer.Track?) {
+        playbackBase = time
+        playbackStartedAt = Date()
+        isPlaying = true
+        startPlaybackTimer()
+        if let track { playVoiceTrack(track) }
     }
 
     private func playVoiceTrack(_ track: VoicePreviewMixer.Track) {

@@ -628,6 +628,38 @@ struct SettingsView: View {
 
                 if voiceSection == .dictionary {
                 Section {
+                    Toggle(
+                        app.t("settings.voice.symbolDimensions"),
+                        isOn: binding(\.ttsReadDimensions)
+                    )
+                    Text(app.t("settings.voice.symbolHint"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    normalizationRow(code: "USD", amount: "8.11", field: \.ttsDollarSpoken)
+                    normalizationRow(code: "KRW", amount: "12,000", field: \.ttsWonSpoken)
+                    normalizationRow(code: "EUR", amount: "9.99", field: \.ttsEuroSpoken)
+                    HStack(spacing: 8) {
+                        Text("11 × 11 × 5 cm")
+                            .font(.system(size: 12, design: .monospaced))
+                            .frame(width: 100, alignment: .leading)
+                        Image(systemName: "arrow.right")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Text("가로 11, 세로 11, 높이 5")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(app.settingsStore.settings.ttsReadDimensions
+                                ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                        Spacer()
+                    }
+                } header: {
+                    Text(app.t("settings.voice.symbolRules"))
+                } footer: {
+                    Text(app.t("settings.voice.symbolRulesHint"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section {
                 Toggle(app.t("settings.voice.normalization"), isOn: binding(\.ttsNormalizationEnabled))
                 HStack(spacing: 8) {
                     Text(app.t("settings.voice.dictionarySource"))
@@ -1039,6 +1071,32 @@ struct SettingsView: View {
                 app.settingsStore.settings.pronunciationEntries[index][keyPath: keyPath] = value
             }
         )
+    }
+
+    /// Shows the source token and the word that replaces it at synthesis time,
+    /// so "USD 8.11" can be checked without exporting a clip.
+    private func normalizationRow(
+        code: String,
+        amount: String,
+        field: WritableKeyPath<AppSettings, String>
+    ) -> some View {
+        let trimmed = binding(field).wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let spoken = trimmed.isEmpty ? "—" : trimmed
+        return HStack(spacing: 8) {
+            Text("\(code) \(amount)")
+                .font(.system(size: 12, design: .monospaced))
+                .frame(width: 100, alignment: .leading)
+            Image(systemName: "arrow.right")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            TextField(app.t("settings.voice.symbolWord"), text: binding(field))
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 80)
+            Text("\(amount) \(spoken)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        }
     }
 
     // MARK: Voice profiles

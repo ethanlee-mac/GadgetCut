@@ -440,6 +440,10 @@
 "finish.voice.found" = "Found";
 "finish.voice.missing" = "Missing";
 "finish.voice.playback" = "Playback";
+"finish.voice.projectPick" = "Voice for this project. Changing it re-records the preview.";
+"finish.voice.emptyScripts" = "{count} scenes have no script";
+"finish.voice.emptyScriptsHint" = "Scenes without a script add no narration, so the preview stays silent there. Type a script in the Script tab.";
+"finish.script.empty" = "No script — silent in the preview";
 "finish.voice.configuredPath" = "Configured path: {path}";
 "finish.voice.fallbackBadge" = "Fallback";
 "finish.voice.ready" = "Ready";
@@ -620,6 +624,11 @@
 "settings.voice.transcribe.autoDone" = "Scripts are ready for {count} voices. Edit only what looks wrong.";
 "settings.voice.transcribe.autoPartial" = "{done} of {total} scripts are ready. Type the rest yourself.";
 "settings.voice.speech" = "Speech";
+"settings.voice.symbolRules" = "Reading symbols";
+"settings.voice.symbolHint" = "Rewrites money and sizes for the voice only. Scripts and captions keep the original text.";
+"settings.voice.symbolDimensions" = "Read sizes as words (11 × 11 × 5 cm)";
+"settings.voice.symbolRulesHint" = "Edit the word the voice says for each currency. Blank fields fall back to the default.";
+"settings.voice.symbolWord" = "Spoken";
 "settings.voice.normalization" = "Apply pronunciation dictionary";
 "settings.voice.dictionary" = "Pronunciation dictionary";
 "settings.voice.dictionaryHint" = "Applied to TTS input only. Captions keep the original spelling; longer sources win.";

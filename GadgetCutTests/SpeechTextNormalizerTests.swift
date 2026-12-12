@@ -104,4 +104,29 @@ final class SpeechTextNormalizerTests: XCTestCase {
         let spoken = "8.11 달러"
         XCTAssertEqual(SpeechTextNormalizer.normalize(spoken, language: "ko"), spoken)
     }
+
+    func testCustomMoneyWordFromSettings() {
+        var rules = SpeechTextNormalizer.Rules.default
+        rules.dollar = "불"
+        XCTAssertEqual(
+            SpeechTextNormalizer.normalize("USD 8.11", language: "ko", rules: rules),
+            "8.11 불"
+        )
+    }
+
+    func testDimensionsCanStayAsWritten() {
+        var rules = SpeechTextNormalizer.Rules.default
+        rules.readsDimensions = false
+        XCTAssertEqual(
+            SpeechTextNormalizer.normalize("11 × 11 × 5 cm", language: "ko", rules: rules),
+            "11 × 11 × 5 cm"
+        )
+    }
+
+    func testRulesAffectCacheToken() {
+        var rules = SpeechTextNormalizer.Rules.default
+        let before = rules.cacheToken
+        rules.dollar = "불"
+        XCTAssertNotEqual(before, rules.cacheToken)
+    }
 }

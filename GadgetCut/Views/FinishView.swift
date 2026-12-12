@@ -365,6 +365,13 @@ struct FinishView: View {
                     .background(Circle().fill(Color.white.opacity(0.08)))
             }
             .buttonStyle(.plain)
+            if model.isPreparingVoicePreview {
+                ProgressView()
+                    .controlSize(.mini)
+                    .scaleEffect(0.7)
+                    .frame(width: 14, height: 14)
+                    .help(model.t("compose.transport.voicePreparing"))
+            }
             Text(TimelineBuilder.timecode(model.playhead))
                 .font(.system(size: 9, design: .monospaced))
                 .foregroundStyle(Theme.text2)
@@ -960,9 +967,15 @@ struct FinishView: View {
                                 .font(.system(size: 9))
                                 .foregroundStyle(Color(hexString: scene.kind.badgeColorHex) ?? Theme.text2)
                                 .frame(width: 58, alignment: .leading)
-                            Text(scene.text)
+                            Text(scene.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                ? model.t("finish.script.empty")
+                                : scene.text)
                                 .font(.system(size: 10.5))
-                                .foregroundStyle(model.selectedSceneID == scene.id ? Theme.text : Theme.text2)
+                                .foregroundStyle(
+                                    scene.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                        ? Theme.warning
+                                        : (model.selectedSceneID == scene.id ? Theme.text : Theme.text2)
+                                )
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Text(scene.keyword ?? "—")
@@ -1014,6 +1027,7 @@ struct FinishView: View {
                 HStack(spacing: 6) {
                     SectionLabel(text: model.t("finish.voice.playback"))
                     Spacer()
+                    projectVoiceMenu
                     Badge(
                         text: report.isReady
                             ? model.t("finish.voice.ready")
@@ -1028,6 +1042,15 @@ struct FinishView: View {
                         model.t("finish.voice.refText"),
                         ok: report.refTextExists || !report.refTextRequired
                     )
+                    if emptyScriptCount > 0 {
+                        Badge(
+                            text: model.t("finish.voice.emptyScripts")
+                                .replacingOccurrences(of: "{count}", with: "\(emptyScriptCount)"),
+                            color: Theme.warning
+                        )
+                        .help(model.t("finish.voice.emptyScriptsHint"))
+                        .scaleEffect(0.85)
+                    }
                 }
                 Text(voiceTitle(report))
                     .font(.system(size: 10, weight: .medium))
@@ -1074,6 +1097,59 @@ struct FinishView: View {
 
     private var voiceReport: TTSService.SetupReport {
         TTSService().setupReport(configuration: model.voiceConfiguration)
+    }
+
+    /// Scenes with no script produce no narration clip, which is what makes a
+    /// preview sound like random silence. Counted here so the voice panel can
+    /// say it outright instead of leaving the user guessing.
+    private var emptyScriptCount: Int {
+        model.scenes.filter { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
+    }
+
+    /// Project voice selection, mirrored from the compose footer so the voice
+    /// can be changed while judging the preview without leaving 다듬기.
+    private var projectVoiceMenu: some View {
+        let storedID = model.project?.voiceProfileID
+        let selectedID = model.voiceProfiles.contains(where: { $0.id == storedID }) ? storedID : nil
+        let current = model.settingsStore.settings.voiceProfile(id: selectedID)
+        return Menu {
+            Button {
+                model.updateProjectVoiceProfile(nil)
+            } label: {
+                if selectedID == nil {
+                    Label(model.t("compose.voice.follow"), systemImage: "checkmark")
+                } else {
+                    Text(model.t("compose.voice.follow"))
+                }
+            }
+            Divider()
+            ForEach(model.voiceProfiles) { profile in
+                Button {
+                    model.updateProjectVoiceProfile(profile.id)
+                } label: {
+                    if selectedID == profile.id {
+                        Label(profile.name, systemImage: "checkmark")
+                    } else {
+                        Text(profile.name)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "waveform")
+                    .font(.system(size: 8))
+                Text(current?.name ?? model.t("compose.voice.none"))
+                    .font(.system(size: 9, weight: .semibold))
+                    .lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 6, weight: .semibold))
+            }
+            .foregroundStyle(selectedID == nil ? Theme.text2 : Theme.accent)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .disabled(model.voiceProfiles.isEmpty)
+        .help(model.t("finish.voice.projectPick"))
     }
 
     private func voiceTitle(_ report: TTSService.SetupReport) -> String {

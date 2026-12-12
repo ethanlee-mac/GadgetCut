@@ -72,6 +72,10 @@ struct AppSettings: Codable, Equatable {
     var skipLowResolution: Bool = false
     var ttsFallbackEnabled: Bool = true
     var ttsNormalizationEnabled: Bool = true
+    var ttsDollarSpoken: String = "달러"
+    var ttsWonSpoken: String = "원"
+    var ttsEuroSpoken: String = "유로"
+    var ttsReadDimensions: Bool = true
     var ttsSpeed: Double = 1.0
     var exportSRT: Bool = true
     var exportDescription: Bool = true
@@ -80,6 +84,22 @@ struct AppSettings: Codable, Equatable {
     var pronunciationDefaultsVersion: Int = PronunciationDictionary.currentDefaultsVersion
 
     static let defaultsKey = "GadgetCut.settings.v1"
+
+    /// Settings > Voice exposes the spoken money words. Blank fields fall back
+    /// to the default so a half-finished edit cannot leave a bare number.
+    var speechNormalizationRules: SpeechTextNormalizer.Rules {
+        var rules = SpeechTextNormalizer.Rules.default
+        rules.dollar = Self.spokenWord(ttsDollarSpoken, fallback: rules.dollar)
+        rules.won = Self.spokenWord(ttsWonSpoken, fallback: rules.won)
+        rules.euro = Self.spokenWord(ttsEuroSpoken, fallback: rules.euro)
+        rules.readsDimensions = ttsReadDimensions
+        return rules
+    }
+
+    private static func spokenWord(_ value: String, fallback: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? fallback : trimmed
+    }
 
     init() {}
 
@@ -132,6 +152,10 @@ struct AppSettings: Codable, Equatable {
         skipLowResolution = try container.decodeIfPresent(Bool.self, forKey: .skipLowResolution) ?? skipLowResolution
         ttsFallbackEnabled = try container.decodeIfPresent(Bool.self, forKey: .ttsFallbackEnabled) ?? ttsFallbackEnabled
         ttsNormalizationEnabled = try container.decodeIfPresent(Bool.self, forKey: .ttsNormalizationEnabled) ?? ttsNormalizationEnabled
+        ttsDollarSpoken = try container.decodeIfPresent(String.self, forKey: .ttsDollarSpoken) ?? ttsDollarSpoken
+        ttsWonSpoken = try container.decodeIfPresent(String.self, forKey: .ttsWonSpoken) ?? ttsWonSpoken
+        ttsEuroSpoken = try container.decodeIfPresent(String.self, forKey: .ttsEuroSpoken) ?? ttsEuroSpoken
+        ttsReadDimensions = try container.decodeIfPresent(Bool.self, forKey: .ttsReadDimensions) ?? ttsReadDimensions
         ttsSpeed = try container.decodeIfPresent(Double.self, forKey: .ttsSpeed) ?? ttsSpeed
         exportSRT = try container.decodeIfPresent(Bool.self, forKey: .exportSRT) ?? exportSRT
         exportDescription = try container.decodeIfPresent(Bool.self, forKey: .exportDescription) ?? exportDescription
