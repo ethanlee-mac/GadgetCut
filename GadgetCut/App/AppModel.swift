@@ -1920,7 +1920,7 @@ final class AppModel: ObservableObject {
 
 extension Bundle {
     var shortVersion: String {
-        (infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1.0"
+        (infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.0.0"
     }
 }
 

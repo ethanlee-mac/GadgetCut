@@ -19,6 +19,12 @@
 - 최소 버전: macOS 26.0 (Liquid Glass 아이콘·UI)
 - 개발팀: `6GPJQ7BQC9` (QuickSub/QuickTalk와 동일)
 
+## 2-1. 버전 관리
+- **정본은 `project.yml`**: `MARKETING_VERSION`(SemVer) + `CURRENT_PROJECT_VERSION`(빌드). `GadgetCut.xcodeproj/project.pbxproj`는 xcodegen 생성물이므로 직접 고치지 않는다.
+- **변경은 `./tools/version.sh`로만**: `./tools/version.sh 0.2.0`, `./tools/version.sh patch|minor|major`, `./tools/version.sh --build-only`. 스크립트가 `xcodegen generate`까지 실행한다.
+- **규칙**: 사용자에게 보이는 변경을 마무리할 때 버전을 올리고 `docs/CHANGELOG.md`에 같은 버전 헤더(`## YYYY-MM-DD — vX.Y.Z`)를 남긴다. 커밋만 쌓고 버전을 방치하지 않는다.
+- 릴리스 채널은 GitHub Releases + Developer ID 서명/공증 DMG만 사용한다(스토어 금지).
+
 ## 3. 성능 예산 Override
 - Cold Start ≤1.5s, idle 메모리 ≤300MB, UI 60fps 유지
 - 미리보기: 540p 프록시 30fps / Export: 1080p30

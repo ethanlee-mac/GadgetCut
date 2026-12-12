@@ -1,5 +1,15 @@
 # CHANGELOG — GadgetCut
 
+## 2026-12-12 — v0.2.0 버전 관리 도입
+
+### 추가
+- **버전 정본**: `project.yml`의 `MARKETING_VERSION`/`CURRENT_PROJECT_VERSION`. `project.pbxproj`는 xcodegen 생성물이므로 직접 수정하지 않는다.
+- **`tools/version.sh`**: `X.Y.Z` 지정, `patch|minor|major` 증가, `--build-only`. 빌드 번호는 git 커밋 수와 현재 값 중 큰 쪽으로 올려 단조 증가를 보장하고, 실행 후 `xcodegen generate`까지 수행한다.
+- 앱 버전을 `0.1.0` → `0.2.0`(build 89)으로 올렸다. 설정 > 정보와 상단 바에 반영된다.
+
+### 규칙
+- 사용자에게 보이는 변경이 있으면 작업 마무리에서 `tools/version.sh patch|minor`로 올리고 `CHANGELOG.md`에 같은 버전 헤더를 남긴다. 릴리스는 GitHub Releases만 사용한다.
+
 ## 2026-12-10 — v0.2 경쟁 기능 P1-1~P1-4
 
 ### 추가
