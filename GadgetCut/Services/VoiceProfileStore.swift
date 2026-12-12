@@ -145,11 +145,14 @@ enum VoiceProfileStore {
 
     /// Removes only folders the app created under `tts/voices`. The migrated
     /// legacy profile points at `tts/voice-ref`, so deleting it keeps the files.
+    /// A profile that was added but never recorded has no folder; deleting it
+    /// is still a success, otherwise the list entry could never be removed.
     static func delete(_ profile: VoiceProfile) throws {
         let target = profile.refAudioURL.deletingLastPathComponent().standardizedFileURL
         let root = voicesRoot.standardizedFileURL
         guard target.path != root.path,
               target.path.hasPrefix(root.path + "/") else { return }
+        guard FileManager.default.fileExists(atPath: target.path) else { return }
         try FileManager.default.removeItem(at: target)
     }
 

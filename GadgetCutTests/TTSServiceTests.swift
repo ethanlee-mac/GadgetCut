@@ -189,6 +189,82 @@ final class TTSServiceTests: XCTestCase {
         XCTAssertNil(TTSService.referenceText(at: empty.path))
     }
 
+    // MARK: Cache keys
+
+    /// A system-voice fallback must never be stored under the engine key. It
+    /// would be replayed as engine output after the model was installed.
+    func testFallbackCacheKeyIsSeparateFromEngineKey() throws {
+        let model = try makeModel(complete: true)
+        let venv = try makeVenv(executable: true)
+        let refAudio = try makeFile("ref.wav")
+        let refText = try makeFile("ref.txt")
+        let configuration = configuration(
+            model: model,
+            venv: venv,
+            refAudio: refAudio,
+            refText: refText
+        )
+        let service = TTSService()
+
+        let engineKey = service.cacheKey(text: "안녕하세요", configuration: configuration)
+        let fallbackKey = service.cacheKey(
+            text: "안녕하세요",
+            configuration: configuration,
+            forceFallback: true
+        )
+
+        XCTAssertTrue(fallbackKey.hasPrefix("say-"))
+        XCTAssertTrue(engineKey.hasPrefix("qwen-"))
+        XCTAssertNotEqual(engineKey, fallbackKey)
+    }
+
+    // MARK: Cache maintenance
+
+    func testTrimCacheDropsTakesOlderThanMaximumAge() throws {
+        let cache = root.appendingPathComponent("cache", isDirectory: true)
+        try manager.createDirectory(at: cache, withIntermediateDirectories: true)
+        let now = Date()
+        let old = try makeCacheFile(cache, name: "old.wav", bytes: 10, modified: now.addingTimeInterval(-31 * 24 * 3600))
+        let fresh = try makeCacheFile(cache, name: "fresh.wav", bytes: 10, modified: now.addingTimeInterval(-3600))
+
+        TTSService.trimCache(at: cache, now: now, maximumBytes: 1_000_000)
+
+        XCTAssertFalse(manager.fileExists(atPath: old.path))
+        XCTAssertTrue(manager.fileExists(atPath: fresh.path))
+    }
+
+    func testTrimCacheEvictsOldestOverflowButKeepsRecentTakes() throws {
+        let cache = root.appendingPathComponent("cache", isDirectory: true)
+        try manager.createDirectory(at: cache, withIntermediateDirectories: true)
+        let now = Date()
+        let oldest = try makeCacheFile(cache, name: "oldest.wav", bytes: 600, modified: now.addingTimeInterval(-10 * 24 * 3600))
+        let older = try makeCacheFile(cache, name: "older.wav", bytes: 600, modified: now.addingTimeInterval(-5 * 24 * 3600))
+        let today = try makeCacheFile(cache, name: "today.wav", bytes: 600, modified: now.addingTimeInterval(-3600))
+
+        TTSService.trimCache(at: cache, now: now, maximumBytes: 700)
+
+        // 1800 bytes over a 700 byte cap: both old takes go, the fresh one stays
+        // because it is younger than the one-day retention floor.
+        XCTAssertFalse(manager.fileExists(atPath: oldest.path))
+        XCTAssertFalse(manager.fileExists(atPath: older.path))
+        XCTAssertTrue(manager.fileExists(atPath: today.path))
+    }
+
+    func testTrimCacheLeavesUnrelatedFilesAlone() throws {
+        let cache = root.appendingPathComponent("cache", isDirectory: true)
+        try manager.createDirectory(at: cache, withIntermediateDirectories: true)
+        let notes = cache.appendingPathComponent("notes.txt")
+        try Data("keep".utf8).write(to: notes)
+        try manager.setAttributes(
+            [.modificationDate: Date(timeIntervalSinceNow: -90 * 24 * 3600)],
+            ofItemAtPath: notes.path
+        )
+
+        TTSService.trimCache(at: cache, maximumBytes: 0)
+
+        XCTAssertTrue(manager.fileExists(atPath: notes.path))
+    }
+
     // MARK: Fixtures
 
     private func configuration(
@@ -280,6 +356,13 @@ final class TTSServiceTests: XCTestCase {
     private func makeFile(_ name: String) throws -> URL {
         let url = root.appendingPathComponent(name)
         try Data("fixture".utf8).write(to: url)
+        return url
+    }
+
+    private func makeCacheFile(_ directory: URL, name: String, bytes: Int, modified: Date) throws -> URL {
+        let url = directory.appendingPathComponent(name)
+        try Data(repeating: 0, count: bytes).write(to: url)
+        try manager.setAttributes([.modificationDate: modified], ofItemAtPath: url.path)
         return url
     }
 }

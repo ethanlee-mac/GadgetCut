@@ -227,6 +227,27 @@ final class VoiceProfileTests: XCTestCase {
         )
     }
 
+    // MARK: Delete
+
+    /// A profile added but never recorded has no folder yet. Deleting it must
+    /// still succeed, otherwise the row could never be removed.
+    func testDeleteOfUnrecordedProfileSucceeds() throws {
+        let profile = VoiceProfileStore.makeProfile(name: "미녹음", source: .recorded)
+        XCTAssertFalse(manager.fileExists(atPath: profile.refAudioURL.path))
+        XCTAssertNoThrow(try VoiceProfileStore.delete(profile))
+    }
+
+    /// The legacy pair lives outside `tts/voices`; the app references it in
+    /// place and must never delete it.
+    func testDeleteLeavesLegacyReferenceFiles() throws {
+        let audio = try makeFile("legacy/ref.wav")
+        let text = try makeFile("legacy/ref.txt")
+        let profile = makeProfile(name: "기본", audio: audio, text: text)
+        try VoiceProfileStore.delete(profile)
+        XCTAssertTrue(manager.fileExists(atPath: audio.path))
+        XCTAssertTrue(manager.fileExists(atPath: text.path))
+    }
+
     // MARK: Fixtures
 
     private func makeProfile(name: String, audio: URL? = nil, text: URL? = nil) -> VoiceProfile {

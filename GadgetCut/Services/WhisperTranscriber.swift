@@ -124,7 +124,12 @@ enum WhisperTranscriber {
         let base = FileManager.default.temporaryDirectory
             .appendingPathComponent("gc-whisper-\(UUID().uuidString)")
         let textURL = base.appendingPathExtension("txt")
-        defer { try? FileManager.default.removeItem(at: textURL) }
+        let logURL = base.appendingPathExtension("log")
+        defer {
+            try? FileManager.default.removeItem(at: textURL)
+            try? FileManager.default.removeItem(at: logURL)
+        }
+        FileManager.default.createFile(atPath: logURL.path, contents: nil)
 
         let process = Process()
         process.executableURL = binary
@@ -137,36 +142,46 @@ enum WhisperTranscriber {
             "-of", base.path,
             fileURL.path
         ]
-        let stderr = Pipe()
-        process.standardError = stderr
-        process.standardOutput = Pipe()
+        // whisper logs to stderr. An unread pipe fills at 64 KB and blocks the
+        // child before it can exit; a file never fills, and stdout is discarded
+        // because the transcript goes to `-of`.
+        let logHandle = try? FileHandle(forWritingTo: logURL)
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = logHandle ?? FileHandle.nullDevice
 
         let handle = ProcessHandle(process)
+        let exitState = ExitState()
         do {
             try process.run()
         } catch {
+            try? logHandle?.close()
             return .failure(.launchFailed(error.localizedDescription))
         }
 
-        let exitCode = await withTaskGroup(of: Int32?.self, returning: Int32?.self) { group in
-            group.addTask { await waitForExit(handle) }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                return nil
+        // The timeout has to terminate the process itself. Awaiting a process
+        // that never exits would suspend this call forever, because a task group
+        // waits for every child before it returns.
+        let timeoutTask = Task {
+            try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            let running = handle.process.isRunning
+            if running {
+                await exitState.markTimedOut()
+                handle.process.terminate()
             }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
         }
 
-        guard let exitCode else {
-            process.terminate()
-            DebugLogger.shared.warn("Speech", "whisper timed out after \(Int(timeout))s")
-            return .failure(.timedOut)
-        }
-        guard exitCode == 0 else {
-            let detail = stderrText(stderr)
-            DebugLogger.shared.warn("Speech", "whisper exited \(exitCode) · \(detail.suffix(400))")
+        let exitCode = await waitForExit(handle)
+        timeoutTask.cancel()
+        try? logHandle?.close()
+
+        if exitCode != 0 {
+            if await exitState.timedOut, exitCode != 0 {
+                DebugLogger.shared.warn("Speech", "whisper timed out after \(Int(timeout))s")
+                return .failure(.timedOut)
+            }
+            let detail = logTail(logURL)
+            DebugLogger.shared.warn("Speech", "whisper exited \(exitCode) · \(detail)")
             return .failure(.failed("exit \(exitCode)"))
         }
 
@@ -179,17 +194,51 @@ enum WhisperTranscriber {
 
     // MARK: Process helpers
 
+    /// Resumes when the process exits, including the race where it already
+    /// exited before `terminationHandler` was attached.
     private static func waitForExit(_ handle: ProcessHandle) async -> Int32 {
         await withCheckedContinuation { continuation in
+            let resumer = ExitResumer(continuation)
             handle.process.terminationHandler = { process in
-                continuation.resume(returning: process.terminationStatus)
+                resumer.resume(process.terminationStatus)
+            }
+            if !handle.process.isRunning {
+                resumer.resume(handle.process.terminationStatus)
             }
         }
     }
 
-    private static func stderrText(_ pipe: Pipe) -> String {
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        return String(data: data, encoding: .utf8) ?? ""
+    /// Reads the tail of the captured stderr log for the debug panel.
+    private static func logTail(_ url: URL, limit: Int = 400) -> String {
+        guard let data = try? Data(contentsOf: url) else { return "" }
+        return String(String(decoding: data, as: UTF8.self).suffix(limit))
+    }
+
+    /// Wraps a continuation so both exit paths (handler + already-exited check)
+    /// cannot resume it twice.
+    private final class ExitResumer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Int32, Never>?
+
+        init(_ continuation: CheckedContinuation<Int32, Never>) {
+            self.continuation = continuation
+        }
+
+        func resume(_ status: Int32) {
+            lock.lock()
+            let pending = continuation
+            continuation = nil
+            lock.unlock()
+            pending?.resume(returning: status)
+        }
+    }
+
+    private actor ExitState {
+        private(set) var timedOut = false
+
+        func markTimedOut() {
+            timedOut = true
+        }
     }
 
     /// `Process` is not Sendable; the wrapper only carries it into the

@@ -234,6 +234,16 @@ actor TTSService {
             return cached
         }
 
+        // The `say` fallback gets its own key. Sharing the engine key meant the
+        // system voice was cached as engine output and then replayed even after
+        // the model and reference were fixed.
+        let fallbackKey = self.cacheKey(
+            text: spoken,
+            configuration: configuration,
+            forceFallback: true
+        )
+        let fallbackURL = cacheDirectory.appendingPathComponent("\(fallbackKey).wav")
+
         // Cache misses share one synthesis slot. Re-check the cache after
         // waiting: another caller may have produced the same sentence already.
         await gate.acquire()
@@ -246,7 +256,9 @@ actor TTSService {
             let result = try await synthesizeUnlocked(
                 text: spoken,
                 configuration: configuration,
-                cacheURL: cacheURL
+                cacheURL: cacheURL,
+                fallbackKey: fallbackKey,
+                fallbackURL: fallbackURL
             )
             await gate.release()
             return result
@@ -268,7 +280,9 @@ actor TTSService {
     private func synthesizeUnlocked(
         text: String,
         configuration: Configuration,
-        cacheURL: URL
+        cacheURL: URL,
+        fallbackKey: String,
+        fallbackURL: URL
     ) async throws -> Result {
         let engine = configuration.engine
         let refTextReady = !engine.requiresReferenceTranscript
@@ -303,17 +317,20 @@ actor TTSService {
         guard configuration.allowFallback else {
             throw AppError(.model, 1, messageKey: "error.model.tts", detail: "voice setup incomplete and fallback disabled")
         }
+        if let cached = cachedResult(cacheURL: fallbackURL, cacheKey: fallbackKey) {
+            return cached
+        }
         let fallback = try synthesizeWithSystemVoice(
             text: text,
             speed: configuration.speed,
-            destination: cacheURL,
+            destination: fallbackURL,
             allowDictionary: false
         )
         if !loggedFallback {
             loggedFallback = true
             DebugLogger.shared.warn("TTS", "using macOS say fallback · \(fallback.durationText)")
         }
-        return Result(url: cacheURL, duration: fallback.duration, engine: .system, usedFallback: true)
+        return Result(url: fallbackURL, duration: fallback.duration, engine: .system, usedFallback: true)
     }
 
     func shutdown() async {
@@ -554,12 +571,70 @@ actor TTSService {
 
     // MARK: Paths
 
+    private var cacheTrimmed = false
+
     private func prepareCacheDirectory() throws {
         do {
             try FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
         } catch {
             throw AppError(.cache, 1, messageKey: "error.audio.tts", detail: error.localizedDescription)
         }
+        if !cacheTrimmed {
+            cacheTrimmed = true
+            Self.trimCache(at: cacheDirectory)
+        }
+    }
+
+    // MARK: Cache maintenance
+
+    /// Keeps the cache from growing forever. Old takes go first, then the
+    /// oldest overflow above `maximumBytes`; nothing younger than
+    /// `minimumRetention` is evicted by the size cap, so an export that is
+    /// running right now never loses the audio it just synthesized.
+    nonisolated static func trimCache(
+        at directory: URL,
+        now: Date = Date(),
+        maximumBytes: Int64 = 2_000_000_000,
+        maximumAge: TimeInterval = 30 * 24 * 3600,
+        minimumRetention: TimeInterval = 24 * 3600
+    ) {
+        let manager = FileManager.default
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
+        guard let entries = try? manager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: keys,
+            options: [.skipsHiddenFiles]
+        ) else { return }
+
+        var files: [(url: URL, size: Int64, modified: Date)] = []
+        for url in entries {
+            let values = try? url.resourceValues(forKeys: Set(keys))
+            guard values?.isRegularFile == true else { continue }
+            let name = url.lastPathComponent
+            guard url.pathExtension.lowercased() == "wav" || name.hasPrefix("tmp-") else { continue }
+            let size = Int64(values?.fileSize ?? 0)
+            let modified = values?.contentModificationDate ?? .distantPast
+            files.append((url, size, modified))
+        }
+
+        var kept: [(url: URL, size: Int64, modified: Date)] = []
+        for file in files {
+            if now.timeIntervalSince(file.modified) > maximumAge {
+                try? manager.removeItem(at: file.url)
+            } else {
+                kept.append(file)
+            }
+        }
+
+        var total = kept.reduce(Int64(0)) { $0 + $1.size }
+        guard total > maximumBytes else { return }
+        for file in kept.sorted(by: { $0.modified < $1.modified }) {
+            guard total > maximumBytes else { break }
+            guard now.timeIntervalSince(file.modified) > minimumRetention else { continue }
+            try? manager.removeItem(at: file.url)
+            total -= file.size
+        }
+        DebugLogger.shared.info("TTS", "cache trimmed · \(total / 1_048_576)MB kept")
     }
 
     private nonisolated func sidecarScript() -> String? {
@@ -635,13 +710,13 @@ actor TTSService {
         return value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
-    nonisolated func cacheKey(text: String, configuration: Configuration) -> String {
+    nonisolated func cacheKey(text: String, configuration: Configuration, forceFallback: Bool = false) -> String {
         let engine = configuration.engine
         let model = resolveModel(for: engine, configured: configuration.modelPath(for: engine))
             ?? configuration.modelPath(for: engine)
         let stamp = Self.fileStamp(at: configuration.refAudioPath)
         let textStamp = Self.fileStamp(at: configuration.refTextPath)
-        let fallback = resolvePython(configured: configuration.venvPath) == nil
+        let fallback = forceFallback || resolvePython(configured: configuration.venvPath) == nil
         let dictionary = configuration.applyDictionary
             ? configuration.pronunciationEntries
                 .map { "\($0.source)=\($0.spoken)" }
@@ -770,10 +845,14 @@ actor TTSService {
             sourceBuffer = buffer
             try input.read(into: buffer)
         }
+        // A persisted settings file can hold any speed. Clamp once and use the
+        // same value for the render loop, otherwise the expected length and the
+        // actual pitch rate disagree and the loop grinds to its guard limit.
+        let effectiveFactor = max(0.25, min(factor, 4.0))
         let engine = AVAudioEngine()
         let player = AVAudioPlayerNode()
         let timePitch = AVAudioUnitTimePitch()
-        timePitch.rate = Float(max(0.25, min(factor, 4.0)))
+        timePitch.rate = Float(effectiveFactor)
         engine.attach(player)
         engine.attach(timePitch)
         engine.connect(player, to: timePitch, format: format)
@@ -789,7 +868,7 @@ actor TTSService {
         }
 
         let sampleRate = format.sampleRate
-        let expectedFrames = AVAudioFramePosition((Double(inputFrames) / factor).rounded())
+        let expectedFrames = AVAudioFramePosition((Double(inputFrames) / effectiveFactor).rounded())
         var renderedFrames: AVAudioFramePosition = 0
         do {
             let output = try AVAudioFile(

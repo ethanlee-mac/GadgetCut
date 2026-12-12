@@ -472,7 +472,22 @@ final class ExportService {
             if frame % 15 == 0 {
                 try Task.checkCancellation()
             }
+            // A failed or cancelled writer never becomes ready again, and the
+            // old unbounded wait turned that into a permanent hang that also
+            // ignored the Cancel button.
+            let readyDeadline = Date().addingTimeInterval(30)
             while !input.isReadyForMoreMediaData {
+                if writer.status != .writing {
+                    throw AppError(
+                        .render, 1,
+                        messageKey: "error.render.export",
+                        detail: writer.error?.localizedDescription ?? "writer \(writer.status.rawValue)"
+                    )
+                }
+                try Task.checkCancellation()
+                guard Date() < readyDeadline else {
+                    throw AppError(.render, 1, messageKey: "error.render.export", detail: "video input stalled at frame \(frame)")
+                }
                 usleep(400)
             }
             guard let pool = adaptor.pixelBufferPool else {
@@ -502,7 +517,13 @@ final class ExportService {
         input.markAsFinished()
         let semaphore = DispatchSemaphore(value: 0)
         writer.finishWriting { semaphore.signal() }
-        semaphore.wait()
+        // The completion handler normally fires in well under a second. If the
+        // writer wedges it never does, so cap the wait instead of hanging the
+        // whole export at 100%.
+        if semaphore.wait(timeout: .now() + 120) == .timedOut {
+            writer.cancelWriting()
+            throw AppError(.render, 1, messageKey: "error.render.export", detail: "finishWriting timed out")
+        }
         guard writer.status == .completed else {
             throw AppError(.render, 1, messageKey: "error.render.export", detail: writer.error?.localizedDescription ?? "writer \(writer.status.rawValue)")
         }

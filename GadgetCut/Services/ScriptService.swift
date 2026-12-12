@@ -64,6 +64,9 @@ final class ScriptService {
                 DebugLogger.shared.info("Script", "attempt \(attempt) ok · \(draft.scenes.count) scenes · tokens \(response.usage?.total ?? 0)")
                 return Result(draft: draft, source: .llm, usage: response.usage)
             } catch {
+                // A cancelled sheet must not retry a billable request, and the
+                // caller has to see the cancellation, not a network error.
+                if Task.isCancelled { throw CancellationError() }
                 lastError = error
                 DebugLogger.shared.warn("Script", "attempt \(attempt) failed: \(error.localizedDescription)")
                 if attempt == 1 {
@@ -108,6 +111,9 @@ final class ScriptService {
                 DebugLogger.shared.info("Script", "scene rewrite ok · attempt \(attempt) · tokens \(response.usage?.total ?? 0)")
                 return SceneRewriteResult(rewrite: rewrite, source: .llm, usage: response.usage)
             } catch {
+                if Task.isCancelled {
+                    return SceneRewriteResult(rewrite: fallback, source: .local, usage: nil)
+                }
                 lastError = error
                 DebugLogger.shared.warn("Script", "scene rewrite attempt \(attempt) failed: \(error.localizedDescription)")
                 if attempt == 1 {

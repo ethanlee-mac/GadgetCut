@@ -1659,6 +1659,9 @@ final class VideoSource {
 
     @discardableResult
     private func restart(at localTime: Double) -> Bool {
+        // A failed restart used to blank the scene (black frames in the export).
+        // Holding the last decoded frame is a better fallback than nothing.
+        let previousImage = lastImage
         reader?.cancelReading()
         reader = nil
         output = nil
@@ -1669,9 +1672,13 @@ final class VideoSource {
         let begin = start + max(0, localTime)
         guard begin < duration else {
             finished = true
+            lastImage = previousImage
             return false
         }
-        guard let reader = try? AVAssetReader(asset: asset) else { return false }
+        guard let reader = try? AVAssetReader(asset: asset) else {
+            lastImage = previousImage
+            return false
+        }
         reader.timeRange = CMTimeRange(
             start: CMTime(seconds: begin, preferredTimescale: 600),
             end: CMTime(seconds: duration, preferredTimescale: 600)
@@ -1681,9 +1688,15 @@ final class VideoSource {
         ]
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
         output.alwaysCopiesSampleData = false
-        guard reader.canAdd(output) else { return false }
+        guard reader.canAdd(output) else {
+            lastImage = previousImage
+            return false
+        }
         reader.add(output)
-        guard reader.startReading() else { return false }
+        guard reader.startReading() else {
+            lastImage = previousImage
+            return false
+        }
         self.reader = reader
         self.output = output
         return true

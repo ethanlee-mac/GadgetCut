@@ -18,6 +18,9 @@ enum VoiceReferenceStore {
     ) throws -> TimeInterval {
         guard let duration = TTSService.duration(of: temporaryURL),
               duration >= minimumDuration else {
+            // A recording that is too short never reaches the copy below, so the
+            // temporary capture would stay behind in the profile folder.
+            try? FileManager.default.removeItem(at: temporaryURL)
             throw AppError(
                 .audio, 7,
                 messageKey: "error.audio.referenceTooShort",
@@ -169,12 +172,24 @@ enum VoiceReferenceImporter {
                 script: script
             )
         } catch let error as AppError {
-            try? manager.removeItem(at: temporary)
+            discardFailedImport(directory: directory, audioDestination: audioDestination, temporary: temporary)
             throw error
         } catch {
-            try? manager.removeItem(at: temporary)
+            discardFailedImport(directory: directory, audioDestination: audioDestination, temporary: temporary)
             throw AppError(.audio, 11, messageKey: "error.audio.referenceImport", detail: error.localizedDescription)
         }
+    }
+
+    /// `voices/{new-uuid}` only exists for this import attempt, so a failed run
+    /// must not leave an empty folder behind for a profile that was never added.
+    private static func discardFailedImport(directory: URL, audioDestination: URL, temporary: URL) {
+        let manager = FileManager.default
+        try? manager.removeItem(at: temporary)
+        guard !manager.fileExists(atPath: audioDestination.path) else { return }
+        var isDirectory: ObjCBool = false
+        guard manager.fileExists(atPath: directory.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else { return }
+        try? manager.removeItem(at: directory)
     }
 
     /// Writes a 24 kHz mono 16-bit WAV in a separate scope so the writer is
@@ -421,9 +436,11 @@ final class VoiceReferenceRecorder: NSObject, ObservableObject {
             DebugLogger.shared.info("Voice", String(format: "reference saved · %.2fs · %@", duration, pending.audioDestination.path))
             play(url: reference.url)
         } catch let error as AppError {
+            try? FileManager.default.removeItem(at: pending.temporaryURL)
             lastError = error
             DebugLogger.shared.error("Voice", "\(error.code) reference save failed: \(error.detail)")
         } catch {
+            try? FileManager.default.removeItem(at: pending.temporaryURL)
             lastError = AppError(.audio, 3, messageKey: "error.audio.referenceSave", detail: error.localizedDescription)
             DebugLogger.shared.error("Voice", "reference save failed: \(error.localizedDescription)")
         }

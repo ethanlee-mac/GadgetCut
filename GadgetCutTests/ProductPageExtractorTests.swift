@@ -80,6 +80,20 @@ final class ProductPageExtractorTests: XCTestCase {
         XCTAssertEqual(extracted.images, ["https://cdn.example.com/unknown.jpg"])
     }
 
+    /// The same image path is often reported at several rendered widths. The
+    /// widest report decides, so a thumbnail rung cannot discard the hero shot.
+    func testUsesWidestReportForRepeatedImagePath() {
+        let html = page("")
+        let images = [
+            ProductPageExtractor.CandidateImage(url: "https://cdn.example.com/photo.jpg?w=220", width: 220),
+            ProductPageExtractor.CandidateImage(url: "https://cdn.example.com/photo.jpg?w=1400", width: 1400)
+        ]
+
+        let extracted = ProductPageExtractor.parse(html: html, pageURL: "https://example.com/x", images: images)
+
+        XCTAssertEqual(extracted.images, ["https://cdn.example.com/photo.jpg?w=220"])
+    }
+
     func testResolvesRelativeImagePaths() {
         let html = page("""
         <meta property="og:image" content="/images/hero.png">
