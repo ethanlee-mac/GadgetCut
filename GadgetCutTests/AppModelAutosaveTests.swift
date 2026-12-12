@@ -84,11 +84,38 @@ final class AppModelAutosaveTests: XCTestCase {
         XCTAssertEqual(restored.scenes.map(\.productID), [alpha.id, beta.id])
     }
 
+    /// Deleting every scene is an edit like any other. The snapshot must record
+    /// it, otherwise reopening the package restores the deleted scenes from an
+    /// older autosave.
+    func testDeletingEverySceneIsAutosaved() throws {
+        let store = AutosaveStore()
+        let model = makeModel(store: store)
+        let package = directory.appendingPathComponent("Scenes.gadgetcut", isDirectory: true)
+        try ProjectStore().save(
+            Project(
+                title: "Scenes",
+                products: [],
+                scenes: [Scene(kind: .hook, text: "한 장면", duration: 2)]
+            ),
+            to: package
+        )
+
+        model.openProject(from: package)
+        XCTAssertEqual(model.project?.scenes.count, 1)
+
+        var emptied = try XCTUnwrap(model.project)
+        emptied.scenes = []
+        model.project = emptied
+        model.flushAutosave()
+
+        let snapshot = try XCTUnwrap(store.load())
+        XCTAssertTrue(snapshot.scenes.isEmpty)
+    }
+
     func testEmptyProjectIsNotAutosaved() throws {
         let store = AutosaveStore(directory: directory)
         let model = makeModel(store: store)
         model.project = Project(title: "Empty", products: [], scenes: [])
-
         XCTAssertFalse(
             waitForFile(directory.appendingPathComponent("project.json"), timeout: 2.5),
             "a project without scenes must not be persisted"

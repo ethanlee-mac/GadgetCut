@@ -129,9 +129,20 @@ final class ProjectStore {
         let data = try Data(contentsOf: projectURL)
         var project = try decoder.decode(Project.self, from: data)
         project.title = title
-        project.touch()
+        // Deliberately no `touch()`: bumping `updatedAt` would make the package
+        // look newer than its recovery snapshot and throw away edits that were
+        // autosaved since the last explicit save. The snapshot stays the newest
+        // copy, so the new name is carried into it as well.
         let updated = try encoder.encode(project)
         try updated.write(to: projectURL, options: .atomic)
+
+        let snapshotURL = packageURL.appendingPathComponent("autosave.json")
+        guard fileManager.fileExists(atPath: snapshotURL.path),
+              var snapshot = autosaveSnapshot(in: packageURL) else { return }
+        snapshot.title = title
+        if let encoded = try? encoder.encode(snapshot) {
+            try? encoded.write(to: snapshotURL, options: .atomic)
+        }
     }
 
     // MARK: Packaging

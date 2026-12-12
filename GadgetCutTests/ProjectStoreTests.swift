@@ -262,6 +262,31 @@ final class ProjectStoreTests: XCTestCase {
         XCTAssertEqual(try store.load(from: package).title, "Saved")
     }
 
+    /// Renaming from the library must not throw away edits that were autosaved
+    /// after the last explicit save. The snapshot stays newer than project.json,
+    /// so the new name has to be written into it as well.
+    func testUpdateTitleKeepsNewerAutosaveEdits() throws {
+        let package = root.appendingPathComponent("Rename.gadgetcut", isDirectory: true)
+        try store.save(Project(title: "Old name", products: [], scenes: []), to: package)
+
+        var edited = try store.load(from: package)
+        edited.scenes = [Scene(kind: .hook, text: "autosaved edit", duration: 2)]
+        edited.updatedAt = Date().addingTimeInterval(1)
+        let autosave = AutosaveStore(directory: package)
+        autosave.setTarget(package.appendingPathComponent("autosave.json"))
+        autosave.save(edited)
+
+        try store.updateTitle("New name", in: package)
+
+        let snapshot = try XCTUnwrap(autosave.load())
+        XCTAssertEqual(snapshot.title, "New name")
+        XCTAssertEqual(snapshot.scenes.count, 1)
+
+        let loaded = try store.load(from: package)
+        XCTAssertEqual(loaded.title, "New name")
+        XCTAssertEqual(loaded.scenes.map(\.text), ["autosaved edit"])
+    }
+
     // MARK: Helpers
 
     private func write(_ name: String, _ contents: String) throws -> URL {

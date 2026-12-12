@@ -180,7 +180,12 @@ final class AppModel: ObservableObject {
             .dropFirst()
             .debounce(for: .seconds(1.5), scheduler: RunLoop.main)
             .sink { [weak self] project in
-                guard let self, let project, !project.scenes.isEmpty else { return }
+                // An empty scene list is a valid state for a document that
+                // already lives in a package: deleting every scene must be
+                // written too, or the stale snapshot brings them back. A new,
+                // unsaved project with no scenes stays out of the snapshot.
+                guard let self, let project else { return }
+                guard !project.scenes.isEmpty || self.projectURL != nil else { return }
                 self.autosaveStore.save(project)
                 self.logger.info("Store", "autosave saved · \(project.scenes.count) scenes")
             }
@@ -1657,7 +1662,8 @@ final class AppModel: ObservableObject {
     /// Writes the pending edit immediately instead of waiting for the 1.5 s
     /// debounce. Called when the window closes or the app terminates.
     func flushAutosave() {
-        guard let project, !project.scenes.isEmpty else { return }
+        guard let project else { return }
+        guard !project.scenes.isEmpty || projectURL != nil else { return }
         autosaveStore.save(project)
         logger.info("Store", "autosave flushed · \(project.scenes.count) scenes")
     }

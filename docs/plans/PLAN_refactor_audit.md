@@ -55,3 +55,20 @@
 - 전체 `xcodebuild test`: **291건 실행, 2 skip, 0 실패**. (`TEST SUCCEEDED`)
 - `./build_and_run.sh --no-launch` → `~/Applications/GadgetCut.app` 재설치.
 - 실기 판정(녹음·재생·가져오기·미리보기·Export)은 사용자 몫.
+
+## 감사 2차 — 뷰·저장 계층 (2026-12-12)
+
+### 수정 완료
+1. **씬 전체 삭제가 저장되지 않음**: `AppModel`의 디바운스 sink와 `flushAutosave`가 `scenes.isEmpty`면 저장을 건너뛰어, 씬을 모두 지운 뒤의 편집이 유실되고 재오픈 시 이전 스냅샷의 씬이 되살아났다. 패키지에 속한 문서(`projectURL != nil`)는 빈 씬도 저장하고, 저장 전 새 프로젝트만 스냅샷에서 제외. 회귀 테스트 `testDeletingEverySceneIsAutosaved`.
+2. **썸네일 스튜디오 편집 유실**: 편집이 로컬 `@State`에만 있어 Done 대신 Esc/창 닫기로 시트를 닫으면 사라졌다. `.onDisappear(perform: commit)` 추가.
+3. **라이브러리 이름 변경이 오토세이브를 무효화**: `updateTitle`이 `touch()`로 `project.json`의 `updatedAt`을 올려, 더 최신인 `autosave.json` 편집분이 로드에서 무시됐다. `updatedAt`을 올리지 않고, 스냅샷이 있으면 새 이름을 스냅샷에도 기록. 회귀 테스트 `testUpdateTitleKeepsNewerAutosaveEdits`.
+4. **목소리 프로필 전환 시 미저장 대본 유실**: 대본은 로컬 상태라 프로필을 바꾸면 저장하지 않은 편집이 사라졌다. 전환 전 이전 프로필의 편집분을 자동 저장(`persistPendingProfileScript`). 오디오·대본이 모두 없는 새 프로필의 안내 문구는 저장하지 않는다.
+
+### 확인했으나 수정 보류
+- `PickPayload` 디코더의 `try?` 남용: 타입이 어긋난 JSON이 빈 미디어로 조용히 통과한다. 엄격 디코드는 기존 Pick JSON 호환성을 깨뜨릴 수 있어, 실제 위반 샘플을 확보한 뒤 별도 작업으로 다룬다.
+- `Project.schemaVersion` 미사용: 현재 버전은 1뿐이고 마이그레이션 대상이 없다. 구조 변경 시 `ProjectMigration`과 함께 도입한다.
+- 좌우 폭이 다른 여러 width 보고는 `max` 병합으로 해결(1차).
+
+### 검증 (2차)
+- 전체 `xcodebuild test`: **293건 실행, 2 skip, 0 실패**.
+- `./build_and_run.sh --no-launch` → `~/Applications/GadgetCut.app` 재설치.

@@ -50,6 +50,10 @@ struct ThumbnailStudioView: View {
         .background(Theme.bg)
         .onAppear(perform: loadDesigns)
         .onChange(of: designs) { _, _ in refreshPreview() }
+        // Esc, the window close button, or navigating away dismisses the sheet
+        // without pressing Done. The canvas edits live in local state, so they
+        // must be committed here or the preview/export keeps the old design.
+        .onDisappear(perform: commit)
     }
 
     // MARK: Header

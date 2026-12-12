@@ -80,6 +80,7 @@ struct SettingsView: View {
             loadProfileScript()
         }
         .onChange(of: app.settingsStore.settings.activeVoiceProfileID) { _, _ in
+            persistPendingProfileScript()
             loadProfileScript()
         }
         .onChange(of: voiceRecorder.lastRecording) { _, newValue in
@@ -1547,6 +1548,29 @@ struct SettingsView: View {
 
     private func loadProfileScript() {
         loadProfileScript(for: app.settingsStore.settings.activeVoiceProfileID)
+    }
+
+    /// Saves edits made to the profile that is being switched away from.
+    /// Without this, selecting another voice silently discarded the text the
+    /// user had typed but not yet saved. Profiles without audio and without a
+    /// stored script keep the placeholder text unsaved on purpose.
+    private func persistPendingProfileScript() {
+        guard let id = loadedProfileID,
+              let profile = app.settingsStore.settings.voiceProfile(id: id),
+              profile.id != app.settingsStore.settings.activeVoiceProfileID else { return }
+        let stored = VoiceProfileStore.transcript(for: profile)
+        guard VoiceProfileStore.audioExists(profile) || !stored.isEmpty else { return }
+        guard profileScript != stored else { return }
+        do {
+            try VoiceProfileStore.writeTranscript(profileScript, to: profile)
+            updateProfile(profile.id) { $0.updatedAt = Date().timeIntervalSince1970 }
+            app.logger.info(
+                "Settings",
+                "voice profile script autosaved on switch · \(profile.name) · \(profileScript.count) chars"
+            )
+        } catch {
+            app.logger.warn("Settings", "voice profile script autosave failed: \(error.localizedDescription)")
+        }
     }
 
     /// Mirrors the script that will be sent as `ref_text`. A sample imported
