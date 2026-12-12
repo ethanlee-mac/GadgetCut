@@ -27,7 +27,8 @@ enum SpeechTextNormalizer {
 
     static func normalize(_ text: String, language: Language) -> String {
         guard !text.isEmpty else { return text }
-        var result = replaceDimensions(in: text, language: language, parts: 3)
+        var result = replaceCurrencies(in: text, language: language)
+        result = replaceDimensions(in: result, language: language, parts: 3)
         result = replaceDimensions(in: result, language: language, parts: 2)
         result = replaceTrailingMultiplier(in: result, language: language)
         return result
@@ -51,7 +52,81 @@ enum SpeechTextNormalizer {
         pattern: #"(\d+(?:\.\d+)?)\s*[×✕]\s*(?![\d.])"#
     )
 
+    /// Money may be written as a code (`USD 8.11`), a symbol (`$8.11`) or a
+    /// trailing code (`8.11 USD`). Engines otherwise spell the letters out
+    /// ("유에스디") or read the decimal as a version number.
+    private static let amount = #"(\d[\d,]*(?:\.\d+)?)"#
+    private static let moneyPrefix = try? NSRegularExpression(
+        pattern: #"(?i:(US\$|USD|KRW|EUR))\s*"# + amount
+    )
+    private static let moneySymbol = try? NSRegularExpression(
+        pattern: #"(?<![A-Za-z])(\$|₩|€)\s*"# + amount
+    )
+    private static let moneySuffix = try? NSRegularExpression(
+        pattern: amount + #"\s*((?i:USD|KRW|EUR))\b"#
+    )
+
     // MARK: Rewrites
+
+    private static func replaceCurrencies(in text: String, language: Language) -> String {
+        var result = replace(in: text, regex: moneyPrefix) { groups in
+            spoken(amount: groups[2], token: groups[1], language: language)
+        }
+        result = replace(in: result, regex: moneySymbol) { groups in
+            spoken(amount: groups[2], token: groups[1], language: language)
+        }
+        result = replace(in: result, regex: moneySuffix) { groups in
+            spoken(amount: groups[1], token: groups[2], language: language)
+        }
+        return result
+    }
+
+    /// Replaces every match, passing the captured groups (`groups[0]` is the
+    /// whole match) to `transform`.
+    private static func replace(
+        in text: String,
+        regex: NSRegularExpression?,
+        using transform: ([String]) -> String
+    ) -> String {
+        guard let regex else { return text }
+        let source = text as NSString
+        let matches = regex.matches(
+            in: text,
+            range: NSRange(location: 0, length: source.length)
+        )
+        guard !matches.isEmpty else { return text }
+
+        var output = ""
+        var cursor = 0
+        for match in matches {
+            guard match.range.location >= cursor else { continue }
+            output += source.substring(with: NSRange(
+                location: cursor,
+                length: match.range.location - cursor
+            ))
+            let groups = (0..<match.numberOfRanges).map { index -> String in
+                let range = match.range(at: index)
+                return range.location == NSNotFound ? "" : source.substring(with: range)
+            }
+            output += transform(groups)
+            cursor = match.range.location + match.range.length
+        }
+        output += source.substring(from: cursor)
+        return output
+    }
+
+    private static func spoken(amount: String, token: String, language: Language) -> String {
+        let upper = token.uppercased()
+        let currency: String
+        if upper.contains("USD") || token.contains("$") {
+            currency = language == .english ? "dollars" : "달러"
+        } else if upper.contains("KRW") || token.contains("₩") {
+            currency = language == .english ? "won" : "원"
+        } else {
+            currency = language == .english ? "euros" : "유로"
+        }
+        return "\(amount) \(currency)"
+    }
 
     private static func replaceDimensions(
         in text: String,

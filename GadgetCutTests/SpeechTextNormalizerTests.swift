@@ -66,4 +66,42 @@ final class SpeechTextNormalizerTests: XCTestCase {
     func testEmptyText() {
         XCTAssertEqual(SpeechTextNormalizer.normalize("", language: "ko"), "")
     }
+
+    func testCurrencyCodePrefix() {
+        XCTAssertEqual(
+            SpeechTextNormalizer.normalize("가격은 USD 8.11입니다.", language: "ko"),
+            "가격은 8.11 달러입니다."
+        )
+    }
+
+    func testCurrencySymbolPrefix() {
+        XCTAssertEqual(
+            SpeechTextNormalizer.normalize("$8.11", language: "ko"),
+            "8.11 달러"
+        )
+    }
+
+    func testCurrencyCodeSuffix() {
+        XCTAssertEqual(
+            SpeechTextNormalizer.normalize("8.11 USD", language: "ko"),
+            "8.11 달러"
+        )
+    }
+
+    func testCurrencyEnglish() {
+        XCTAssertEqual(
+            SpeechTextNormalizer.normalize("US$1,299.99", language: "en"),
+            "1,299.99 dollars"
+        )
+    }
+
+    func testWonAndEuro() {
+        XCTAssertEqual(SpeechTextNormalizer.normalize("₩12000", language: "ko"), "12000 원")
+        XCTAssertEqual(SpeechTextNormalizer.normalize("EUR 5", language: "en"), "5 euros")
+    }
+
+    func testSpokenMoneyIsUntouched() {
+        let spoken = "8.11 달러"
+        XCTAssertEqual(SpeechTextNormalizer.normalize(spoken, language: "ko"), spoken)
+    }
 }
