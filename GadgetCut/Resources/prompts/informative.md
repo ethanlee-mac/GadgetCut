@@ -18,6 +18,13 @@ Return 5–8 scenes in this order:
 
 Do not add intro/outro scenes; the app renders those separately.
 
+## Numbers and units
+- Write dimensions the way they are spoken: `가로 11센티미터, 세로 11센티미터, 높이 5센티미터`
+  in Korean, `11 centimeters wide, 11 deep, 5 tall` in English.
+- Never put the multiplication sign (`×`) between numbers inside `text`. The speech
+  engine reads the symbol name aloud ("곱하기 싸인") instead of the measurement.
+- Spell other symbols as words: `%` → 퍼센트, `~` → 약.
+
 ## Output contract
 Return **only** a JSON object. No prose before or after. No code fences.
 

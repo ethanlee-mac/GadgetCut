@@ -9,6 +9,10 @@ struct ComposeView: View {
     @State private var previewingSceneID: UUID?
     @State private var brollNotice: String?
     @State private var translationTarget: TranslationService.Target = .english
+    @State private var voiceAudition = VoicePreviewPlayer()
+    @State private var voiceAuditionTask: Task<Void, Never>?
+    @State private var auditionToken = 0
+    @State private var isPreparingAudition = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,6 +32,9 @@ struct ComposeView: View {
             DispatchQueue.main.async {
                 NSApp.keyWindow?.makeFirstResponder(nil)
             }
+        }
+        .onDisappear {
+            cancelVoiceAudition()
         }
     }
 
@@ -1117,52 +1124,164 @@ struct ComposeView: View {
 
     /// Project-level voice selection, kept in the always-visible footer so it
     /// can be changed without selecting a scene. A project that never picked a
-    /// voice follows the app-wide active profile.
+    /// voice follows the app-wide active profile. Picking another voice starts
+    /// a short audition right away, so the choice can be judged by ear.
     private var projectVoicePicker: some View {
         let storedID = model.project?.voiceProfileID
         let selectedID = model.voiceProfiles.contains(where: { $0.id == storedID }) ? storedID : nil
         let current = model.settingsStore.settings.voiceProfile(id: selectedID)
-        return Menu {
-            Button {
-                model.updateProjectVoiceProfile(nil)
-            } label: {
-                if selectedID == nil {
-                    Label(model.t("compose.voice.follow"), systemImage: "checkmark")
-                } else {
-                    Text(model.t("compose.voice.follow"))
-                }
-            }
-            Divider()
-            ForEach(model.voiceProfiles) { profile in
+        return HStack(spacing: 6) {
+            Text(model.t("compose.voice.label"))
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(Theme.text3)
+            Menu {
                 Button {
-                    model.updateProjectVoiceProfile(profile.id)
+                    selectVoice(nil)
                 } label: {
-                    if selectedID == profile.id {
-                        Label(profile.name, systemImage: "checkmark")
+                    if selectedID == nil {
+                        Label(model.t("compose.voice.follow"), systemImage: "checkmark")
                     } else {
-                        Text(profile.name)
+                        Text(model.t("compose.voice.follow"))
                     }
                 }
+                Divider()
+                ForEach(model.voiceProfiles) { profile in
+                    Button {
+                        selectVoice(profile.id)
+                    } label: {
+                        if selectedID == profile.id {
+                            Label(profile.name, systemImage: "checkmark")
+                        } else {
+                            Text(profile.name)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "waveform")
+                    Text(current?.name ?? model.t("compose.voice.none"))
+                        .lineLimit(1)
+                        .fontWeight(.semibold)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 7, weight: .semibold))
+                }
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(selectedID == nil ? Theme.text2 : Theme.text)
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(selectedID == nil ? Theme.surface : Theme.accent.opacity(0.14))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(selectedID == nil ? Theme.stroke : Theme.accent.opacity(0.45), lineWidth: 1)
+                )
             }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "waveform")
-                Text(current?.name ?? model.t("compose.voice.none"))
-                    .lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 7, weight: .semibold))
-            }
-            .font(.system(size: 9, weight: .medium))
-            .foregroundStyle(Theme.text2)
-            .padding(.horizontal, 6)
-            .frame(height: 20)
-            .background(RoundedRectangle(cornerRadius: 5).fill(Theme.surface))
-            .overlay(RoundedRectangle(cornerRadius: 5).stroke(Theme.stroke, lineWidth: 1))
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .disabled(model.voiceProfiles.isEmpty)
+            .help(model.t("compose.voice.hint"))
+
+            voiceAuditionButton
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .disabled(model.voiceProfiles.isEmpty)
-        .help(model.t("compose.voice.hint"))
+    }
+
+    /// Play/stop for the current voice and script. Preparing covers the model
+    /// warm-up so a slow first sample still reads as "working", not "dead".
+    private var voiceAuditionButton: some View {
+        Button {
+            toggleVoiceAudition(profileID: selectedVoiceProfileID)
+        } label: {
+            ZStack {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(voiceAudition.isPlaying ? Theme.accent.opacity(0.18) : Theme.surface)
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(voiceAudition.isPlaying ? Theme.accent.opacity(0.5) : Theme.stroke, lineWidth: 1)
+                if isPreparingAudition {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .scaleEffect(0.6)
+                } else {
+                    Image(systemName: voiceAudition.isPlaying ? "stop.fill" : "play.fill")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(voiceAudition.isPlaying ? Theme.accent : Theme.text2)
+                }
+            }
+            .frame(width: 26, height: 22)
+        }
+        .buttonStyle(.plain)
+        .disabled(auditionSampleText.isEmpty && !voiceAudition.isPlaying && !isPreparingAudition)
+        .help(model.t("compose.voice.audition"))
+    }
+
+    private var selectedVoiceProfileID: UUID? {
+        let storedID = model.project?.voiceProfileID
+        return model.voiceProfiles.contains(where: { $0.id == storedID }) ? storedID : nil
+    }
+
+    /// The selected line is the best sample; fall back to the first scene so the
+    /// button still works before a scene is picked, and to the test sentence for
+    /// an empty script.
+    private var auditionSampleText: String {
+        let sceneText = (model.selectedScene ?? model.scenes.first)?
+            .text
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return sceneText.isEmpty ? model.t("settings.voice.testSentence") : sceneText
+    }
+
+    private func selectVoice(_ id: UUID?) {
+        cancelVoiceAudition()
+        model.updateProjectVoiceProfile(id)
+        // Audition the new voice immediately; the model's project is already
+        // updated, but the id is passed explicitly so playback cannot race it.
+        toggleVoiceAudition(profileID: id)
+    }
+
+    private func cancelVoiceAudition() {
+        voiceAuditionTask?.cancel()
+        voiceAuditionTask = nil
+        isPreparingAudition = false
+        auditionToken &+= 1
+        voiceAudition.stop()
+    }
+
+    private func toggleVoiceAudition(profileID: UUID?) {
+        if voiceAudition.isPlaying || isPreparingAudition {
+            cancelVoiceAudition()
+            return
+        }
+        let text = auditionSampleText
+        guard !text.isEmpty else { return }
+        auditionToken &+= 1
+        let token = auditionToken
+        isPreparingAudition = true
+        voiceAuditionTask = Task { @MainActor in
+            defer {
+                // Only the latest attempt may clear shared state; a replaced
+                // task must not reset the button for the running one.
+                if auditionToken == token {
+                    isPreparingAudition = false
+                    voiceAuditionTask = nil
+                }
+            }
+            do {
+                let result = try await model.synthesizeVoiceSample(text: text, profileID: profileID)
+                try Task.checkCancellation()
+                voiceAudition.play(url: result.url)
+                model.logger.info(
+                    "Voice",
+                    "voice audition · \(result.engine.rawValue) · \(result.duration)s · fallback=\(result.usedFallback ? "yes" : "no")"
+                )
+            } catch is CancellationError {
+                // A stop or another voice took over.
+            } catch {
+                guard !Task.isCancelled else { return }
+                model.banner = (error as? AppError)
+                    ?? AppError(.audio, 99, messageKey: "error.audio.tts", detail: error.localizedDescription)
+                model.logger.warn("Voice", "voice audition failed: \(error.localizedDescription)")
+            }
+        }
     }
 
     private var scriptFooter: some View {

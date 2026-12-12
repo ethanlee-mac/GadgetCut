@@ -231,6 +231,30 @@ final class AppModel: ObservableObject {
         return result
     }
 
+    /// Synthesizes a one-shot sample for an explicitly chosen voice profile and
+    /// leaves playback to the caller, so the compose footer can offer a real
+    /// play/stop toggle while comparing voices.
+    func synthesizeVoiceSample(text: String, profileID: UUID?) async throws -> TTSService.Result {
+        // Silence the shared audition player and the timeline so two voices
+        // never speak on top of each other.
+        voicePreviewSound?.stop()
+        voicePreviewSound = nil
+        voicePlayer?.pause()
+        voicePlayer = nil
+        let configuration = TTSService.configuration(
+            settings: settingsStore.settings,
+            language: settingsStore.language,
+            voiceLanguageOverride: project?.dubbingLanguage,
+            voiceProfileID: profileID
+        )
+        return try await previewTTS.synthesize(text: text, configuration: configuration)
+    }
+
+    func stopVoicePreview() {
+        voicePreviewSound?.stop()
+        voicePreviewSound = nil
+    }
+
     // MARK: Derived
 
     var timeline: Timeline {

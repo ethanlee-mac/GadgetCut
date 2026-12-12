@@ -31,7 +31,11 @@ struct SettingsView: View {
     @State private var newPronunciationSpoken = ""
     @State private var newPronunciationExample = ""
     @State private var dictionaryNotice: String?
-    @State private var voicePreview: NSSound?
+    @State private var voicePreview = VoicePreviewPlayer()
+    @State private var voiceTestTask: Task<Void, Never>?
+    @State private var testedProfileID: UUID?
+    @State private var playingProfileID: UUID?
+    @State private var voiceSection: VoiceSection = .library
     @State private var confirmReset = false
 
     private enum SettingsTab: String, CaseIterable, Identifiable {
@@ -54,6 +58,12 @@ struct SettingsView: View {
         case testing
         case ok(String)
         case failed(String)
+    }
+
+    private enum VoiceSection: String, CaseIterable, Identifiable {
+        case library, engine, dictionary
+        var id: String { rawValue }
+        var titleKey: String { "settings.voice.section.\(rawValue)" }
     }
 
     var body: some View {
@@ -306,8 +316,21 @@ struct SettingsView: View {
         let configuration = app.voiceConfiguration
         let report = TTSService().setupReport(configuration: configuration)
         let engine = configuration.engine
-        return Form {
-            Section(app.t("settings.voice.engine")) {
+        return VStack(spacing: 0) {
+            Picker("", selection: $voiceSection) {
+                ForEach(VoiceSection.allCases) { section in
+                    Text(app.t(section.titleKey)).tag(section)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, 16)
+            .padding(.top, 2)
+            .padding(.bottom, 8)
+
+            Form {
+                if voiceSection == .engine {
+                    Section(app.t("settings.voice.engine")) {
                 Picker(app.t("settings.voice.engineLabel"), selection: binding(\.ttsEngine)) {
                     ForEach(TTSEngine.allCases) { option in
                         Text(option.displayName).tag(option)
@@ -357,8 +380,10 @@ struct SettingsView: View {
             }
 
             engineOptions(engine)
+                }
 
-            Section {
+                if voiceSection == .library {
+                Section {
                 if voiceProfiles.isEmpty {
                     Text(app.t("settings.voice.profile.empty"))
                         .font(.caption)
@@ -439,22 +464,41 @@ struct SettingsView: View {
                     }
                     HStack(spacing: 8) {
                         Button {
-                            voiceRecorder.play(url: profile.refAudioURL)
+                            voicePreview.stop()
+                            if voiceRecorder.isPlaying {
+                                voiceRecorder.stopPlayback()
+                            } else {
+                                voiceRecorder.play(url: profile.refAudioURL)
+                            }
                         } label: {
-                            Label(app.t("settings.voice.profile.play"), systemImage: "play.circle")
+                            Label(
+                                voiceRecorder.isPlaying
+                                    ? app.t("settings.voice.playbackStop")
+                                    : app.t("settings.voice.profile.play"),
+                                systemImage: voiceRecorder.isPlaying ? "stop.circle" : "play.circle"
+                            )
                         }
                         .disabled(!VoiceProfileStore.audioExists(profile) || voiceRecorder.isRecording)
 
                         Button {
-                            testVoice(profileID: profile.id)
+                            if voicePreview.isPlaying {
+                                voicePreview.stop()
+                            } else {
+                                testVoice(profileID: profile.id)
+                            }
                         } label: {
-                            Label(app.t("settings.voice.recordPreview"), systemImage: "speaker.wave.2")
+                            Label(
+                                voicePreview.isPlaying
+                                    ? app.t("settings.voice.playbackStop")
+                                    : app.t("settings.voice.recordPreview"),
+                                systemImage: voicePreview.isPlaying ? "stop.circle" : "speaker.wave.2"
+                            )
                         }
                         .disabled(
                             !VoiceProfileStore.audioExists(profile)
                                 || voiceRecorder.isRecording
                                 || voiceRecorder.isPlaying
-                                || voiceStatus == .testing
+                                || (voiceStatus == .testing && !voicePreview.isPlaying)
                         )
                         .help(app.t("settings.voice.recordPreviewHint"))
 
@@ -552,8 +596,10 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            }
 
-            Section(app.t("settings.voice.speech")) {
+                if voiceSection == .engine {
+                Section(app.t("settings.voice.speech")) {
                 Toggle(app.t("settings.voice.fallback"), isOn: binding(\.ttsFallbackEnabled))
                 HStack {
                     Slider(
@@ -577,9 +623,11 @@ struct SettingsView: View {
                 Text(app.t("settings.voice.rtfTarget"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                }
             }
 
-            Section {
+                if voiceSection == .dictionary {
+                Section {
                 Toggle(app.t("settings.voice.normalization"), isOn: binding(\.ttsNormalizationEnabled))
                 HStack(spacing: 8) {
                     Text(app.t("settings.voice.dictionarySource"))
@@ -670,12 +718,19 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+                }
+            }
+            .formStyle(.grouped)
+            .onAppear {
+                // Fill scripts left blank by earlier imports too, not only the
+                // batch that just finished, so opening the tab needs no buttons.
+                startAutoTranscription(for: voiceProfiles)
+            }
         }
-        .formStyle(.grouped)
-        .onAppear {
-            // Fill scripts left blank by earlier imports too, not only the
-            // batch that just finished, so opening the tab needs no buttons.
-            startAutoTranscription(for: voiceProfiles)
+        .onDisappear {
+            voicePreview.stop()
+            voiceRecorder.stopPlayback()
+            playingProfileID = nil
         }
     }
 
@@ -1032,7 +1087,7 @@ struct SettingsView: View {
             Spacer(minLength: 8)
 
             Button {
-                voiceRecorder.play(url: profile.refAudioURL)
+                playReference(profile)
             } label: {
                 Image(systemName: "play.circle")
             }
@@ -1620,8 +1675,16 @@ struct SettingsView: View {
         app.logger.info("Settings", "pronunciation entry removed · \(entry.source)")
     }
 
+    /// Reference and synthesized samples share the speakers, so one always
+    /// silences the other.
+    private func playReference(_ profile: VoiceProfile) {
+        voicePreview.stop()
+        voiceRecorder.play(url: profile.refAudioURL)
+    }
+
     private func testVoice(profileID: UUID?) {
         guard voiceStatus != .testing else { return }
+        voiceRecorder.stopPlayback()
         voiceStatus = .testing
         let settings = app.settingsStore.settings
         let language = app.settingsStore.language
@@ -1649,11 +1712,7 @@ struct SettingsView: View {
                     format: "%@ · %.1fs audio · %.1fs wall",
                     engine, result.duration, wall
                 ))
-                voicePreview?.stop()
-                if let sound = NSSound(contentsOf: result.url, byReference: true) {
-                    voicePreview = sound
-                    sound.play()
-                }
+                voicePreview.play(url: result.url)
                 app.logger.info(
                     "Settings",
                     String(format: "voice test %@ · %.1fs audio · %.1fs wall · fallback=%@",

@@ -113,6 +113,7 @@
 "music.library.refresh" = "새로고침";
 "music.library.empty" = "음악 파일이 없습니다. 내 파일을 넣거나 온라인에서 찾아보세요.";
 "music.library.local" = "내 Mac";
+"music.library.note" = "파일은 이 Mac에만 있습니다. 폴더에 넣은 음악이 여기에 표시되며 외부로 전송되지 않습니다.";
 "music.placeholder" = "upbeat, lo-fi, cinematic…";
 "music.search" = "검색";
 "music.searching" = "검색 중…";
@@ -314,6 +315,8 @@
 "compose.voice.follow" = "앱 기본 목소리 사용";
 "compose.voice.none" = "목소리 없음";
 "compose.voice.hint" = "이 영상에 사용할 목소리입니다. 목소리는 설정 › 음성에서 관리합니다.";
+"compose.voice.label" = "목소리";
+"compose.voice.audition" = "선택한 대본으로 이 목소리를 들어봅니다";
 "compose.script.empty" = "생성 후 대본이 여기에 표시됩니다.";
 "compose.toFinish" = "다듬기로 계속";
 "compose.transport.playAll" = "전체 재생";
@@ -526,6 +529,9 @@
 "settings.llm.note3" = "생성에 실패하면 직접 편집으로 넘어가며, AI가 만든 것처럼 꾸미지 않습니다.";
 "settings.llm.test.noHTTP" = "HTTP 응답 없음";
 "settings.voice.engine" = "합성 엔진";
+"settings.voice.section.library" = "목소리";
+"settings.voice.section.engine" = "엔진";
+"settings.voice.section.dictionary" = "발음";
 "settings.voice.engineLabel" = "엔진";
 "settings.voice.engineHint" = "두 엔진 모두 같은 Python venv에서 로컬로 실행됩니다. Qwen3-TTS는 기존 목소리를 유지하고, VoxCPM2는 48 kHz 출력, 낮은 메모리 사용, 설명만으로 목소리를 만드는 음성 디자인을 지원합니다.";
 "settings.voice.auto" = "자동";
@@ -656,6 +662,7 @@
 "settings.voice.profile.scriptSaved" = "대본을 저장했습니다.";
 "settings.voice.profile.scriptSaveFailed" = "대본을 저장하지 못했습니다.";
 "settings.voice.profile.play" = "레퍼런스 재생";
+"settings.voice.playbackStop" = "재생 중지";
 "settings.voice.profile.record" = "녹음";
 "settings.voice.profile.reRecord" = "다시 녹음";
 "settings.voice.profile.recorded" = "목소리를 녹음했습니다.";

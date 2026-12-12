@@ -113,6 +113,7 @@
 "music.library.refresh" = "Refresh";
 "music.library.empty" = "No music files yet. Add your own or search online.";
 "music.library.local" = "On this Mac";
+"music.library.note" = "Files stay on this Mac. Anything you add to the folder shows up here; nothing is uploaded.";
 "music.placeholder" = "upbeat, lo-fi, cinematic…";
 "music.search" = "Search";
 "music.searching" = "Searching…";
@@ -314,6 +315,8 @@
 "compose.voice.follow" = "Follow app voice";
 "compose.voice.none" = "No voice";
 "compose.voice.hint" = "Voice used for this video. Manage voices in Settings › Voice.";
+"compose.voice.label" = "Voice";
+"compose.voice.audition" = "Hear this voice with the selected line";
 "compose.script.empty" = "The script appears here after generation.";
 "compose.toFinish" = "Continue to finish";
 "compose.transport.playAll" = "Play all";
@@ -526,6 +529,9 @@
 "settings.llm.note3" = "If generation fails, the app switches to manual editing instead of passing off fake AI output.";
 "settings.llm.test.noHTTP" = "No HTTP response";
 "settings.voice.engine" = "Synthesis engine";
+"settings.voice.section.library" = "Voices";
+"settings.voice.section.engine" = "Engine";
+"settings.voice.section.dictionary" = "Dictionary";
 "settings.voice.engineLabel" = "Engine";
 "settings.voice.engineHint" = "Both engines run locally through the same Python venv. Qwen3-TTS keeps the existing voice; VoxCPM2 adds 48 kHz output, lower memory use, and voice design from a text description.";
 "settings.voice.auto" = "Auto";
@@ -656,6 +662,7 @@
 "settings.voice.profile.scriptSaved" = "Transcript saved.";
 "settings.voice.profile.scriptSaveFailed" = "Couldn't save the transcript.";
 "settings.voice.profile.play" = "Play reference";
+"settings.voice.playbackStop" = "Stop playback";
 "settings.voice.profile.record" = "Record";
 "settings.voice.profile.reRecord" = "Record again";
 "settings.voice.profile.recorded" = "Voice recorded.";

@@ -449,6 +449,7 @@ enum PromptLibrary {
         - Never exceed 80 characters.
         - Do not repeat any of the sibling scenes verbatim.
         - Do not invent specs, prices, discounts or claims that are not in the product data.
+        - Write dimensions as spoken words (가로 11센티미터, 세로 11센티미터, 높이 5센티미터); never use the × symbol.
         - Return JSON only: {"text": "...", "keyword": "..."}.
         - "keyword" is one short token that already appears in "text"; use "" if none fits.
         """ + "\n" + languageLine

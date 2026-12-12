@@ -221,11 +221,14 @@ actor TTSService {
         guard !trimmed.isEmpty else {
             throw AppError(.audio, 1, messageKey: "error.audio.tts", detail: "empty sentence")
         }
+        // A lone `×` reaches Qwen as the Unicode name ("곱하기 싸인"), so sizes
+        // are spelled out here for every engine and every stored script.
+        let normalized = SpeechTextNormalizer.normalize(trimmed, language: configuration.language)
         // The pronunciation dictionary holds Korean terms. Applying it to an
         // English dubbing pass would rewrite words that are already correct.
-        let spoken = (configuration.applyDictionary && trimmed.containsHangul)
-            ? PronunciationDictionary.apply(trimmed, entries: configuration.pronunciationEntries)
-            : trimmed
+        let spoken = (configuration.applyDictionary && normalized.containsHangul)
+            ? PronunciationDictionary.apply(normalized, entries: configuration.pronunciationEntries)
+            : normalized
         try prepareCacheDirectory()
 
         let cacheKey = self.cacheKey(text: spoken, configuration: configuration)

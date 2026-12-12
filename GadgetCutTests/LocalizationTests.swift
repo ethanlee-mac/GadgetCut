@@ -56,6 +56,12 @@ final class LocalizationTests: XCTestCase {
         for key in ["import", "compose", "finish"] {
             used.insert("step.\(key)")
         }
+        for key in ["music.library.note", "music.licenseNote"] {
+            used.insert(key)
+        }
+        for section in ["library", "engine", "dictionary"] {
+            used.insert("settings.voice.section.\(section)")
+        }
         for layout in SceneLayout.allCases {
             used.insert(layout.localizationKey)
             used.insert(layout.hintKey)
