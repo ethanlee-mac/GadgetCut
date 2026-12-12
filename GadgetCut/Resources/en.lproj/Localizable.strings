@@ -610,6 +610,9 @@
 "settings.voice.transcribe.binaryMissing" = "whisper-cli was not found on this Mac. Type the script yourself, or install whisper.cpp.";
 "settings.voice.transcribe.modelMissing" = "No Whisper model (ggml-*.bin) was found. Type the script yourself.";
 "settings.voice.transcribe.empty" = "No speech was recognized. Type the script yourself.";
+"settings.voice.transcribe.autoRunning" = "Writing scripts automatically… {done}/{total}";
+"settings.voice.transcribe.autoDone" = "Scripts are ready for {count} voices. Edit only what looks wrong.";
+"settings.voice.transcribe.autoPartial" = "{done} of {total} scripts are ready. Type the rest yourself.";
 "settings.voice.speech" = "Speech";
 "settings.voice.normalization" = "Apply pronunciation dictionary";
 "settings.voice.dictionary" = "Pronunciation dictionary";

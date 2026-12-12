@@ -610,6 +610,9 @@
 "settings.voice.transcribe.binaryMissing" = "이 Mac에서 whisper-cli를 찾지 못했습니다. 대본을 직접 입력하거나 whisper.cpp를 설치하세요.";
 "settings.voice.transcribe.modelMissing" = "Whisper 모델(ggml-*.bin)을 찾지 못했습니다. 대본을 직접 입력하세요.";
 "settings.voice.transcribe.empty" = "음성이 인식되지 않았습니다. 대본을 직접 입력하세요.";
+"settings.voice.transcribe.autoRunning" = "대본을 자동으로 만드는 중… {done}/{total}";
+"settings.voice.transcribe.autoDone" = "목소리 {count}개의 대본을 자동으로 만들었습니다. 틀린 부분만 고치세요.";
+"settings.voice.transcribe.autoPartial" = "{total}개 중 {done}개 대본을 만들었습니다. 나머지는 직접 입력하세요.";
 "settings.voice.speech" = "발화";
 "settings.voice.normalization" = "발음 사전 적용";
 "settings.voice.dictionary" = "발음 사전";

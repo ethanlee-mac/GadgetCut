@@ -272,7 +272,7 @@ actor TTSService {
     ) async throws -> Result {
         let engine = configuration.engine
         let refTextReady = !engine.requiresReferenceTranscript
-            || FileManager.default.fileExists(atPath: configuration.refTextPath)
+            || Self.referenceText(at: configuration.refTextPath) != nil
         if let model = resolveModel(for: engine, configured: configuration.modelPath(for: engine)),
            let python = resolvePython(configured: configuration.venvPath),
            let script = sidecarScript(),
@@ -331,7 +331,7 @@ actor TTSService {
             refAudioPath: configuration.refAudioPath,
             refTextPath: configuration.refTextPath,
             refAudioExists: FileManager.default.fileExists(atPath: configuration.refAudioPath),
-            refTextExists: FileManager.default.fileExists(atPath: configuration.refTextPath)
+            refTextExists: Self.referenceText(at: configuration.refTextPath) != nil
         )
     }
 

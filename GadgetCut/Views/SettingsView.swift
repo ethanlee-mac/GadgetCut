@@ -25,6 +25,8 @@ struct SettingsView: View {
     @State private var recordingProfileID: UUID?
     @State private var transcribingProfileID: UUID?
     @State private var profileNotice: String?
+    @State private var autoTranscribeProgress: (done: Int, total: Int)?
+    @State private var autoTranscribeSummary: String?
     @State private var newPronunciationSource = ""
     @State private var newPronunciationSpoken = ""
     @State private var newPronunciationExample = ""
@@ -370,7 +372,7 @@ struct SettingsView: View {
                     } label: {
                         Label(app.t("settings.voice.profile.addSamples"), systemImage: "square.and.arrow.down")
                     }
-                    .disabled(voiceRecorder.isRecording)
+                    .disabled(voiceRecorder.isRecording || autoTranscribeProgress != nil)
                     .help(app.t("settings.voice.importHint"))
 
                     Button {
@@ -386,6 +388,23 @@ struct SettingsView: View {
                     Label(profileNotice, systemImage: "checkmark.circle.fill")
                         .font(.caption)
                         .foregroundStyle(.green)
+                }
+                if let progress = autoTranscribeProgress {
+                    HStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.mini)
+                        Text(
+                            app.t("settings.voice.transcribe.autoRunning")
+                                .replacingOccurrences(of: "{done}", with: "\(progress.done)")
+                                .replacingOccurrences(of: "{total}", with: "\(progress.total)")
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                } else if let autoTranscribeSummary {
+                    Label(autoTranscribeSummary, systemImage: "text.viewfinder")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
                 }
                 Text(app.t("settings.voice.profile.libraryHint"))
                     .font(.caption)
@@ -652,6 +671,11 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear {
+            // Fill scripts left blank by earlier imports too, not only the
+            // batch that just finished, so opening the tab needs no buttons.
+            startAutoTranscription(for: voiceProfiles)
+        }
     }
 
     // MARK: Engine options
@@ -1197,6 +1221,91 @@ struct SettingsView: View {
         if !imported.isEmpty {
             profileNotice = app.t("settings.voice.profile.imported")
                 .replacingOccurrences(of: "{count}", with: "\(imported.count)")
+            startAutoTranscription(for: imported.map(\.profile))
+        }
+    }
+
+    /// Import leaves `ref.txt` empty; fill it right away so the user only has
+    /// to correct the text. Samples are transcribed one at a time because each
+    /// whisper-cli launch loads the model from disk. A missing binary/model,
+    /// silence, or a failed run keeps the manual button and typing as fallback.
+    private func startAutoTranscription(for profiles: [VoiceProfile]) {
+        guard autoTranscribeProgress == nil, transcribingProfileID == nil else { return }
+        let pending = profiles.filter { profile in
+            VoiceProfileStore.audioExists(profile)
+                && VoiceProfileStore.transcript(for: profile)
+                    .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard !pending.isEmpty else { return }
+        if let key = WhisperTranscriber.availability().messageKey {
+            autoTranscribeSummary = app.t(key)
+            app.logger.warn("Settings", "auto transcription skipped · \(key)")
+            return
+        }
+
+        autoTranscribeSummary = nil
+        autoTranscribeProgress = (0, pending.count)
+        Task { @MainActor in
+            var filled = 0
+            var failed: [String] = []
+            for (index, profile) in pending.enumerated() {
+                autoTranscribeProgress = (index, pending.count)
+                transcribingProfileID = profile.id
+                let outcome = await WhisperTranscriber.transcribe(fileURL: profile.refAudioURL)
+                transcribingProfileID = nil
+                switch outcome {
+                case .text(let text):
+                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else {
+                        failed.append(profile.name)
+                        continue
+                    }
+                    // Never overwrite text the user typed while the batch ran.
+                    let typed = loadedProfileID == profile.id
+                        ? profileScript.trimmingCharacters(in: .whitespacesAndNewlines)
+                        : ""
+                    if !typed.isEmpty
+                        || !VoiceProfileStore.transcript(for: profile)
+                            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        filled += 1
+                        continue
+                    }
+                    do {
+                        try VoiceProfileStore.writeTranscript(trimmed, to: profile)
+                        updateProfile(profile.id) { $0.updatedAt = Date().timeIntervalSince1970 }
+                        if loadedProfileID == profile.id,
+                           profileScript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            profileScript = trimmed
+                        }
+                        filled += 1
+                    } catch {
+                        failed.append(profile.name)
+                        app.logger.warn(
+                            "Settings",
+                            "auto transcript save failed · \(profile.name) · \(error.localizedDescription)"
+                        )
+                    }
+                case .failure(let failure):
+                    failed.append(profile.name)
+                    app.logger.warn(
+                        "Settings",
+                        "auto transcription failed · \(profile.name) · \(failure.messageKey)"
+                    )
+                }
+            }
+            autoTranscribeProgress = nil
+            if filled == pending.count {
+                autoTranscribeSummary = app.t("settings.voice.transcribe.autoDone")
+                    .replacingOccurrences(of: "{count}", with: "\(filled)")
+            } else {
+                autoTranscribeSummary = app.t("settings.voice.transcribe.autoPartial")
+                    .replacingOccurrences(of: "{done}", with: "\(filled)")
+                    .replacingOccurrences(of: "{total}", with: "\(pending.count)")
+            }
+            app.logger.info(
+                "Settings",
+                "auto transcription finished · \(filled)/\(pending.count) · failed: \(failed.joined(separator: ", "))"
+            )
         }
     }
 

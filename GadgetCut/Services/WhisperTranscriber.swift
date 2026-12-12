@@ -30,6 +30,23 @@ enum WhisperTranscriber {
         }
     }
 
+    /// Whether auto-transcription can run at all, without paying for a process
+    /// launch. Import uses this to skip the batch and explain why instead of
+    /// showing one failure per sample.
+    enum Availability: Equatable {
+        case ready
+        case binaryMissing
+        case modelMissing
+
+        var messageKey: String? {
+            switch self {
+            case .ready: return nil
+            case .binaryMissing: return "settings.voice.transcribe.binaryMissing"
+            case .modelMissing: return "settings.voice.transcribe.modelMissing"
+            }
+        }
+    }
+
     /// A 3–20 s clip needs only a few seconds, but the first run loads the
     /// model from disk, so allow generous headroom.
     static let timeout: TimeInterval = 90
@@ -93,6 +110,12 @@ enum WhisperTranscriber {
     }
 
     // MARK: Transcribe
+
+    static func availability() -> Availability {
+        guard binaryURL() != nil else { return .binaryMissing }
+        guard modelURL() != nil else { return .modelMissing }
+        return .ready
+    }
 
     static func transcribe(fileURL: URL) async -> Outcome {
         guard let binary = binaryURL() else { return .failure(.binaryMissing) }

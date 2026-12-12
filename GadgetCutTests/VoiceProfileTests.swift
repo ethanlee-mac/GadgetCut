@@ -147,6 +147,31 @@ final class VoiceProfileTests: XCTestCase {
         XCTAssertEqual(firstKey, service.cacheKey(text: "안녕하세요", configuration: base))
     }
 
+    // MARK: Transcript readiness
+
+    func testReferenceTextTreatsBlankFileAsMissing() throws {
+        let blank = try makeFile("blank/ref.txt", contents: Data(" \n".utf8))
+        XCTAssertNil(TTSService.referenceText(at: blank.path))
+
+        let filled = try makeFile("filled/ref.txt", contents: Data("안녕하세요".utf8))
+        XCTAssertEqual(TTSService.referenceText(at: filled.path), "안녕하세요")
+        XCTAssertNil(TTSService.referenceText(at: root.appendingPathComponent("missing/ref.txt").path))
+    }
+
+    func testSetupReportRejectsBlankTranscript() throws {
+        let audio = try makeFile("setup/ref.wav")
+        let text = try makeFile("setup/ref.txt", contents: Data("\n  \n".utf8))
+
+        let report = TTSService().setupReport(
+            configuration: configuration(refAudio: audio, refText: text)
+        )
+
+        XCTAssertTrue(report.refAudioExists)
+        XCTAssertFalse(report.refTextExists)
+        XCTAssertTrue(report.refTextRequired)
+        XCTAssertFalse(report.isReady)
+    }
+
     // MARK: Names
 
     func testDisplayNameKeepsShortPrefixAndDropsDescription() {
