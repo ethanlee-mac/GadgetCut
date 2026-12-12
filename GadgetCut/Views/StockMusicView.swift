@@ -240,17 +240,20 @@ struct StockMusicView: View {
             playingID = nil
             return
         }
+        previewPlayer?.pause()
         guard let url = URL(string: track.streamURL) else { return }
         let player = AVPlayer(url: url)
         previewPlayer = player
         playingID = track.id
         player.play()
         Task { @MainActor in
-            // Stop the preview when the track ends so the button state stays true.
-            try? await Task.sleep(nanoseconds: 30_000_000_000)
-            if playingID == track.id, previewPlayer?.timeControlStatus == .paused {
-                playingID = nil
+            // Previews stream from the catalog: stop after 20 s so the row
+            // button resets and a long track doesn't play on in the sheet.
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            if playingID == track.id {
+                previewPlayer?.pause()
                 previewPlayer = nil
+                playingID = nil
             }
         }
     }

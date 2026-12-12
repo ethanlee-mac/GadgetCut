@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - SettingsView
 
@@ -19,6 +20,10 @@ struct SettingsView: View {
     @State private var loadedScriptPath: String?
     @State private var recordingError: AppError?
     @State private var confirmReplaceReference = false
+    @State private var showImportSheet = false
+    @State private var pendingImportURL: URL?
+    @State private var importScript = ""
+    @State private var importNotice: String?
     @State private var newPronunciationSource = ""
     @State private var newPronunciationSpoken = ""
     @State private var newPronunciationExample = ""
@@ -73,6 +78,17 @@ struct SettingsView: View {
         }
         .onChange(of: app.settingsStore.settings.voiceRefTextPath) { _, _ in
             loadReferenceScript()
+        }
+        .sheet(isPresented: $showImportSheet) {
+            VoiceSampleImportSheet(
+                fileName: pendingImportURL?.lastPathComponent ?? "",
+                script: $importScript,
+                onCancel: {
+                    pendingImportURL = nil
+                    showImportSheet = false
+                },
+                onImport: performVoiceImport
+            )
         }
         .confirmationDialog(app.t("settings.voice.recordReplace"), isPresented: $confirmReplaceReference) {
             Button(app.t("settings.voice.recordReplaceAction"), role: .destructive) {
@@ -353,6 +369,16 @@ struct SettingsView: View {
                     }
                     .disabled(refScript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
+                    Button {
+                        importNotice = nil
+                        recordingError = nil
+                        pickSampleFile()
+                    } label: {
+                        Label(app.t("settings.voice.import"), systemImage: "square.and.arrow.down")
+                    }
+                    .disabled(voiceRecorder.isRecording)
+                    .help(app.t("settings.voice.importHint"))
+
                     if voiceRecorder.isRecording {
                         Circle()
                             .fill(.red)
@@ -407,6 +433,11 @@ struct SettingsView: View {
                     Text(app.t("settings.voice.recordEmpty"))
                         .font(.caption)
                         .foregroundStyle(.orange)
+                }
+                if let importNotice {
+                    Label(importNotice, systemImage: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.green)
                 }
                 if let error = recordingError ?? voiceRecorder.lastError {
                     VStack(alignment: .leading, spacing: 4) {
@@ -969,6 +1000,63 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: Reference import
+
+    private var appOwnedReferenceAudioURL: URL {
+        URL(fileURLWithPath: NSString(
+            string: "~/Library/Application Support/GadgetCut/tts/voice-ref/ref.wav"
+        ).expandingTildeInPath)
+    }
+
+    private var appOwnedReferenceTextURL: URL {
+        appOwnedReferenceAudioURL.deletingLastPathComponent().appendingPathComponent("ref.txt")
+    }
+
+    private func pickSampleFile() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.audio]
+        panel.message = app.t("settings.voice.importPanel")
+        panel.prompt = app.t("settings.voice.import")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        pendingImportURL = url
+        importScript = ""
+        showImportSheet = true
+    }
+
+    private func performVoiceImport() {
+        guard let source = pendingImportURL else { return }
+        let script = importScript.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let duration = try VoiceReferenceImporter.importSample(
+                from: source,
+                audioDestination: appOwnedReferenceAudioURL,
+                textDestination: appOwnedReferenceTextURL,
+                script: script
+            )
+            app.settingsStore.settings.voiceRefPath = appOwnedReferenceAudioURL.path
+            app.settingsStore.settings.voiceRefTextPath = appOwnedReferenceTextURL.path
+            loadedScriptPath = appOwnedReferenceTextURL.path
+            refScript = script.isEmpty ? app.t("settings.voice.recordScriptDefault") : script
+            importNotice = app.t("settings.voice.importDone")
+                .replacingOccurrences(of: "{seconds}", with: String(format: "%.1f", duration))
+            app.logger.info("Settings", "voice sample imported · \(String(format: "%.1f", duration))s")
+        } catch let error as AppError {
+            recordingError = error
+            app.logger.warn("Settings", "voice sample import failed: \(error.detail)")
+        } catch {
+            recordingError = AppError(
+                .audio, 11,
+                messageKey: "error.audio.referenceImport",
+                detail: error.localizedDescription
+            )
+        }
+        pendingImportURL = nil
+        showImportSheet = false
+    }
+
     // MARK: Tests
 
     private func testLLM() async {
@@ -1151,6 +1239,50 @@ struct SettingsView: View {
                 app.logger.warn("Settings", "voice test failed: \(error.localizedDescription)")
             }
         }
+    }
+}
+
+// MARK: - VoiceSampleImportSheet
+
+/// Optional transcript for a sample picked from disk. A matching transcript
+/// improves cloning quality, but an empty one is valid and falls back to
+/// speaker-embedding only on the TTS side.
+private struct VoiceSampleImportSheet: View {
+    @EnvironmentObject private var app: AppState
+
+    let fileName: String
+    @Binding var script: String
+    let onCancel: () -> Void
+    let onImport: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(app.t("settings.voice.importTitle"))
+                .font(.headline)
+            Text(fileName)
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Text(app.t("settings.voice.importScriptHint"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            TextEditor(text: $script)
+                .font(.system(size: 12))
+                .frame(minHeight: 64, maxHeight: 96)
+                .padding(4)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
+            HStack {
+                Spacer()
+                Button(app.t("common.cancel"), action: onCancel)
+                    .keyboardShortcut(.cancelAction)
+                Button(app.t("settings.voice.import"), action: onImport)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(18)
+        .frame(width: 420)
     }
 }
 

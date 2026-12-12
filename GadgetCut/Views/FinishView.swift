@@ -16,6 +16,7 @@ struct FinishView: View {
     @State private var presetNotice: String?
     @State private var showStockMusic = false
     @State private var showThumbnailStudio = false
+    @State private var bgmDraft: BGMDraft?
 
     private enum VoiceStatus: Equatable {
         case idle
@@ -72,6 +73,25 @@ struct FinishView: View {
         .sheet(isPresented: $showStockMusic) {
             StockMusicView()
                 .environmentObject(model)
+        }
+        .sheet(item: $bgmDraft) { draft in
+            BGMAttributionSheet(
+                fileName: URL(fileURLWithPath: draft.path).lastPathComponent,
+                title: draft.title,
+                creator: draft.creator,
+                license: draft.license,
+                allowsSkip: draft.isNew,
+                onSave: { title, creator, license in
+                    saveBGMDraft(draft, title: title, creator: creator, license: license)
+                },
+                onSkip: {
+                    saveBGMDraft(draft, title: "", creator: "", license: "")
+                },
+                onCancel: {
+                    bgmDraft = nil
+                }
+            )
+            .environmentObject(model)
         }
         .sheet(isPresented: $showThumbnailStudio) {
             ThumbnailStudioView()
@@ -1194,11 +1214,8 @@ struct FinishView: View {
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(Theme.text)
                             .lineLimit(1)
-                        if let bgm = model.project?.bgm, let title = bgm.title, !title.isEmpty {
-                            Text(model.t("finish.bgm.attribution")
-                                .replacingOccurrences(of: "{title}", with: title)
-                                .replacingOccurrences(of: "{creator}", with: bgm.creator ?? "")
-                                .replacingOccurrences(of: "{license}", with: bgm.license ?? ""))
+                        if let bgm = model.project?.bgm, !attributionLine(bgm).isEmpty {
+                            Text(attributionLine(bgm))
                                 .font(.system(size: 8.5))
                                 .foregroundStyle(Theme.text3)
                                 .lineLimit(1)
@@ -1209,6 +1226,21 @@ struct FinishView: View {
                         }
                     }
                     Spacer()
+                    if model.project?.bgm != nil {
+                        IconButton(
+                            systemName: "info.circle",
+                            help: model.t("finish.bgm.meta.editHelp")
+                        ) {
+                            guard let bgm = model.project?.bgm else { return }
+                            bgmDraft = BGMDraft(
+                                path: bgm.path,
+                                isNew: false,
+                                title: bgm.title ?? "",
+                                creator: bgm.creator ?? "",
+                                license: bgm.license ?? ""
+                            )
+                        }
+                    }
                 }
                 HStack(spacing: 6) {
                     AppButton(title: model.t("finish.bgm.choose"), systemName: "folder", compact: true) {
@@ -1393,8 +1425,26 @@ struct FinishView: View {
         panel.allowedContentTypes = [.audio]
         panel.allowsMultipleSelection = false
         if panel.runModal() == .OK, let url = panel.url {
-            model.setBGM(BGMRef(path: url.path))
+            bgmDraft = BGMDraft(path: url.path, isNew: true)
         }
+    }
+
+    private func saveBGMDraft(_ draft: BGMDraft, title: String, creator: String, license: String) {
+        let trimmed = { (value: String) in value.trimmingCharacters(in: .whitespacesAndNewlines) }
+        model.setBGM(BGMRef(
+            path: draft.path,
+            title: trimmed(title).isEmpty ? nil : trimmed(title),
+            creator: trimmed(creator).isEmpty ? nil : trimmed(creator),
+            license: trimmed(license).isEmpty ? nil : trimmed(license)
+        ))
+        bgmDraft = nil
+    }
+
+    private func attributionLine(_ bgm: BGMRef) -> String {
+        let parts = [bgm.title, bgm.creator, bgm.license]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return parts.joined(separator: " · ")
     }
 
     private func pickSFX() {
@@ -1419,6 +1469,104 @@ struct FinishView: View {
         asset.status = .ready
         MediaProbe.apply(to: &asset)
         model.setIntroOutro(asset, isIntro: isIntro)
+    }
+}
+
+// MARK: - BGM attribution
+
+/// A BGM file whose attribution is being entered. `isNew` is true right after
+/// the user picks a file, so the sheet can be skipped. Imported catalog tracks
+/// never reach this sheet: their metadata arrives with the search result.
+struct BGMDraft: Identifiable {
+    let path: String
+    let isNew: Bool
+    var title: String = ""
+    var creator: String = ""
+    var license: String = ""
+
+    var id: String { path + (isNew ? "-new" : "") }
+}
+
+/// Three text fields for the credit line that goes into the video description.
+/// Every field is optional: the sheet can be skipped and reopened from the
+/// info button on the BGM panel.
+struct BGMAttributionSheet: View {
+    @EnvironmentObject private var model: AppModel
+    let fileName: String
+    @State private var title: String
+    @State private var creator: String
+    @State private var license: String
+    let allowsSkip: Bool
+    let onSave: (String, String, String) -> Void
+    let onSkip: () -> Void
+    let onCancel: () -> Void
+
+    init(
+        fileName: String,
+        title: String,
+        creator: String,
+        license: String,
+        allowsSkip: Bool,
+        onSave: @escaping (String, String, String) -> Void,
+        onSkip: @escaping () -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.fileName = fileName
+        _title = State(initialValue: title)
+        _creator = State(initialValue: creator)
+        _license = State(initialValue: license)
+        self.allowsSkip = allowsSkip
+        self.onSave = onSave
+        self.onSkip = onSkip
+        self.onCancel = onCancel
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(model.t(allowsSkip ? "finish.bgm.meta.addTitle" : "finish.bgm.meta.editTitle"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Text(fileName)
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(Theme.text3)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            field(model.t("finish.bgm.meta.titleField"), text: $title, placeholder: "finish.bgm.meta.placeholderTitle")
+            field(model.t("finish.bgm.meta.creatorField"), text: $creator, placeholder: "finish.bgm.meta.placeholderCreator")
+            field(model.t("finish.bgm.meta.licenseField"), text: $license, placeholder: "finish.bgm.meta.placeholderLicense")
+
+            Hint(text: model.t("finish.bgm.meta.note"), size: 8.5)
+
+            HStack(spacing: 8) {
+                if allowsSkip {
+                    AppButton(title: model.t("finish.bgm.meta.skip"), kind: .ghost) {
+                        onSkip()
+                    }
+                }
+                Spacer()
+                AppButton(title: model.t("common.cancel"), kind: .ghost) {
+                    onCancel()
+                }
+                AppButton(title: model.t("common.save"), kind: .primary) {
+                    onSave(title, creator, license)
+                }
+            }
+        }
+        .padding(18)
+        .frame(width: 420)
+        .background(Theme.bg)
+    }
+
+    private func field(_ label: String, text: Binding<String>, placeholder: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SectionLabel(text: label)
+            TextField(model.t(placeholder), text: text)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 11))
+        }
     }
 }
 
