@@ -48,6 +48,25 @@ final class AppState: ObservableObject {
                 .store(in: &cancellables)
         }
 
+        // The Dock icon keeps showing export progress even when every window
+        // is closed or hidden behind another app. It clears when the queue is
+        // idle so the badge never becomes permanent noise.
+        self.exportCoordinator.$jobs
+            .sink { jobs in
+                let running = jobs.first { $0.state == .running }
+                let pending = jobs.filter { !$0.isFinished }.count
+                DispatchQueue.main.async {
+                    if let running {
+                        NSApp.dockTile.badgeLabel = "\(Int((running.progress * 100).rounded()))%"
+                    } else if pending > 0 {
+                        NSApp.dockTile.badgeLabel = "\(pending)"
+                    } else {
+                        NSApp.dockTile.badgeLabel = nil
+                    }
+                }
+            }
+            .store(in: &cancellables)
+
         // Keep `activeSession` in sync with the frontmost document window, and
         // flush its debounced autosave before the window goes away.
         NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
@@ -143,6 +162,22 @@ final class AppState: ObservableObject {
     /// How many document windows are open.
     var openSessionCount: Int {
         sessions.compactMap(\.value).count
+    }
+
+    // MARK: Export activity
+
+    /// The export the user needs to see right now: the running job, otherwise
+    /// the first queued one. Global surfaces (the library banner, the menu and
+    /// the Dock badge) read this so an export stays visible after its document
+    /// window is closed.
+    var activeExportJob: ExportCoordinator.Job? {
+        exportCoordinator.currentJob
+            ?? exportCoordinator.jobs.first { $0.state == .queued }
+    }
+
+    /// Jobs that are still queued or running.
+    var activeExportCount: Int {
+        exportCoordinator.jobs.filter { !$0.isFinished }.count
     }
 
     private func session(hosting window: NSWindow) -> AppModel? {

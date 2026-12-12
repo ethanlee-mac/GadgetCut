@@ -210,22 +210,30 @@ struct ExportWindow: View {
     // MARK: Footer
 
     private var footer: some View {
-        HStack(spacing: 8) {
-            Text(app.t("export.window.summary")
-                .replacingOccurrences(of: "{n}", with: "\(coordinator.jobs.count)")
-                .replacingOccurrences(of: "{d}", with: "\(coordinator.doneCount)")
-                .replacingOccurrences(of: "{f}", with: "\(coordinator.failedCount)"))
-                .font(.system(size: 9.5))
-                .foregroundStyle(Theme.text3)
-            Spacer()
-            if let folder = coordinator.jobs
-                .first(where: { $0.state == .done })?
-                .outputs.first?
-                .deletingLastPathComponent() {
-                AppButton(title: app.t("batch.openFolder"), systemName: "folder", kind: .ghost) {
-                    NSWorkspace.shared.activateFileViewerSelecting([folder])
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(app.t("export.window.summary")
+                    .replacingOccurrences(of: "{n}", with: "\(coordinator.jobs.count)")
+                    .replacingOccurrences(of: "{d}", with: "\(coordinator.doneCount)")
+                    .replacingOccurrences(of: "{f}", with: "\(coordinator.failedCount)"))
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(Theme.text3)
+                Spacer()
+                if let folder = coordinator.jobs
+                    .first(where: { $0.state == .done })?
+                    .outputs.first?
+                    .deletingLastPathComponent() {
+                    AppButton(title: app.t("batch.openFolder"), systemName: "folder", kind: .ghost) {
+                        NSWorkspace.shared.activateFileViewerSelecting([folder])
+                    }
                 }
             }
+            // The queue is app-wide: closing this window must not look like
+            // cancelling the export.
+            Text(app.t("export.window.backgroundHint"))
+                .font(.system(size: 8.5))
+                .foregroundStyle(Theme.text3)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
     }

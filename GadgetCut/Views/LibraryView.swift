@@ -8,6 +8,7 @@ import SwiftUI
 struct LibraryView: View {
     @EnvironmentObject private var app: AppState
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
     @State private var search: String = ""
     @State private var renameText: String = ""
     /// One alert slot for both the rename prompt and errors. Two `.alert`
@@ -46,6 +47,10 @@ struct LibraryView: View {
             Divider().overlay(Theme.stroke)
             toolbar
             Divider().overlay(Theme.stroke)
+            if let job = app.activeExportJob {
+                ExportActivityBanner(job: job)
+                Divider().overlay(Theme.stroke)
+            }
             content
         }
         .frame(width: 940, height: 620)
@@ -137,7 +142,7 @@ struct LibraryView: View {
             .frame(width: 240)
 
             AppButton(title: app.t("library.newProject"), systemName: "plus", kind: .primary) {
-                openWindow(value: ProjectRef.new(UUID()))
+                newProject()
             }
             AppButton(title: app.t("library.openFolder"), systemName: "folder", kind: .ghost, compact: true) {
                 app.library.revealRoot()
@@ -165,7 +170,7 @@ struct LibraryView: View {
                     .foregroundStyle(Theme.text2)
                     .multilineTextAlignment(.center)
                 AppButton(title: app.t("library.newProject"), systemName: "plus", kind: .primary) {
-                    openWindow(value: ProjectRef.new(UUID()))
+                    newProject()
                 }
                 Spacer()
             }
@@ -240,9 +245,27 @@ struct LibraryView: View {
         if let session = app.session(forProject: entry.url) {
             session.window?.makeKeyAndOrderFront(nil)
             app.activate(session)
+            dismissLibrary()
             return
         }
         openWindow(value: ProjectRef.open(entry.url))
+        dismissLibrary()
+    }
+
+    /// Opens a blank document window and gets the library out of the way.
+    private func newProject() {
+        openWindow(value: ProjectRef.new(UUID()))
+        dismissLibrary()
+    }
+
+    /// The library is the home screen, not a window that stays behind every
+    /// project. Once a document window is up it closes itself; ⌘⇧L brings it
+    /// back. Deferring one runloop keeps the newly opened window from being
+    /// dismissed along with the library.
+    private func dismissLibrary() {
+        DispatchQueue.main.async {
+            dismissWindow(id: "library")
+        }
     }
 
     private func beginRename(_ entry: ProjectLibrary.Entry) {
@@ -280,5 +303,74 @@ struct LibraryView: View {
             return false
         }
         return true
+    }
+}
+
+// MARK: - Export activity banner
+
+/// Shown on the library screen while any export is queued or running. Closing
+/// a document window used to hide the only progress display; this banner (plus
+/// the Dock badge) keeps the queue visible from the home screen.
+struct ExportActivityBanner: View {
+    @EnvironmentObject private var app: AppState
+    @Environment(\.openWindow) private var openWindow
+    let job: ExportCoordinator.Job
+
+    var body: some View {
+        Button {
+            openWindow(id: "export")
+        } label: {
+            HStack(spacing: 10) {
+                Spinner(size: 10)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                    Text(job.title)
+                        .font(.system(size: 9))
+                        .foregroundStyle(Theme.text3)
+                        .lineLimit(1)
+                }
+                ThinProgress(value: job.progress, height: 3)
+                    .frame(width: 120)
+                Spacer(minLength: 4)
+                Text(app.t("library.exportOpen"))
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(Theme.cyan)
+                Image(systemName: "arrow.up.forward.app")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(Theme.cyan)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Theme.elevated)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(Theme.strokeStrong, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .help(app.t("library.exportOpen"))
+    }
+
+    /// "Exporting · 42% · 2 more queued" style summary.
+    private var title: String {
+        var text = app.t(job.state == .queued ? "export.status.queued" : "export.status.running")
+        if job.state == .running {
+            text += " · \(Int((job.progress * 100).rounded()))%"
+        }
+        let extra = app.activeExportCount - 1
+        if extra > 0 {
+            text += " · " + app.t("library.exportMore")
+                .replacingOccurrences(of: "{n}", with: "\(extra)")
+        }
+        return text
     }
 }

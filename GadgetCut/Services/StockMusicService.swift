@@ -138,7 +138,39 @@ struct StockMusicService {
             try? FileManager.default.removeItem(at: destination)
         }
         try FileManager.default.moveItem(at: temporary, to: destination)
+        Self.writeSidecar(Sidecar(
+            title: track.title,
+            creator: track.creator,
+            license: track.licenseLabel,
+            provider: track.provider
+        ), for: destination)
         return destination
+    }
+
+    /// Creator and license for a downloaded track, stored next to the audio
+    /// file so the credit survives restarts and can be reused as BGM.
+    struct Sidecar: Codable, Equatable {
+        var title: String
+        var creator: String
+        var license: String
+        var provider: String
+    }
+
+    static func sidecarURL(for audioURL: URL) -> URL {
+        audioURL.deletingPathExtension().appendingPathExtension("json")
+    }
+
+    static func sidecar(for audioURL: URL) -> Sidecar? {
+        let url = sidecarURL(for: audioURL)
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(Sidecar.self, from: data)
+    }
+
+    static func writeSidecar(_ sidecar: Sidecar, for audioURL: URL) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(sidecar) else { return }
+        try? data.write(to: sidecarURL(for: audioURL), options: .atomic)
     }
 
     static func musicFolder() throws -> URL {

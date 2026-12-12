@@ -1,5 +1,13 @@
 import Foundation
 
+// MARK: - VoiceReferenceSource
+
+/// How the active `ref.wav` was produced. Stored as `AppSettings.voiceRefSource`.
+enum VoiceReferenceSource: String {
+    case recorded
+    case imported
+}
+
 // MARK: - AppSettings
 
 struct AppSettings: Codable, Equatable {
@@ -30,6 +38,15 @@ struct AppSettings: Codable, Equatable {
     var voxVoiceDesign: String = ""
     var voiceRefPath: String = NSString(string: "~/Library/Application Support/GadgetCut/tts/voice-ref/ref.wav").expandingTildeInPath
     var voiceRefTextPath: String = NSString(string: "~/Library/Application Support/GadgetCut/tts/voice-ref/ref.txt").expandingTildeInPath
+    /// How the active reference was created: `VoiceReferenceSource.rawValue`.
+    /// Empty for references made before this was recorded; the UI then shows a
+    /// neutral "current reference" label instead of guessing.
+    var voiceRefSource: String = ""
+    /// Original file name of an imported sample, so the settings pane can show
+    /// which file is currently cloned. Empty for recordings.
+    var voiceRefSourceName: String = ""
+    /// Unix time the reference was last replaced; 0 when unknown.
+    var voiceRefUpdatedAt: Double = 0
     var outputFolder: String = NSString(string: "~/Movies/GadgetCut").expandingTildeInPath
     /// Managed folder that holds every saved project.
     var libraryPath: String = NSString(string: "~/Documents/GadgetCut").expandingTildeInPath
@@ -85,6 +102,9 @@ struct AppSettings: Codable, Equatable {
         voxVoiceDesign = try container.decodeIfPresent(String.self, forKey: .voxVoiceDesign) ?? voxVoiceDesign
         voiceRefPath = try container.decodeIfPresent(String.self, forKey: .voiceRefPath) ?? voiceRefPath
         voiceRefTextPath = try container.decodeIfPresent(String.self, forKey: .voiceRefTextPath) ?? voiceRefTextPath
+        voiceRefSource = try container.decodeIfPresent(String.self, forKey: .voiceRefSource) ?? voiceRefSource
+        voiceRefSourceName = try container.decodeIfPresent(String.self, forKey: .voiceRefSourceName) ?? voiceRefSourceName
+        voiceRefUpdatedAt = try container.decodeIfPresent(Double.self, forKey: .voiceRefUpdatedAt) ?? voiceRefUpdatedAt
         outputFolder = try container.decodeIfPresent(String.self, forKey: .outputFolder) ?? outputFolder
         libraryPath = try container.decodeIfPresent(String.self, forKey: .libraryPath) ?? libraryPath
         stylePresetID = try container.decodeIfPresent(String.self, forKey: .stylePresetID) ?? stylePresetID

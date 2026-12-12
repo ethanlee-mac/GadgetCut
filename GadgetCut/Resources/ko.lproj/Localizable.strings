@@ -13,6 +13,7 @@
 /* Menus */
 "menu.openJSON" = "Pick JSON 열기…";
 "menu.openProject" = "프로젝트 열기…";
+"menu.library" = "프로젝트 목록";
 "menu.saveProject" = "프로젝트 저장…";
 "menu.generateScript" = "대본 생성";
 "menu.export" = "영상 내보내기";
@@ -104,7 +105,14 @@
 
 /* Free music catalog */
 "music.title" = "무료 음원 찾기";
-"music.subtitle" = "공개 도메인 음악을 골라 BGM으로 사용합니다.";
+"music.subtitle" = "내 파일을 고르거나 공개 도메인 음악을 찾아 BGM으로 사용합니다.";
+"music.mode.library" = "내 음악";
+"music.mode.catalog" = "온라인 찾기";
+"music.library.hint" = "GadgetCut 음악 폴더의 오디오 파일입니다. 내려받은 음원은 제작자·라이선스를 함께 저장합니다.";
+"music.library.folder" = "폴더 열기";
+"music.library.refresh" = "새로고침";
+"music.library.empty" = "음악 파일이 없습니다. 내 파일을 넣거나 온라인에서 찾아보세요.";
+"music.library.local" = "내 Mac";
 "music.placeholder" = "upbeat, lo-fi, cinematic…";
 "music.search" = "검색";
 "music.searching" = "검색 중…";
@@ -575,8 +583,29 @@
 "settings.voice.importPanel" = "목소리 샘플 선택 (WAV·MP3·M4A·AIFF·CAF·FLAC · 3~20초)";
 "settings.voice.importHint" = "내 목소리 샘플 파일을 가져옵니다. 앱 음성 폴더의 ref.wav로 변환해 저장합니다.";
 "settings.voice.importTitle" = "목소리 샘플 가져오기";
-"settings.voice.importScriptHint" = "선택 사항: 샘플에서 실제로 읽은 문장을 입력하면 복제 품질이 좋아집니다. 모르면 비워 두세요.";
+"settings.voice.importScriptHint" = "선택 사항: 샘플에서 실제로 읽은 문장입니다. 비워 두면 이 Mac에서 자동으로 받아쓰며, 틀린 부분은 직접 고칠 수 있습니다.";
 "settings.voice.importDone" = "샘플을 가져왔습니다 · {seconds}초";
+"settings.voice.importPlay" = "샘플 들어보기";
+"settings.voice.importStop" = "멈추기";
+"settings.voice.importPlayHint" = "가져오기 전에 샘플을 들어보고 대본이 맞는지 확인하세요.";
+"settings.voice.importPlayFailed" = "이 샘플을 재생할 수 없습니다.";
+"settings.voice.sample" = "목소리 샘플";
+"settings.voice.sampleHint" = "가져온 샘플 파일로 목소리를 복제합니다. 3~20초 샘플을 권장하며, 대본이 샘플에서 실제로 읽은 문장과 같을수록 품질이 좋아집니다.";
+"settings.voice.sampleScriptLabel" = "샘플에서 읽은 문장";
+"settings.voice.sampleGuide" = "3~20초 · 대본은 선택 사항";
+"settings.voice.importedBadge" = "가져온 샘플 · {name} · {seconds}초";
+"settings.voice.importedBadgeNoName" = "가져온 샘플 · {seconds}초";
+"settings.voice.recordedBadge" = "직접 녹음 · {seconds}초";
+"settings.voice.errorDismiss" = "오류 닫기";
+"settings.voice.transcribe.running" = "이 Mac에서 대본을 받아쓰는 중…";
+"settings.voice.transcribe.filled" = "대본을 채웠습니다. 틀린 부분은 직접 고치세요.";
+"settings.voice.transcribe.skipped" = "입력한 대본을 유지했습니다. 자동 채움은 빈 대본만 채웁니다.";
+"settings.voice.transcribe.retry" = "다시 시도";
+"settings.voice.transcribe.failed" = "받아쓰기에 실패했습니다. 대본을 직접 입력하세요.";
+"settings.voice.transcribe.timedOut" = "받아쓰기가 너무 오래 걸립니다. 대본을 직접 입력하세요.";
+"settings.voice.transcribe.binaryMissing" = "이 Mac에서 whisper-cli를 찾지 못했습니다. 대본을 직접 입력하거나 whisper.cpp를 설치하세요.";
+"settings.voice.transcribe.modelMissing" = "Whisper 모델(ggml-*.bin)을 찾지 못했습니다. 대본을 직접 입력하세요.";
+"settings.voice.transcribe.empty" = "음성이 인식되지 않았습니다. 대본을 직접 입력하세요.";
 "settings.voice.speech" = "발화";
 "settings.voice.normalization" = "발음 사전 적용";
 "settings.voice.dictionary" = "발음 사전";
@@ -731,6 +760,8 @@
 "library.openFolder" = "폴더 열기";
 "library.count" = "{n}개 프로젝트";
 "library.empty" = "아직 프로젝트가 없습니다. 새 프로젝트를 만들면 이 폴더에 저장됩니다.";
+"library.exportOpen" = "큐 열기";
+"library.exportMore" = "{n}개 대기";
 "library.noResults" = "검색과 일치하는 프로젝트가 없습니다.";
 "library.open" = "열기";
 "library.rename" = "이름 바꾸기";
@@ -744,8 +775,10 @@
 
 /* 내보내기 큐 창 */
 "menu.exportWindow" = "내보내기 큐";
+"menu.exportWindowActive" = "내보내기 큐 ({n})";
 "export.window.title" = "내보내기 큐";
 "export.window.subtitle" = "내보내기는 백그라운드에서 하나씩 실행됩니다. 대기 중에도 다른 프로젝트를 편집할 수 있습니다.";
+"export.window.backgroundHint" = "이 창을 닫아도 내보내기는 계속됩니다. 메뉴의 내보내기 큐(⇧⌘E)나 Dock 아이콘 진행률로 확인할 수 있습니다.";
 "export.window.addProject" = "프로젝트 추가";
 "export.window.retry" = "실패만 재시도";
 "export.window.clear" = "완료 항목 비우기";

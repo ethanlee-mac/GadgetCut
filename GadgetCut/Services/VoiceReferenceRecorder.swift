@@ -327,6 +327,14 @@ final class VoiceReferenceRecorder: NSObject, ObservableObject {
         lastError = nil
     }
 
+    /// Drops any leftover success/error state so the settings pane reflects the
+    /// reference that is actually on disk (for example right after an import).
+    func clearOutcome() {
+        lastRecording = nil
+        lastError = nil
+        permissionDenied = false
+    }
+
     // MARK: Private
 
     private func requestMicrophoneAccess() async -> Bool {

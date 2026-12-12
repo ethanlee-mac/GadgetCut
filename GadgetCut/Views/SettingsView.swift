@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -20,9 +21,9 @@ struct SettingsView: View {
     @State private var loadedScriptPath: String?
     @State private var recordingError: AppError?
     @State private var confirmReplaceReference = false
-    @State private var showImportSheet = false
-    @State private var pendingImportURL: URL?
+    @State private var pendingSample: PendingVoiceSample?
     @State private var importScript = ""
+    @State private var importError: AppError?
     @State private var importNotice: String?
     @State private var newPronunciationSource = ""
     @State private var newPronunciationSpoken = ""
@@ -79,13 +80,32 @@ struct SettingsView: View {
         .onChange(of: app.settingsStore.settings.voiceRefTextPath) { _, _ in
             loadReferenceScript()
         }
-        .sheet(isPresented: $showImportSheet) {
+        .onChange(of: app.settingsStore.settings.voiceRefPath) { _, newPath in
+            // Pointing the reference at an unrelated file makes the recorded
+            // provenance wrong. Keep the neutral "current reference" state.
+            guard newPath != appOwnedReferenceAudioURL.path else { return }
+            app.settingsStore.settings.voiceRefSource = ""
+            app.settingsStore.settings.voiceRefSourceName = ""
+            app.settingsStore.settings.voiceRefUpdatedAt = 0
+        }
+        .onChange(of: voiceRecorder.lastRecording) { _, newValue in
+            guard newValue != nil else { return }
+            app.settingsStore.settings.voiceRefSource = VoiceReferenceSource.recorded.rawValue
+            app.settingsStore.settings.voiceRefSourceName = ""
+            app.settingsStore.settings.voiceRefUpdatedAt = Date().timeIntervalSince1970
+        }
+        .sheet(item: $pendingSample) { sample in
+            // The sheet is built from the item, not from separate state, so a
+            // file picked while the open panel is still tearing down can never
+            // present an empty "no file selected" sheet.
             VoiceSampleImportSheet(
-                fileName: pendingImportURL?.lastPathComponent ?? "",
+                fileName: sample.url.lastPathComponent,
+                sampleURL: sample.url,
                 script: $importScript,
+                importError: $importError,
                 onCancel: {
-                    pendingImportURL = nil
-                    showImportSheet = false
+                    pendingSample = nil
+                    importError = nil
                 },
                 onImport: performVoiceImport
             )
@@ -274,6 +294,7 @@ struct SettingsView: View {
         let configuration = app.voiceConfiguration
         let report = TTSService().setupReport(configuration: configuration)
         let engine = configuration.engine
+        let importedReference = app.settingsStore.settings.voiceRefSource == VoiceReferenceSource.imported.rawValue
         return Form {
             Section(app.t("settings.voice.engine")) {
                 Picker(app.t("settings.voice.engineLabel"), selection: binding(\.ttsEngine)) {
@@ -326,11 +347,11 @@ struct SettingsView: View {
 
             engineOptions(engine)
 
-            Section(app.t("settings.voice.record")) {
-                Text(app.t("settings.voice.recordHint"))
+            Section(app.t(importedReference ? "settings.voice.sample" : "settings.voice.record")) {
+                Text(app.t(importedReference ? "settings.voice.sampleHint" : "settings.voice.recordHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text(app.t("settings.voice.recordScriptLabel"))
+                Text(app.t(importedReference ? "settings.voice.sampleScriptLabel" : "settings.voice.recordScriptLabel"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 TextEditor(text: $refScript)
@@ -346,7 +367,7 @@ struct SettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     Spacer()
-                    Text(app.t("settings.voice.recordGuide"))
+                    Text(app.t(importedReference ? "settings.voice.sampleGuide" : "settings.voice.recordGuide"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -371,6 +392,7 @@ struct SettingsView: View {
 
                     Button {
                         importNotice = nil
+                        importError = nil
                         recordingError = nil
                         pickSampleFile()
                     } label: {
@@ -393,7 +415,10 @@ struct SettingsView: View {
                     Button {
                         voiceRecorder.play(url: referenceURL)
                     } label: {
-                        Label(app.t("settings.voice.recordPlay"), systemImage: "play.circle")
+                        Label(
+                            app.t(importedReference ? "settings.voice.importPlay" : "settings.voice.recordPlay"),
+                            systemImage: "play.circle"
+                        )
                     }
                     .disabled(!referenceExists || voiceRecorder.isRecording)
 
@@ -423,12 +448,14 @@ struct SettingsView: View {
                     .foregroundStyle(.green)
                 } else if let duration = referenceDuration {
                     Label(
-                        app.t("settings.voice.recordCurrent")
-                            .replacingOccurrences(of: "{seconds}", with: String(format: "%.1f", duration)),
-                        systemImage: "waveform"
+                        referenceStatusText(duration: duration, imported: importedReference),
+                        systemImage: importedReference ? "square.and.arrow.down" : "waveform"
                     )
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(importedReference ? .primary : .secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(referenceStatusText(duration: duration, imported: importedReference))
                 } else {
                     Text(app.t("settings.voice.recordEmpty"))
                         .font(.caption)
@@ -441,9 +468,22 @@ struct SettingsView: View {
                 }
                 if let error = recordingError ?? voiceRecorder.lastError {
                     VStack(alignment: .leading, spacing: 4) {
-                        Label(app.localizedError(error), systemImage: "xmark.octagon.fill")
-                            .font(.caption)
-                            .foregroundStyle(.red)
+                        HStack(alignment: .top, spacing: 6) {
+                            Label(app.localizedError(error), systemImage: "xmark.octagon.fill")
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                            Spacer(minLength: 4)
+                            Button {
+                                recordingError = nil
+                                voiceRecorder.clearError()
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .help(app.t("settings.voice.errorDismiss"))
+                            .accessibilityLabel(app.t("settings.voice.errorDismiss"))
+                        }
                         if voiceRecorder.permissionDenied,
                            let settingsURL = VoiceReferenceRecorder.microphoneSettingsURL() {
                             Button(app.t("settings.voice.openMicSettings")) {
@@ -914,6 +954,28 @@ struct SettingsView: View {
         return TTSService.duration(of: referenceURL)
     }
 
+    /// Persistent provenance label: an imported sample keeps showing its file
+    /// name, so the pane no longer looks like a recording after a restart.
+    private func referenceStatusText(duration: Double, imported: Bool) -> String {
+        let seconds = String(format: "%.1f", duration)
+        if imported {
+            let name = app.settingsStore.settings.voiceRefSourceName
+            guard !name.isEmpty else {
+                return app.t("settings.voice.importedBadgeNoName")
+                    .replacingOccurrences(of: "{seconds}", with: seconds)
+            }
+            return app.t("settings.voice.importedBadge")
+                .replacingOccurrences(of: "{name}", with: name)
+                .replacingOccurrences(of: "{seconds}", with: seconds)
+        }
+        if app.settingsStore.settings.voiceRefSource == VoiceReferenceSource.recorded.rawValue {
+            return app.t("settings.voice.recordedBadge")
+                .replacingOccurrences(of: "{seconds}", with: seconds)
+        }
+        return app.t("settings.voice.recordCurrent")
+            .replacingOccurrences(of: "{seconds}", with: seconds)
+    }
+
     private var modelOptions: [String] {
         var options = app.settingsStore.settings.llmAvailableModels
         let current = app.settingsStore.settings.llmModel
@@ -1021,13 +1083,26 @@ struct SettingsView: View {
         panel.message = app.t("settings.voice.importPanel")
         panel.prompt = app.t("settings.voice.import")
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        pendingImportURL = url
+        guard FileManager.default.isReadableFile(atPath: url.path) else {
+            recordingError = AppError(
+                .audio, 11,
+                messageKey: "error.audio.referenceImport",
+                detail: url.path
+            )
+            return
+        }
         importScript = ""
-        showImportSheet = true
+        // Present after the open panel has fully ended its modal session.
+        // Presenting in the same run-loop turn was dropping the sheet and
+        // leaving the settings window looking as if nothing was selected.
+        DispatchQueue.main.async {
+            pendingSample = PendingVoiceSample(url: url)
+        }
     }
 
     private func performVoiceImport() {
-        guard let source = pendingImportURL else { return }
+        guard let sample = pendingSample else { return }
+        let source = sample.url
         let script = importScript.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             let duration = try VoiceReferenceImporter.importSample(
@@ -1038,23 +1113,31 @@ struct SettingsView: View {
             )
             app.settingsStore.settings.voiceRefPath = appOwnedReferenceAudioURL.path
             app.settingsStore.settings.voiceRefTextPath = appOwnedReferenceTextURL.path
+            app.settingsStore.settings.voiceRefSource = VoiceReferenceSource.imported.rawValue
+            app.settingsStore.settings.voiceRefSourceName = source.lastPathComponent
+            app.settingsStore.settings.voiceRefUpdatedAt = Date().timeIntervalSince1970
             loadedScriptPath = appOwnedReferenceTextURL.path
-            refScript = script.isEmpty ? app.t("settings.voice.recordScriptDefault") : script
+            // Keep the editor equal to what was written to ref.txt. An empty
+            // transcript is valid for cloning and must not be replaced with
+            // unrelated sample text.
+            refScript = script
             importNotice = app.t("settings.voice.importDone")
                 .replacingOccurrences(of: "{seconds}", with: String(format: "%.1f", duration))
+            importError = nil
+            recordingError = nil
+            voiceRecorder.clearOutcome()
             app.logger.info("Settings", "voice sample imported · \(String(format: "%.1f", duration))s")
+            pendingSample = nil
         } catch let error as AppError {
-            recordingError = error
+            importError = error
             app.logger.warn("Settings", "voice sample import failed: \(error.detail)")
         } catch {
-            recordingError = AppError(
+            importError = AppError(
                 .audio, 11,
                 messageKey: "error.audio.referenceImport",
                 detail: error.localizedDescription
             )
         }
-        pendingImportURL = nil
-        showImportSheet = false
     }
 
     // MARK: Tests
@@ -1140,6 +1223,10 @@ struct SettingsView: View {
         if let text = try? String(contentsOfFile: path, encoding: .utf8),
            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             refScript = text
+        } else if referenceExists {
+            // A reference can be imported without a transcript; showing the
+            // generic recording script there would misrepresent the sample.
+            refScript = ""
         } else {
             refScript = app.t("settings.voice.recordScriptDefault")
         }
@@ -1242,6 +1329,16 @@ struct SettingsView: View {
     }
 }
 
+// MARK: - PendingVoiceSample
+
+/// A picked sample file, identified so `.sheet(item:)` presents exactly once
+/// per file and always carries its URL. A bare `Bool` + optional URL could show
+/// an empty sheet when the panel and the sheet overlapped.
+private struct PendingVoiceSample: Identifiable, Equatable {
+    let id = UUID()
+    let url: URL
+}
+
 // MARK: - VoiceSampleImportSheet
 
 /// Optional transcript for a sample picked from disk. A matching transcript
@@ -1251,28 +1348,76 @@ private struct VoiceSampleImportSheet: View {
     @EnvironmentObject private var app: AppState
 
     let fileName: String
+    let sampleURL: URL?
     @Binding var script: String
+    @Binding var importError: AppError?
     let onCancel: () -> Void
     let onImport: () -> Void
+
+    @State private var phase: Phase = .idle
+    @State private var transcribeTask: Task<Void, Never>?
+    @StateObject private var playback = ImportSamplePlayback()
+
+    private enum Phase: Equatable {
+        case idle
+        case running
+        case filled
+        case skipped
+        case failed(String)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(app.t("settings.voice.importTitle"))
                 .font(.headline)
-            Text(fileName)
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            HStack(spacing: 8) {
+                Text(fileName)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
+                Button {
+                    if let sampleURL {
+                        playback.toggle(url: sampleURL)
+                    }
+                } label: {
+                    Label(
+                        playback.isPlaying
+                            ? app.t("settings.voice.importStop")
+                            : app.t("settings.voice.importPlay"),
+                        systemImage: playback.isPlaying ? "stop.circle.fill" : "play.circle"
+                    )
+                }
+                .controlSize(.small)
+                .disabled(sampleURL == nil)
+                .help(app.t("settings.voice.importPlayHint"))
+            }
+            if playback.failed {
+                Label(app.t("settings.voice.importPlayFailed"), systemImage: "speaker.slash.fill")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
             Text(app.t("settings.voice.importScriptHint"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            statusRow
             TextEditor(text: $script)
                 .font(.system(size: 12))
                 .frame(minHeight: 64, maxHeight: 96)
                 .padding(4)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
+            if let importError {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "xmark.octagon.fill")
+                        .foregroundStyle(.red)
+                    Text(app.localizedError(importError))
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             HStack {
                 Spacer()
                 Button(app.t("common.cancel"), action: onCancel)
@@ -1283,6 +1428,123 @@ private struct VoiceSampleImportSheet: View {
         }
         .padding(18)
         .frame(width: 420)
+        .onAppear { startTranscription() }
+        .onDisappear {
+            transcribeTask?.cancel()
+            playback.stop()
+        }
+    }
+
+    @ViewBuilder
+    private var statusRow: some View {
+        switch phase {
+        case .idle:
+            EmptyView()
+        case .running:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text(app.t("settings.voice.transcribe.running"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        case .filled:
+            Label(app.t("settings.voice.transcribe.filled"), systemImage: "checkmark.circle.fill")
+                .font(.caption)
+                .foregroundStyle(.green)
+        case .skipped:
+            Label(app.t("settings.voice.transcribe.skipped"), systemImage: "text.cursor")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        case .failed(let message):
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Button(app.t("settings.voice.transcribe.retry")) { startTranscription() }
+                    .controlSize(.small)
+            }
+        }
+    }
+
+    /// Fills the script only when it is still empty: anything the user typed
+    /// (before or during transcription) wins over the recognizer.
+    private func startTranscription() {
+        guard let sampleURL else { return }
+        transcribeTask?.cancel()
+        phase = .running
+        transcribeTask = Task { @MainActor in
+            let outcome = await WhisperTranscriber.transcribe(fileURL: sampleURL)
+            guard !Task.isCancelled else { return }
+            switch outcome {
+            case .text(let text):
+                if script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    script = text
+                    phase = .filled
+                } else {
+                    phase = .skipped
+                }
+            case .failure(let failure):
+                phase = .failed(app.t(failure.messageKey))
+            }
+        }
+    }
+}
+
+// MARK: - ImportSamplePlayback
+
+/// Plays the sample picked for import, so the auto-filled transcript can be
+/// checked by ear before it becomes the app-owned reference.
+@MainActor
+private final class ImportSamplePlayback: NSObject, ObservableObject {
+    @Published private(set) var isPlaying = false
+    @Published private(set) var failed = false
+
+    private var player: AVAudioPlayer?
+
+    func toggle(url: URL) {
+        if isPlaying {
+            stop()
+            return
+        }
+        failed = false
+        do {
+            let player = try AVAudioPlayer(contentsOf: url)
+            player.delegate = self
+            player.prepareToPlay()
+            guard player.play() else {
+                failed = true
+                return
+            }
+            self.player = player
+            isPlaying = true
+        } catch {
+            failed = true
+        }
+    }
+
+    func stop() {
+        player?.stop()
+        player = nil
+        isPlaying = false
+    }
+}
+
+extension ImportSamplePlayback: AVAudioPlayerDelegate {
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor [weak self] in
+            self?.isPlaying = false
+        }
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        Task { @MainActor [weak self] in
+            self?.isPlaying = false
+            self?.failed = true
+        }
     }
 }
 
