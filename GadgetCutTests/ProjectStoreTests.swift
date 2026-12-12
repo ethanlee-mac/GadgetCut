@@ -98,6 +98,80 @@ final class ProjectStoreTests: XCTestCase {
         }
     }
 
+    func testAspectSnapshotsRoundTripTheirOwnIntroOutroAndBGM() throws {
+        let wideIntro = try write("wide-intro.mp4", "wide intro")
+        let tallIntro = try write("tall-intro.mp4", "tall intro")
+        let tallOutro = try write("tall-outro.mp4", "tall outro")
+        let tallBGM = try write("tall-music.mp3", "tall bgm")
+        var project = Project(
+            title: "Split package",
+            products: [],
+            scenes: [Scene(kind: .hook, text: "wide", duration: 2)]
+        )
+        project.aspect = .landscape
+        project.intro = MediaAsset(localPath: wideIntro.path, kind: .video)
+        project.aspectContents = [
+            Aspect.portrait.rawValue: AspectContent(
+                scenes: [Scene(kind: .hook, text: "tall", duration: 2)],
+                intro: MediaAsset(localPath: tallIntro.path, kind: .video),
+                outro: MediaAsset(localPath: tallOutro.path, kind: .video),
+                bgm: BGMRef(path: tallBGM.path)
+            )
+        ]
+        let package = root.appendingPathComponent("Split package.gadgetcut", isDirectory: true)
+
+        try store.save(project, to: package)
+
+        let json = try String(contentsOf: package.appendingPathComponent("project.json"), encoding: .utf8)
+        XCTAssertTrue(json.contains("\"media/\(Aspect.portrait.rawValue)-intro-"))
+        XCTAssertTrue(json.contains("\"media/\(Aspect.portrait.rawValue)-outro-"))
+        XCTAssertTrue(json.contains("\"media/\(Aspect.portrait.rawValue)-bgm-"))
+        XCTAssertFalse(json.contains(root.path), "snapshots must not store absolute source paths")
+
+        let loaded = try store.load(from: package)
+        XCTAssertEqual(loaded.aspectContents?[Aspect.portrait.rawValue]?.scenes.first?.text, "tall")
+        let intro = try XCTUnwrap(loaded.aspectContents?[Aspect.portrait.rawValue]?.intro?.localPath)
+        let outro = try XCTUnwrap(loaded.aspectContents?[Aspect.portrait.rawValue]?.outro?.localPath)
+        let bgm = try XCTUnwrap(loaded.aspectContents?[Aspect.portrait.rawValue]?.bgm?.path)
+        XCTAssertEqual(try String(contentsOfFile: intro, encoding: .utf8), "tall intro")
+        XCTAssertEqual(try String(contentsOfFile: outro, encoding: .utf8), "tall outro")
+        XCTAssertEqual(try String(contentsOfFile: bgm, encoding: .utf8), "tall bgm")
+        XCTAssertEqual(try String(contentsOfFile: XCTUnwrap(loaded.intro?.localPath), encoding: .utf8), "wide intro")
+    }
+
+    func testLoadRefreshesStaleSnapshotOfTheActiveRatio() throws {
+        var project = Project(
+            title: "Stale snapshot",
+            products: [],
+            scenes: [Scene(kind: .hook, text: "latest", duration: 2)]
+        )
+        project.aspect = .portrait
+        project.aspectContents = [
+            Aspect.portrait.rawValue: AspectContent(
+                scenes: [Scene(kind: .hook, text: "older", duration: 2)],
+                intro: nil,
+                outro: nil,
+                bgm: nil
+            )
+        ]
+        let package = root.appendingPathComponent("Stale snapshot.gadgetcut", isDirectory: true)
+        try manager.createDirectory(at: package, withIntermediateDirectories: true)
+        // Write project.json directly: save() refreshes the active snapshot,
+        // so it cannot reproduce a package left behind by an older build.
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(project).write(to: package.appendingPathComponent("project.json"))
+
+        let loaded = try store.load(from: package)
+
+        XCTAssertEqual(loaded.scenes.first?.text, "latest")
+        XCTAssertEqual(
+            loaded.aspectContents?[Aspect.portrait.rawValue]?.scenes.first?.text,
+            "latest",
+            "the snapshot of the active ratio must follow the live edit"
+        )
+    }
+
     func testReplacingIntroWithSameExtensionUsesNewFile() throws {
         let first = try write("intro-a.mp4", "first intro")
         let second = try write("intro-b.mp4", "second intro")

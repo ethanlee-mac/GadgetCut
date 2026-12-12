@@ -61,9 +61,8 @@ final class AppModel: ObservableObject {
     /// restores the ratio the user exported it with.
     @Published var aspect: Aspect = .landscape {
         didSet {
-            guard var project, project.aspect != aspect else { return }
-            project.aspect = aspect
-            self.project = project
+            guard !isRestoringAspect else { return }
+            switchAspect(from: oldValue)
         }
     }
     @Published var playhead: Double = 0
@@ -121,6 +120,14 @@ final class AppModel: ObservableObject {
     private var importGeneration = 0
     private var scriptGeneration = 0
     private var mediaTask: Task<Void, Never>?
+    /// Film content at the moment the current ratio was entered. A ratio is
+    /// only snapshotted when the user actually changed something before
+    /// switching away, so simply flipping ratios never creates two copies.
+    private var aspectEntryContent: AspectContent?
+    private var aspectEntryRatio: Aspect?
+    /// Set while `openProject` restores the saved ratio: the loaded live fields
+    /// already belong to that ratio and must not be treated as an edit.
+    private var isRestoringAspect = false
 
     convenience init() {
         self.init(
@@ -440,6 +447,7 @@ final class AppModel: ObservableObject {
         // A new import keeps the ratio the user is currently working in.
         newProject.aspect = aspect
         project = newProject
+        resetAspectTracking()
         sourceName = RoundupBuilder.sourceName(productCount: products.count, language: settingsStore.language)
         sourceURL = nil
         selectedImportProductID = products.first?.id
@@ -534,6 +542,7 @@ final class AppModel: ObservableObject {
         ]
         newProject.outputFolder = settingsStore.settings.outputFolder
         project = newProject
+        resetAspectTracking()
         roundupURLs = []
         selectedImportProductID = product.id
         sourceName = sourceName ?? payload.resolvedTitle
@@ -1583,7 +1592,12 @@ final class AppModel: ObservableObject {
             flushAutosave()
             resetTransientState()
             project = loaded
+            // The saved ratio is part of the document: the live fields already
+            // belong to it, so this assignment must not snapshot anything.
+            isRestoringAspect = true
             aspect = loaded.aspect
+            isRestoringAspect = false
+            resetAspectTracking()
             projectURL = url
             step = .compose
             selectedSceneID = loaded.scenes.first?.id
@@ -1597,6 +1611,52 @@ final class AppModel: ObservableObject {
             banner = appError
             logger.error("Store", "\(appError.code) \(error.localizedDescription)")
         }
+    }
+
+    // MARK: Ratio content
+
+    /// Copy-on-write ratio switch.
+    ///
+    /// The live scenes/intro/outro/BGM always belong to `aspect`. When the
+    /// outgoing ratio changed since it was entered, its content is snapshotted
+    /// under that ratio. The entering ratio restores its own snapshot when it
+    /// has one; otherwise it inherits the live content, which is how a fresh
+    /// project fills both sizes from one script.
+    private func switchAspect(from old: Aspect) {
+        guard var project else {
+            resetAspectTracking()
+            return
+        }
+        if aspectEntryRatio == old,
+           let entry = aspectEntryContent,
+           project.liveContent != entry {
+            var contents = project.aspectContents ?? [:]
+            contents[old.rawValue] = project.liveContent
+            // The entering ratio had no snapshot, so its last content is the
+            // shared baseline from before this ratio diverged. Persist that
+            // baseline instead of letting the outgoing edits leak into it.
+            if contents[aspect.rawValue] == nil {
+                contents[aspect.rawValue] = entry
+            }
+            project.aspectContents = contents
+            logger.info("Aspect", "snapshot \(old.rawValue) · \(project.scenes.count) scenes")
+        }
+        if let content = project.aspectContents?[aspect.rawValue] {
+            project.apply(content)
+            logger.info("Aspect", "restore \(aspect.rawValue) · \(content.scenes.count) scenes")
+        }
+        project.aspect = aspect
+        self.project = project
+        aspectEntryRatio = aspect
+        aspectEntryContent = project.liveContent
+    }
+
+    /// Marks the current live content as the baseline for the active ratio.
+    /// Called after creating or opening a document so the first switch only
+    /// snapshots real edits.
+    private func resetAspectTracking() {
+        aspectEntryRatio = project?.aspect
+        aspectEntryContent = project?.liveContent
     }
 
     // MARK: Thumbnail studio

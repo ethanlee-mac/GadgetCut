@@ -48,6 +48,20 @@ final class ProjectStore {
             bgm.path = packaged
             copy.bgm = bgm
         }
+        // The live fields are the active ratio's latest edit. Refresh its
+        // snapshot before packaging so a stale one cannot win on the next
+        // switch after reopening the package.
+        copy.syncActiveAspectSnapshot()
+        // Ratios that diverged keep their own intro/outro/BGM. They live in
+        // the same media folder; hashed names keep different files apart.
+        if var contents = copy.aspectContents {
+            for key in Array(contents.keys) {
+                guard var content = contents[key] else { continue }
+                try package(&content, in: mediaDir, prefix: key)
+                contents[key] = content
+            }
+            copy.aspectContents = contents
+        }
 
         copy.updatedAt = Date()
         let data = try encoder.encode(copy)
@@ -94,6 +108,17 @@ final class ProjectStore {
             bgm.path = absolute(bgm.path, root: root)
             project.bgm = bgm
         }
+        if var contents = project.aspectContents {
+            for key in Array(contents.keys) {
+                guard var content = contents[key] else { continue }
+                absolutize(&content, root: root)
+                contents[key] = content
+            }
+            project.aspectContents = contents
+        }
+        // The live fields hold the active ratio's newest edit; a snapshot
+        // written by an earlier switch may lag behind them.
+        project.syncActiveAspectSnapshot()
         return project
     }
 
@@ -115,6 +140,41 @@ final class ProjectStore {
         guard let localPath = asset.localPath,
               let packaged = try packagedPath(for: localPath, in: mediaDir, prefix: prefix) else { return }
         asset.localPath = packaged
+    }
+
+    /// Packages the assets of one ratio's snapshot. The prefix carries the
+    /// ratio key so 16:9 and 9:16 intros with the same file name stay legible.
+    private func package(_ content: inout AspectContent, in mediaDir: URL, prefix: String) throws {
+        if var intro = content.intro {
+            try package(&intro, in: mediaDir, prefix: "\(prefix)-intro")
+            content.intro = intro
+        }
+        if var outro = content.outro {
+            try package(&outro, in: mediaDir, prefix: "\(prefix)-outro")
+            content.outro = outro
+        }
+        if var bgm = content.bgm,
+           let packaged = try packagedPath(for: bgm.path, in: mediaDir, prefix: "\(prefix)-bgm") {
+            bgm.path = packaged
+            content.bgm = bgm
+        }
+    }
+
+    /// Turns package-relative paths in one ratio's snapshot back into absolute
+    /// paths. Absolute paths (autosave snapshots) pass through unchanged.
+    private func absolutize(_ content: inout AspectContent, root: URL) {
+        if var intro = content.intro, let path = intro.localPath {
+            intro.localPath = absolute(path, root: root)
+            content.intro = intro
+        }
+        if var outro = content.outro, let path = outro.localPath {
+            outro.localPath = absolute(path, root: root)
+            content.outro = outro
+        }
+        if var bgm = content.bgm {
+            bgm.path = absolute(bgm.path, root: root)
+            content.bgm = bgm
+        }
     }
 
     /// Returns the package-relative path for `sourcePath`, copying the file when

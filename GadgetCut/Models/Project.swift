@@ -845,6 +845,19 @@ struct ThumbnailDesign: Identifiable, Codable, Equatable {
     }
 }
 
+/// The editable film content that can differ between 16:9 and 9:16.
+///
+/// A new project stores nothing here, so both ratios show the same scenes,
+/// intro and outro. Once one ratio is edited, AppModel snapshots it under that
+/// ratio's key; the other ratio keeps either its own snapshot or the shared
+/// live fields. This is copy-on-write, not two empty projects.
+struct AspectContent: Codable, Equatable {
+    var scenes: [Scene]
+    var intro: MediaAsset?
+    var outro: MediaAsset?
+    var bgm: BGMRef?
+}
+
 struct Project: Identifiable, Codable, Equatable {
     var schemaVersion: Int = 1
     var id = UUID()
@@ -870,6 +883,10 @@ struct Project: Identifiable, Codable, Equatable {
     var intro: MediaAsset?
     var outro: MediaAsset?
     var bgm: BGMRef?
+    /// Per-ratio edits keyed by `Aspect.rawValue`. The live fields above are
+    /// used for `aspect`; entries here hold ratios that diverged. Missing key
+    /// means "same as the live fields", which is how a fresh project starts.
+    var aspectContents: [String: AspectContent]?
     /// Transition sounds and beat snapping. Optional so projects saved before
     /// P1-4 decode with both features off.
     var sfx: TransitionSFXSettings?
@@ -894,26 +911,84 @@ struct Project: Identifiable, Codable, Equatable {
 
     var product: Product? { products.first }
 
+    // MARK: Per-ratio content
+
+    /// Snapshot of the fields a ratio can edit independently.
+    var liveContent: AspectContent {
+        AspectContent(scenes: scenes, intro: intro, outro: outro, bgm: bgm)
+    }
+
+    mutating func apply(_ content: AspectContent) {
+        scenes = content.scenes
+        intro = content.intro
+        outro = content.outro
+        bgm = content.bgm
+    }
+
+    /// The film as it should play for `ratio`: its own snapshot when that
+    /// ratio diverged, otherwise the shared live content (auto-filled).
+    func resolved(for ratio: Aspect) -> Project {
+        var copy = self
+        copy.aspect = ratio
+        if ratio.rawValue != aspect.rawValue,
+           let content = aspectContents?[ratio.rawValue] {
+            copy.apply(content)
+        }
+        return copy
+    }
+
+    /// Whether `ratio` already has edits separate from the live film.
+    func hasDedicatedContent(for ratio: Aspect) -> Bool {
+        aspectContents?[ratio.rawValue] != nil
+    }
+
+    /// Keeps the active ratio's snapshot in step with the live fields. The
+    /// live fields are authoritative while a ratio is open; a snapshot left
+    /// behind by an earlier switch would otherwise restore older edits after
+    /// the project is reopened.
+    mutating func syncActiveAspectSnapshot() {
+        guard var contents = aspectContents else { return }
+        contents[aspect.rawValue] = liveContent
+        aspectContents = contents
+    }
+
     /// Copies the project and swaps the hook/CTA narration for one combination.
     /// The copy keeps the project id; the export queue separates jobs by their
     /// variant label instead.
     func applyingVariant(hookIndex: Int, ctaIndex: Int) -> Project {
         var copy = self
         guard var set = copy.variants else { return copy }
-        if set.hooks.indices.contains(hookIndex),
-           let sceneIndex = copy.scenes.firstIndex(where: { $0.effectiveRole == .hook }) {
-            copy.scenes[sceneIndex].text = String(set.hooks[hookIndex].prefix(80))
-            copy.scenes[sceneIndex].duration = copy.scenes[sceneIndex].estimatedDuration
-        }
-        if set.ctas.indices.contains(ctaIndex),
-           let sceneIndex = copy.scenes.firstIndex(where: { $0.effectiveRole == .cta }) {
-            copy.scenes[sceneIndex].text = String(set.ctas[ctaIndex].prefix(80))
-            copy.scenes[sceneIndex].duration = copy.scenes[sceneIndex].estimatedDuration
+        let hook = set.hooks.indices.contains(hookIndex) ? String(set.hooks[hookIndex].prefix(80)) : nil
+        let cta = set.ctas.indices.contains(ctaIndex) ? String(set.ctas[ctaIndex].prefix(80)) : nil
+        Self.applyVariantText(hook: hook, cta: cta, to: &copy.scenes)
+        // A ratio with its own snapshot has its own hook/CTA scenes. The
+        // variant batch must swap those too, or 9:16 would export the
+        // original wording while 16:9 exports H1C2.
+        if var contents = copy.aspectContents {
+            for key in Array(contents.keys) {
+                guard var content = contents[key] else { continue }
+                Self.applyVariantText(hook: hook, cta: cta, to: &content.scenes)
+                contents[key] = content
+            }
+            copy.aspectContents = contents
         }
         set.selectedHook = min(max(hookIndex, 0), max(set.hooks.count - 1, 0))
         set.selectedCTA = min(max(ctaIndex, 0), max(set.ctas.count - 1, 0))
         copy.variants = set
         return copy
+    }
+
+    private static func applyVariantText(hook: String?, cta: String?, to scenes: inout [Scene]) {
+        if let hook,
+           let index = scenes.firstIndex(where: { $0.effectiveRole == .hook }) {
+            scenes[index].text = hook
+            scenes[index].duration = scenes[index].estimatedDuration
+        }
+        if let cta,
+           let index = scenes.firstIndex(where: { $0.effectiveRole == .cta }) {
+            scenes[index].text = cta
+            scenes[index].duration = scenes[index].estimatedDuration
+        }
     }
 
     /// Keeps the variant list in sync when the hook or CTA scene is edited by

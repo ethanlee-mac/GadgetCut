@@ -91,6 +91,46 @@ final class AppModelDocumentTests: XCTestCase {
         XCTAssertEqual(model.project?.aspect, .landscape)
     }
 
+    func testEditedRatioKeepsItsScenesAndTheOtherRatioKeepsTheOriginal() {
+        let model = makeModel()
+        model.project = Project(
+            title: "비율 분리",
+            products: [],
+            scenes: [Scene(kind: .hook, text: "가로 대본", duration: 2)]
+        )
+
+        model.aspect = .portrait
+        XCTAssertEqual(model.project?.scenes.first?.text, "가로 대본", "a fresh project fills both ratios from one script")
+        XCTAssertNil(model.project?.aspectContents, "merely opening the other ratio is not an edit")
+
+        model.project?.scenes[0].text = "세로 대본"
+
+        model.aspect = .landscape
+        XCTAssertEqual(model.project?.scenes.first?.text, "가로 대본", "9:16 edits must not leak into 16:9")
+        XCTAssertEqual(model.project?.aspectContents?[Aspect.portrait.rawValue]?.scenes.first?.text, "세로 대본")
+        XCTAssertEqual(model.project?.aspectContents?[Aspect.landscape.rawValue]?.scenes.first?.text, "가로 대본")
+
+        model.aspect = .portrait
+        XCTAssertEqual(model.project?.scenes.first?.text, "세로 대본", "returning to 9:16 restores its own edit")
+    }
+
+    func testSwitchingRatiosWithoutEditsKeepsOneSharedScript() {
+        let model = makeModel()
+        model.project = Project(
+            title: "공유 대본",
+            products: [],
+            scenes: [Scene(kind: .hook, text: "공유", duration: 2)]
+        )
+
+        for _ in 0..<3 {
+            model.aspect = .portrait
+            model.aspect = .landscape
+        }
+
+        XCTAssertNil(model.project?.aspectContents, "switching without edits must not fork the content")
+        XCTAssertEqual(model.project?.scenes.first?.text, "공유")
+    }
+
     func testResetToEmptyDetachesThePackageAndRestoresLandscape() throws {
         let model = makeModel()
         let url = try makePackage("정리", aspect: .portrait, scenes: [Scene(kind: .hook, text: "t", duration: 2)])
