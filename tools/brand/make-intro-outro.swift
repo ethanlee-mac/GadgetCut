@@ -7,14 +7,16 @@
 //   swift tools/brand/make-intro-outro.swift [output-directory]
 //
 // Output (default ~/Pictures/GadgetCut/brand):
-//   intro-gift-to-me-1920x1080.mp4   3.0 s, title card with copy
-//   outro-gift-to-me-1920x1080.mp4   3.5 s, subscribe CTA
-//   card-intro-bg-1920x1080.mp4      2.0 s, no text (app Intro slot)
-//   card-outro-bg-1920x1080.mp4      2.5 s, no text (app Outro slot)
+//   intro-gift-to-me-1920x1080.mp4   3.0 s, title card with copy + stinger
+//   outro-gift-to-me-1920x1080.mp4   3.5 s, subscribe CTA + stinger
+//   intro-gift-to-me-1080x1920.mp4   3.0 s, Shorts/mobile cut
+//   outro-gift-to-me-1080x1920.mp4   3.5 s, Shorts/mobile cut
+//   card-intro-bg-*.mp4 / card-outro-bg-*.mp4  no text, no audio (app slots)
 //
 // The "card" clips exist because FrameComposer paints its own kicker /
 // headline / subline over media backgrounds; text would double up. Lengths
-// match the 2.0 s intro and 2.5 s outro cards.
+// match the 2.0 s intro and 2.5 s outro cards. They stay silent because the
+// app mixes its own BGM over the cards.
 
 import AVFoundation
 import AppKit
@@ -82,6 +84,16 @@ func textWidth(_ text: String, font: NSFont, tracking: CGFloat = 0) -> CGFloat {
 
 func textHeight(_ text: String, font: NSFont) -> CGFloat {
     NSAttributedString(string: text, attributes: [.font: font]).size().height
+}
+
+/// Shrinks a font until the line fits `maxWidth`. Portrait uses this so the
+/// long subline never clips on a 1080-wide frame.
+func fitted(_ text: String, font: NSFont, maxWidth: CGFloat,
+            tracking: CGFloat = 0) -> NSFont {
+    let width = textWidth(text, font: font, tracking: tracking)
+    guard width > maxWidth, width > 0 else { return font }
+    let size = font.pointSize * maxWidth / width
+    return NSFont(descriptor: font.fontDescriptor, size: size) ?? font
 }
 
 func drawText(_ text: String, font: NSFont, color: NSColor,
@@ -379,22 +391,33 @@ func makePalettes() -> (amazon: PlanePalette, ali: PlanePalette, ebay: PlanePale
     return (amazon, ali, ebay)
 }
 
+/// Portrait clips scale from width so the three planes still fit; landscape
+/// clips keep the original height-based scale.
+func isPortrait(_ w: CGFloat, _ h: CGFloat) -> Bool { h > w }
+
+func designScale(w: CGFloat, h: CGFloat) -> CGFloat {
+    isPortrait(w, h) ? w / 1080 : h / 1080
+}
+
 /// Gift box rect in the current scale (bottom-left origin).
+/// Portrait sits a little higher so the take-off arc has room above it.
 func giftRect(w: CGFloat, h: CGFloat) -> CGRect {
-    let k = h / 1080
+    let k = designScale(w: w, h: h)
     let size = 320 * k
-    return CGRect(x: w / 2 - size / 2, y: 48 * k, width: size, height: size)
+    let bottom = isPortrait(w, h) ? h * 0.165 : 48 * k
+    return CGRect(x: w / 2 - size / 2, y: bottom, width: size, height: size)
 }
 
 func planeMarks(w: CGFloat, h: CGFloat) -> [PlaneMark] {
-    let k = h / 1080
+    let k = designScale(w: w, h: h)
     let p = makePalettes()
+    let sideY = isPortrait(w, h) ? h * 0.50 : 575 * k
     return [
-        PlaneMark(palette: p.amazon, mark: CGPoint(x: w / 2 - 300 * k, y: 575 * k),
+        PlaneMark(palette: p.amazon, mark: CGPoint(x: w / 2 - 300 * k, y: sideY),
                   angle: 0.62, length: 200 * k, delay: 0.45),
-        PlaneMark(palette: p.ali, mark: CGPoint(x: w / 2, y: 640 * k),
+        PlaneMark(palette: p.ali, mark: CGPoint(x: w / 2, y: sideY + 65 * k),
                   angle: 0, length: 215 * k, delay: 0.58),
-        PlaneMark(palette: p.ebay, mark: CGPoint(x: w / 2 + 300 * k, y: 575 * k),
+        PlaneMark(palette: p.ebay, mark: CGPoint(x: w / 2 + 300 * k, y: sideY),
                   angle: -0.62, length: 200 * k, delay: 0.71),
     ]
 }
@@ -407,11 +430,13 @@ func lerp(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
 /// Outro: hold the mark, then climb off the top of the frame.
 func planeState(_ item: PlaneMark, kind: ClipKind, t: CGFloat, w: CGFloat, h: CGFloat)
     -> (center: CGPoint, angle: CGFloat, progress: CGFloat) {
-    let k = h / 1080
+    let k = designScale(w: w, h: h)
+    let box = giftRect(w: w, h: h)
     switch kind {
     case .intro:
         let p = easeOutCubic(seg(t, item.delay, 0.95))
-        let start = CGPoint(x: w / 2 + (item.mark.x - w / 2) * 0.25, y: 200 * k)
+        let start = CGPoint(x: w / 2 + (item.mark.x - w / 2) * 0.25,
+                            y: box.minY + 150 * k)
         let center = lerp(start, item.mark, p)
         return (center, item.angle * p, p)
     case .outro:
@@ -425,40 +450,57 @@ func planeState(_ item: PlaneMark, kind: ClipKind, t: CGFloat, w: CGFloat, h: CG
 }
 
 func drawCopy(w: CGFloat, h: CGFloat, t: CGFloat, kind: ClipKind) {
-    let k = h / 1080
+    let k = designScale(w: w, h: h)
+    let portrait = isPortrait(w, h)
     let cx = w / 2
-    let kickerFont = latin(38 * k)
-    let headlineFont = korean(112 * k)
-    let subFont = korean(33 * k, heavy: false)
+    let kickerFont = latin((portrait ? 34 : 38) * k)
+    let headlineFont = korean((portrait ? 104 : 112) * k)
+    let subFont = korean((portrait ? 30 : 33) * k, heavy: false)
+
+    // Portrait stacks copy in the upper band and leaves the lower half to the
+    // gift and the take-off arc; landscape keeps the wide banner arrangement.
+    let kickerY = portrait ? h * 0.838 : 1008 * k
+    let headlineY = portrait ? h * 0.752 : 862 * k
+    let subY = portrait ? h * 0.696 : 796 * k
 
     switch kind {
     case .intro:
         let kickerA = easeOutCubic(seg(t, 1.25, 0.45))
         let headlineA = easeOutCubic(seg(t, 1.37, 0.45))
         let subA = easeOutCubic(seg(t, 1.50, 0.45))
+        let headlineF = fitted("직구로 가능한 지구", font: headlineFont,
+                               maxWidth: w * 0.88, tracking: 1)
+        let subF = fitted("Amazon · AliExpress · eBay 3사 가격 비교",
+                          font: subFont, maxWidth: w * 0.88, tracking: 0.4)
         drawCenteredLine("GIFT TO ME", font: kickerFont,
                          color: goldColor.withAlphaComponent(kickerA),
-                         cx: cx, y: 1008 * k + (1 - kickerA) * 16 * k, tracking: 14 * k)
-        drawTwoTone("직구로 가능한 ", "지구", font: headlineFont,
+                         cx: cx, y: kickerY + (1 - kickerA) * 16 * k, tracking: 14 * k)
+        drawTwoTone("직구로 가능한 ", "지구", font: headlineF,
                     headColor: creamColor.withAlphaComponent(headlineA),
                     tailColor: goldColor.withAlphaComponent(headlineA),
-                    cx: cx, y: 862 * k + (1 - headlineA) * 18 * k, tracking: 1)
-        drawCenteredLine("Amazon · AliExpress · eBay 3사 가격 비교", font: subFont,
+                    cx: cx, y: headlineY + (1 - headlineA) * 18 * k, tracking: 1)
+        drawCenteredLine("Amazon · AliExpress · eBay 3사 가격 비교", font: subF,
                          color: creamColor.withAlphaComponent(0.72 * subA),
-                         cx: cx, y: 796 * k + (1 - subA) * 16 * k, tracking: 0.4)
+                         cx: cx, y: subY + (1 - subA) * 16 * k, tracking: 0.4)
     case .outro:
         let kickerA = easeOutCubic(seg(t, 0.10, 0.35))
         let headlineA = easeOutCubic(seg(t, 1.15, 0.5))
         let subA = easeOutCubic(seg(t, 1.30, 0.5))
+        let headlineF = fitted("다음 상품에서 또 만나요",
+                               font: korean((portrait ? 80 : 100) * k),
+                               maxWidth: w * 0.88, tracking: 1)
+        let subF = fitted("구독과 알림 설정은 큰 힘이 됩니다",
+                          font: subFont, maxWidth: w * 0.88, tracking: 0.4)
         drawCenteredLine("GIFT TO ME", font: kickerFont,
                          color: goldColor.withAlphaComponent(kickerA),
-                         cx: cx, y: 1008 * k, tracking: 14 * k)
-        drawCenteredLine("다음 상품에서 또 만나요", font: korean(100 * k),
+                         cx: cx, y: kickerY, tracking: 14 * k)
+        drawCenteredLine("다음 상품에서 또 만나요", font: headlineF,
                          color: creamColor.withAlphaComponent(headlineA),
-                         cx: cx, y: 870 * k + (1 - headlineA) * 18 * k, tracking: 1)
-        drawCenteredLine("구독과 알림 설정은 큰 힘이 됩니다", font: subFont,
+                         cx: cx, y: (portrait ? h * 0.760 : 870 * k) + (1 - headlineA) * 18 * k,
+                         tracking: 1)
+        drawCenteredLine("구독과 알림 설정은 큰 힘이 됩니다", font: subF,
                          color: creamColor.withAlphaComponent(0.72 * subA),
-                         cx: cx, y: 796 * k + (1 - subA) * 16 * k, tracking: 0.4)
+                         cx: cx, y: subY + (1 - subA) * 16 * k, tracking: 0.4)
     }
 }
 
@@ -469,14 +511,14 @@ func drawScene(_ rep: NSBitmapImageRep, width: Int, height: Int, time: Double,
     let ctx = NSGraphicsContext.current!.cgContext
     let w = CGFloat(width)
     let h = CGFloat(height)
-    let k = h / 1080
+    let k = designScale(w: w, h: h)
     let t = CGFloat(time)
 
     drawBackdrop(ctx, w: w, h: h, t: t)
 
     let marks = planeMarks(w: w, h: h)
     let box = giftRect(w: w, h: h)
-    let trailStart = CGPoint(x: w / 2, y: 330 * k)
+    let trailStart = CGPoint(x: w / 2, y: box.minY + 290 * k)
 
     // Trails first: their start hides behind the box, which is drawn last.
     // The endpoint follows the plane so the dashes read as contrails stretching
@@ -490,6 +532,9 @@ func drawScene(_ rep: NSBitmapImageRep, width: Int, height: Int, time: Double,
     }
 
     for item in marks {
+        // Intro: keep each plane hidden inside the box until its launch, so the
+        // translucent gift pop does not reveal ghost planes.
+        if kind == .intro, t < item.delay { continue }
         let state = planeState(item, kind: kind, t: t, w: w, h: h)
         drawPlane(ctx, center: state.center, angle: state.angle,
                   length: item.length, palette: item.palette)
@@ -555,6 +600,244 @@ func drawScene(_ rep: NSBitmapImageRep, width: Int, height: Int, time: Double,
     NSGraphicsContext.restoreGraphicsState()
 }
 
+// MARK: - Stinger audio
+
+/// Deterministic white noise so re-renders produce the same file.
+struct RNG {
+    private var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+    mutating func next() -> Double {
+        state ^= state << 13
+        state ^= state >> 7
+        state ^= state << 17
+        return Double(state & 0xFFFFFF) / Double(0xFFFFFF) * 2 - 1
+    }
+}
+
+/// State-variable band-pass for the take-off whooshes.
+final class NoiseBand {
+    private var low = 0.0
+    private var band = 0.0
+    private var rng = RNG()
+
+    func sample(cutoff: Double, q: Double, sampleRate: Double) -> Double {
+        let f = 2 * sin(Double.pi * min(cutoff, sampleRate * 0.45) / sampleRate)
+        low += f * band
+        let high = rng.next() - low - q * band
+        band += f * high
+        return band
+    }
+}
+
+struct AudioTrack {
+    let sampleRate: Double
+    private(set) var left: [Float]
+    private(set) var right: [Float]
+
+    init(seconds: Double, sampleRate: Double = 44_100) {
+        self.sampleRate = sampleRate
+        let n = max(1, Int((seconds * sampleRate).rounded()))
+        left = [Float](repeating: 0, count: n)
+        right = [Float](repeating: 0, count: n)
+    }
+
+    /// Mixes one voice with constant-power pan (-1 left ... 1 right).
+    mutating func add(start: Double, duration: Double, gain: Double, pan: Double,
+                      voice: (Double) -> Double) {
+        let s0 = Int((start * sampleRate).rounded())
+        let n = Int((duration * sampleRate).rounded())
+        let gl = cos((pan + 1) * .pi / 4) * gain
+        let gr = sin((pan + 1) * .pi / 4) * gain
+        for i in 0..<n {
+            let idx = s0 + i
+            guard idx >= 0, idx < left.count else { continue }
+            let v = Float(voice(Double(i) / sampleRate))
+            left[idx] += v * Float(gl)
+            right[idx] += v * Float(gr)
+        }
+    }
+
+    /// Normalizes the peak to -1 dBFS, then fades the very start/end.
+    mutating func finish(fadeIn: Double = 0.02, fadeOut: Double = 0.25) {
+        var peak: Float = 0
+        for i in 0..<left.count {
+            peak = max(peak, abs(left[i]), abs(right[i]))
+        }
+        let target: Float = 0.89
+        let scale: Float = peak > 0 ? min(target / peak, 8) : 1
+        let fadeInN = Int(fadeIn * sampleRate)
+        let fadeOutN = Int(fadeOut * sampleRate)
+        for i in 0..<left.count {
+            var g: Float = scale
+            if i < fadeInN { g *= Float(i) / Float(max(fadeInN, 1)) }
+            let remain = left.count - i
+            if remain < fadeOutN { g *= Float(remain) / Float(max(fadeOutN, 1)) }
+            left[i] *= g
+            right[i] *= g
+        }
+    }
+}
+
+func padEnvelope(_ t: Double, _ dur: Double,
+                 attack: Double = 0.55, release: Double = 0.55) -> Double {
+    let a = min(max(t / attack, 0), 1)
+    let r = min(max((dur - t) / release, 0), 1)
+    let shaped = a * a * (3 - 2 * a)
+    return shaped * r
+}
+
+func padChord(_ freqs: [Double], t: Double, dur: Double) -> Double {
+    guard padEnvelope(t, dur) > 0 else { return 0 }
+    var sum = 0.0
+    for (i, f) in freqs.enumerated() {
+        let detune = i % 2 == 0 ? 1.0 : 1.0018
+        let weight = i == 0 ? 1.0 : 0.62
+        sum += sin(2 * .pi * f * detune * t) * weight
+    }
+    let tremolo = 1 + 0.06 * sin(2 * .pi * 0.35 * t)
+    return sum / Double(freqs.count) * padEnvelope(t, dur) * tremolo
+}
+
+func bellVoice(_ t: Double, base: Double, decay: Double = 4.0) -> Double {
+    let attack = min(t / 0.006, 1)
+    let env = exp(-t * decay) * attack
+    let body = sin(2 * .pi * base * t)
+    let second = 0.36 * sin(2 * .pi * base * 2.01 * t) * exp(-t * decay * 1.6)
+    let third = 0.14 * sin(2 * .pi * base * 3.02 * t) * exp(-t * decay * 2.6)
+    return (body + second + third) * env
+}
+
+/// Warm D-major pad, three take-off whooshes and a gift chime. Original
+/// synthesis only: no samples, so the file stays license-clean.
+func makeStinger(seconds: Double, kind: ClipKind) -> AudioTrack {
+    let rate = 44_100.0
+    var track = AudioTrack(seconds: seconds, sampleRate: rate)
+    let chord = [146.83, 220.00, 293.66, 369.99] // D3 A3 D4 F#4
+
+    track.add(start: 0, duration: seconds, gain: 0.085, pan: 0) { t in
+        padChord(chord, t: t, dur: seconds)
+    }
+    track.add(start: 0.05, duration: seconds - 0.05, gain: 0.05, pan: -0.25) { t in
+        let sub = sin(2 * .pi * 73.42 * t)
+        return sub * padEnvelope(t, seconds - 0.05, attack: 0.7, release: 0.6)
+    }
+
+    // Planes: left, center, right. Each launch gets a swept noise burst.
+    let launches: [(start: Double, pan: Double, top: Double)] = kind == .intro
+        ? [(0.45, -0.62, 5.2), (0.58, 0, 5.8), (0.71, 0.62, 5.2)]
+        : [(0.55, -0.62, 4.4), (0.68, 0, 5.0), (0.81, 0.62, 4.4)]
+    for launch in launches {
+        let duration = 0.85
+        let noise = NoiseBand()
+        track.add(start: launch.start, duration: duration, gain: 0.14,
+                  pan: launch.pan) { t in
+            let p = min(t / duration, 1)
+            let cutoff = 360 * pow(launch.top, p)
+            let env = pow(sin(.pi * p), 1.15)
+            return noise.sample(cutoff: cutoff, q: 0.72, sampleRate: rate) * env
+        }
+    }
+
+    switch kind {
+    case .intro:
+        // Gift pops at 0.10-0.70, chime lands with it.
+        track.add(start: 0.62, duration: 1.5, gain: 0.11, pan: 0) { t in
+            bellVoice(t, base: 739.99, decay: 3.4)
+        }
+        track.add(start: 0.64, duration: 1.5, gain: 0.07, pan: 0.18) { t in
+            bellVoice(t, base: 1_174.66, decay: 4.6)
+        }
+        // Copy reveal: a quiet high sparkle.
+        track.add(start: 1.28, duration: 0.9, gain: 0.045, pan: -0.1) { t in
+            bellVoice(t, base: 1_480.0, decay: 7.0)
+        }
+    case .outro:
+        // CTA lift: A4 -> D5, plus the ring pulse under it.
+        track.add(start: 1.15, duration: 1.9, gain: 0.10, pan: -0.15) { t in
+            bellVoice(t, base: 440.0, decay: 2.6)
+        }
+        track.add(start: 1.36, duration: 1.8, gain: 0.095, pan: 0.15) { t in
+            bellVoice(t, base: 587.33, decay: 2.8)
+        }
+        let ring = NoiseBand()
+        track.add(start: 1.02, duration: 0.9, gain: 0.06, pan: 0) { t in
+            let p = min(t / 0.9, 1)
+            let env = pow(1 - p, 2)
+            return ring.sample(cutoff: 900 + 1_800 * p, q: 1.1, sampleRate: rate) * env
+        }
+    }
+
+    track.finish(fadeOut: kind == .intro ? 0.3 : 0.4)
+    return track
+}
+
+func writeStinger(seconds: Double, kind: ClipKind, to url: URL) throws {
+    try? FileManager.default.removeItem(at: url)
+    let track = makeStinger(seconds: seconds, kind: kind)
+    let settings: [String: Any] = [
+        AVFormatIDKey: kAudioFormatMPEG4AAC,
+        AVSampleRateKey: track.sampleRate,
+        AVNumberOfChannelsKey: 2,
+        AVEncoderBitRateKey: 128_000,
+    ]
+    let file = try AVAudioFile(forWriting: url, settings: settings)
+    guard let format = AVAudioFormat(standardFormatWithSampleRate: track.sampleRate,
+                                     channels: 2),
+          let buffer = AVAudioPCMBuffer(pcmFormat: format,
+                                        frameCapacity: AVAudioFrameCount(track.left.count))
+    else {
+        throw NSError(domain: "IntroOutro", code: 20,
+                      userInfo: [NSLocalizedDescriptionKey: "audio buffer alloc failed"])
+    }
+    buffer.frameLength = AVAudioFrameCount(track.left.count)
+    if let channels = buffer.floatChannelData {
+        for i in 0..<track.left.count {
+            channels[0][i] = track.left[i]
+            channels[1][i] = track.right[i]
+        }
+    }
+    try file.write(from: buffer)
+}
+
+/// Copies the video track and adds the stinger without re-encoding video.
+func mux(video: URL, audio: URL, to url: URL) throws {
+    try? FileManager.default.removeItem(at: url)
+    let composition = AVMutableComposition()
+    let videoAsset = AVURLAsset(url: video)
+    let audioAsset = AVURLAsset(url: audio)
+    guard let sourceVideo = videoAsset.tracks(withMediaType: .video).first,
+          let sourceAudio = audioAsset.tracks(withMediaType: .audio).first,
+          let videoTrack = composition.addMutableTrack(
+              withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
+          let audioTrack = composition.addMutableTrack(
+              withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+    else {
+        throw NSError(domain: "IntroOutro", code: 21,
+                      userInfo: [NSLocalizedDescriptionKey: "mux track lookup failed"])
+    }
+    let duration = videoAsset.duration
+    try videoTrack.insertTimeRange(CMTimeRange(start: .zero, duration: duration),
+                                   of: sourceVideo, at: .zero)
+    try audioTrack.insertTimeRange(
+        CMTimeRange(start: .zero, duration: CMTimeMinimum(audioAsset.duration, duration)),
+        of: sourceAudio, at: .zero)
+
+    guard let export = AVAssetExportSession(asset: composition,
+                                            presetName: AVAssetExportPresetPassthrough)
+    else {
+        throw NSError(domain: "IntroOutro", code: 22,
+                      userInfo: [NSLocalizedDescriptionKey: "export session unavailable"])
+    }
+    export.outputURL = url
+    export.outputFileType = .mp4
+    export.shouldOptimizeForNetworkUse = true
+    let done = DispatchSemaphore(value: 0)
+    export.exportAsynchronously { done.signal() }
+    done.wait()
+    guard export.status == .completed else {
+        throw export.error ?? NSError(domain: "IntroOutro", code: 23)
+    }
+}
+
 // MARK: - Encoding
 
 func pixelContext(width: Int, height: Int, data: UnsafeMutableRawPointer,
@@ -567,11 +850,21 @@ func pixelContext(width: Int, height: Int, data: UnsafeMutableRawPointer,
 }
 
 func writeClip(width: Int, height: Int, seconds: Double,
-               kind: ClipKind, withText: Bool, to url: URL) throws {
+               kind: ClipKind, withText: Bool, audio: Bool, to url: URL) throws {
+    // Audio clips are written silent first, then muxed so the H.264 stream is
+    // copied untouched instead of re-encoded.
+    let silentURL: URL
+    if audio {
+        silentURL = url.deletingLastPathComponent().appendingPathComponent(
+            ".\(url.deletingPathExtension().lastPathComponent)-silent.mp4")
+    } else {
+        silentURL = url
+    }
+    try? FileManager.default.removeItem(at: silentURL)
     try? FileManager.default.removeItem(at: url)
     let frameCount = Int((seconds * Double(fps)).rounded())
 
-    let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+    let writer = try AVAssetWriter(outputURL: silentURL, fileType: .mp4)
     let settings: [String: Any] = [
         AVVideoCodecKey: AVVideoCodecType.h264,
         AVVideoWidthKey: width,
@@ -651,6 +944,21 @@ func writeClip(width: Int, height: Int, seconds: Double,
         throw writer.error ?? NSError(domain: "IntroOutro", code: 7)
     }
 
+    if audio {
+        let audioURL = url.deletingLastPathComponent().appendingPathComponent(
+            ".\(url.deletingPathExtension().lastPathComponent)-stinger.m4a")
+        do {
+            try writeStinger(seconds: seconds, kind: kind, to: audioURL)
+            try mux(video: silentURL, audio: audioURL, to: url)
+        } catch {
+            try? FileManager.default.removeItem(at: silentURL)
+            try? FileManager.default.removeItem(at: audioURL)
+            throw error
+        }
+        try? FileManager.default.removeItem(at: silentURL)
+        try? FileManager.default.removeItem(at: audioURL)
+    }
+
     let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
     let bytes = (attrs?[.size] as? Int) ?? 0
     print(String(format: "%@  %.2f s  %d f  %.1f MB",
@@ -663,20 +971,32 @@ func writeClip(width: Int, height: Int, seconds: Double,
 try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
 let base = URL(fileURLWithPath: outDir)
 
-// Channel copies: text baked in.
+// Channel copies: text baked in + brand stinger.
 try writeClip(width: 1920, height: 1080, seconds: 3.0,
-              kind: .intro, withText: true,
+              kind: .intro, withText: true, audio: true,
               to: base.appendingPathComponent("intro-gift-to-me-1920x1080.mp4"))
 try writeClip(width: 1920, height: 1080, seconds: 3.5,
-              kind: .outro, withText: true,
+              kind: .outro, withText: true, audio: true,
               to: base.appendingPathComponent("outro-gift-to-me-1920x1080.mp4"))
+try writeClip(width: 1080, height: 1920, seconds: 3.0,
+              kind: .intro, withText: true, audio: true,
+              to: base.appendingPathComponent("intro-gift-to-me-1080x1920.mp4"))
+try writeClip(width: 1080, height: 1920, seconds: 3.5,
+              kind: .outro, withText: true, audio: true,
+              to: base.appendingPathComponent("outro-gift-to-me-1080x1920.mp4"))
 
-// App card backgrounds: no text, lengths match FrameComposer's cards.
+// App card backgrounds: no text, no audio, lengths match FrameComposer's cards.
 try writeClip(width: 1920, height: 1080, seconds: 2.0,
-              kind: .intro, withText: false,
+              kind: .intro, withText: false, audio: false,
               to: base.appendingPathComponent("card-intro-bg-1920x1080.mp4"))
 try writeClip(width: 1920, height: 1080, seconds: 2.5,
-              kind: .outro, withText: false,
+              kind: .outro, withText: false, audio: false,
               to: base.appendingPathComponent("card-outro-bg-1920x1080.mp4"))
+try writeClip(width: 1080, height: 1920, seconds: 2.0,
+              kind: .intro, withText: false, audio: false,
+              to: base.appendingPathComponent("card-intro-bg-1080x1920.mp4"))
+try writeClip(width: 1080, height: 1920, seconds: 2.5,
+              kind: .outro, withText: false, audio: false,
+              to: base.appendingPathComponent("card-outro-bg-1080x1920.mp4"))
 
 print("output: \(outDir)")
