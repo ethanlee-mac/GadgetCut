@@ -146,22 +146,11 @@ enum VoiceReferenceImporter {
                 throw AppError(.audio, 11, messageKey: "error.audio.referenceImport", detail: conversionError.localizedDescription)
             }
 
-            let settings: [String: Any] = [
-                AVFormatIDKey: kAudioFormatLinearPCM,
-                AVSampleRateKey: outputSampleRate,
-                AVNumberOfChannelsKey: 1,
-                AVLinearPCMBitDepthKey: 16,
-                AVLinearPCMIsFloatKey: false,
-                AVLinearPCMIsBigEndianKey: false,
-                AVLinearPCMIsNonInterleaved: false
-            ]
-            let output = try AVAudioFile(
-                forWriting: temporary,
-                settings: settings,
-                commonFormat: .pcmFormatInt16,
-                interleaved: true
-            )
-            try output.write(from: outputBuffer)
+            // The writer must be closed before `promote` reads the file back:
+            // AVAudioFile only finalizes the WAV header (including the frame
+            // count) when it deallocates, so reading it while this local is
+            // still alive reports a 0-second file and fails the 3s check.
+            try writeWav(outputBuffer, to: temporary)
 
             return try VoiceReferenceStore.promote(
                 temporaryURL: temporary,
@@ -176,6 +165,27 @@ enum VoiceReferenceImporter {
             try? manager.removeItem(at: temporary)
             throw AppError(.audio, 11, messageKey: "error.audio.referenceImport", detail: error.localizedDescription)
         }
+    }
+
+    /// Writes a 24 kHz mono 16-bit WAV in a separate scope so the writer is
+    /// closed (and the header finalized) when this returns.
+    private static func writeWav(_ buffer: AVAudioPCMBuffer, to url: URL) throws {
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: outputSampleRate,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false
+        ]
+        let output = try AVAudioFile(
+            forWriting: url,
+            settings: settings,
+            commonFormat: .pcmFormatInt16,
+            interleaved: true
+        )
+        try output.write(from: buffer)
     }
 }
 

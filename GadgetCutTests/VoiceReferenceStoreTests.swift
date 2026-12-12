@@ -81,6 +81,51 @@ final class VoiceReferenceStoreTests: XCTestCase {
 
     // MARK: Fixtures
 
+    /// Regression: the server sample is a 48 kHz stereo WAV. The importer used
+    /// to read the converted file back while its writer was still open, so the
+    /// WAV header reported 0 frames and a 16s sample failed the 3s check.
+    func testImportSampleKeepsDurationOfStereo48kWav() throws {
+        let source = try makeStereoWav(named: "sample.wav", seconds: 16.0)
+        let audio = root.appendingPathComponent("voice-ref/ref.wav")
+        let text = root.appendingPathComponent("voice-ref/ref.txt")
+
+        let duration = try VoiceReferenceImporter.importSample(
+            from: source,
+            audioDestination: audio,
+            textDestination: text,
+            script: "가져온 샘플"
+        )
+
+        XCTAssertEqual(duration, 16.0, accuracy: 0.1)
+        XCTAssertEqual(TTSService.duration(of: audio) ?? 0, 16.0, accuracy: 0.1)
+        XCTAssertEqual(try String(contentsOf: text, encoding: .utf8), "가져온 샘플")
+    }
+
+    private func makeStereoWav(named name: String, seconds: Double) throws -> URL {
+        let url = root.appendingPathComponent(name)
+        guard let format = AVAudioFormat(
+            commonFormat: .pcmFormatInt16,
+            sampleRate: 48_000,
+            channels: 2,
+            interleaved: true
+        ) else {
+            throw XCTSkip("Could not create a 48 kHz stereo test format.")
+        }
+        let file = try AVAudioFile(
+            forWriting: url,
+            settings: format.settings,
+            commonFormat: .pcmFormatInt16,
+            interleaved: true
+        )
+        let frames = AVAudioFrameCount(format.sampleRate * seconds)
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else {
+            throw XCTSkip("Could not allocate a test buffer.")
+        }
+        buffer.frameLength = frames
+        try file.write(from: buffer)
+        return url
+    }
+
     private func makeWav(named name: String, seconds: Double) throws -> URL {
         let url = root.appendingPathComponent(name)
         guard let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1) else {
