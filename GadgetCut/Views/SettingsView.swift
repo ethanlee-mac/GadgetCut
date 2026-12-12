@@ -17,14 +17,14 @@ struct SettingsView: View {
     @State private var modelFetchFailed = false
     @State private var voiceStatus: ConnectionStatus = .idle
     @StateObject private var voiceRecorder = VoiceReferenceRecorder()
-    @State private var refScript = ""
-    @State private var loadedScriptPath: String?
+    @State private var profileScript = ""
+    @State private var loadedProfileID: UUID?
     @State private var recordingError: AppError?
-    @State private var confirmReplaceReference = false
-    @State private var pendingSample: PendingVoiceSample?
-    @State private var importScript = ""
-    @State private var importError: AppError?
-    @State private var importNotice: String?
+    @State private var confirmReplaceProfile: VoiceProfile?
+    @State private var confirmDeleteProfile: VoiceProfile?
+    @State private var recordingProfileID: UUID?
+    @State private var transcribingProfileID: UUID?
+    @State private var profileNotice: String?
     @State private var newPronunciationSource = ""
     @State private var newPronunciationSpoken = ""
     @State private var newPronunciationExample = ""
@@ -75,48 +75,57 @@ struct SettingsView: View {
         .padding(14)
         .onAppear {
             apiKeyDraft = app.settingsStore.apiKey
-            loadReferenceScript()
+            loadProfileScript()
         }
-        .onChange(of: app.settingsStore.settings.voiceRefTextPath) { _, _ in
-            loadReferenceScript()
-        }
-        .onChange(of: app.settingsStore.settings.voiceRefPath) { _, newPath in
-            // Pointing the reference at an unrelated file makes the recorded
-            // provenance wrong. Keep the neutral "current reference" state.
-            guard newPath != appOwnedReferenceAudioURL.path else { return }
-            app.settingsStore.settings.voiceRefSource = ""
-            app.settingsStore.settings.voiceRefSourceName = ""
-            app.settingsStore.settings.voiceRefUpdatedAt = 0
+        .onChange(of: app.settingsStore.settings.activeVoiceProfileID) { _, _ in
+            loadProfileScript()
         }
         .onChange(of: voiceRecorder.lastRecording) { _, newValue in
-            guard newValue != nil else { return }
-            app.settingsStore.settings.voiceRefSource = VoiceReferenceSource.recorded.rawValue
-            app.settingsStore.settings.voiceRefSourceName = ""
-            app.settingsStore.settings.voiceRefUpdatedAt = Date().timeIntervalSince1970
+            guard newValue != nil, let id = recordingProfileID else { return }
+            updateProfileAfterRecording(id)
+            recordingProfileID = nil
+            loadProfileScript(for: id)
+            profileNotice = app.t("settings.voice.profile.recorded")
         }
-        .sheet(item: $pendingSample) { sample in
-            // The sheet is built from the item, not from separate state, so a
-            // file picked while the open panel is still tearing down can never
-            // present an empty "no file selected" sheet.
-            VoiceSampleImportSheet(
-                fileName: sample.url.lastPathComponent,
-                sampleURL: sample.url,
-                script: $importScript,
-                importError: $importError,
-                onCancel: {
-                    pendingSample = nil
-                    importError = nil
-                },
-                onImport: performVoiceImport
-            )
+        .onChange(of: voiceRecorder.lastError) { _, newValue in
+            if newValue != nil, !voiceRecorder.isRecording {
+                recordingProfileID = nil
+            }
         }
-        .confirmationDialog(app.t("settings.voice.recordReplace"), isPresented: $confirmReplaceReference) {
+        .confirmationDialog(
+            app.t("settings.voice.recordReplace"),
+            isPresented: Binding(
+                get: { confirmReplaceProfile != nil },
+                set: { if !$0 { confirmReplaceProfile = nil } }
+            ),
+            presenting: confirmReplaceProfile
+        ) { profile in
             Button(app.t("settings.voice.recordReplaceAction"), role: .destructive) {
-                startReferenceRecording()
+                startProfileRecording(profile)
+                confirmReplaceProfile = nil
             }
             Button(app.t("common.cancel"), role: .cancel) {}
-        } message: {
+        } message: { _ in
             Text(app.t("settings.voice.recordReplaceHint"))
+        }
+        .confirmationDialog(
+            app.t("settings.voice.profile.deleteConfirm"),
+            isPresented: Binding(
+                get: { confirmDeleteProfile != nil },
+                set: { if !$0 { confirmDeleteProfile = nil } }
+            ),
+            presenting: confirmDeleteProfile
+        ) { profile in
+            Button(app.t("settings.voice.profile.deleteAction"), role: .destructive) {
+                deleteProfile(profile)
+                confirmDeleteProfile = nil
+            }
+            Button(app.t("common.cancel"), role: .cancel) {}
+        } message: { profile in
+            Text(
+                app.t("settings.voice.profile.deleteHint")
+                    .replacingOccurrences(of: "{name}", with: profile.name)
+            )
         }
         .confirmationDialog(app.t("settings.reset.confirm"), isPresented: $confirmReset) {
             Button(app.t("settings.reset.action"), role: .destructive) {
@@ -294,7 +303,6 @@ struct SettingsView: View {
         let configuration = app.voiceConfiguration
         let report = TTSService().setupReport(configuration: configuration)
         let engine = configuration.engine
-        let importedReference = app.settingsStore.settings.voiceRefSource == VoiceReferenceSource.imported.rawValue
         return Form {
             Section(app.t("settings.voice.engine")) {
                 Picker(app.t("settings.voice.engineLabel"), selection: binding(\.ttsEngine)) {
@@ -347,170 +355,182 @@ struct SettingsView: View {
 
             engineOptions(engine)
 
-            Section(app.t(importedReference ? "settings.voice.sample" : "settings.voice.record")) {
-                Text(app.t(importedReference ? "settings.voice.sampleHint" : "settings.voice.recordHint"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(app.t(importedReference ? "settings.voice.sampleScriptLabel" : "settings.voice.recordScriptLabel"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                TextEditor(text: $refScript)
-                    .font(.system(size: 12))
-                    .frame(minHeight: 64, maxHeight: 96)
-                    .padding(4)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
-                HStack {
-                    Text(
-                        app.t("settings.voice.recordScriptCount")
-                            .replacingOccurrences(of: "{count}", with: "\(refScript.count)")
-                    )
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    Spacer()
-                    Text(app.t(importedReference ? "settings.voice.sampleGuide" : "settings.voice.recordGuide"))
-                        .font(.caption2)
+            Section {
+                if voiceProfiles.isEmpty {
+                    Text(app.t("settings.voice.profile.empty"))
+                        .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+                ForEach(voiceProfiles) { profile in
+                    profileRow(profile)
                 }
                 HStack(spacing: 8) {
                     Button {
-                        if voiceRecorder.isRecording {
-                            voiceRecorder.stop()
-                        } else if referenceExists {
-                            confirmReplaceReference = true
-                        } else {
-                            startReferenceRecording()
-                        }
+                        pickSampleFiles()
                     } label: {
-                        Label(
-                            voiceRecorder.isRecording
-                                ? app.t("settings.voice.recordStop")
-                                : app.t("settings.voice.recordStart"),
-                            systemImage: voiceRecorder.isRecording ? "stop.circle.fill" : "record.circle"
-                        )
-                    }
-                    .disabled(refScript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                    Button {
-                        importNotice = nil
-                        importError = nil
-                        recordingError = nil
-                        pickSampleFile()
-                    } label: {
-                        Label(app.t("settings.voice.import"), systemImage: "square.and.arrow.down")
+                        Label(app.t("settings.voice.profile.addSamples"), systemImage: "square.and.arrow.down")
                     }
                     .disabled(voiceRecorder.isRecording)
                     .help(app.t("settings.voice.importHint"))
 
-                    if voiceRecorder.isRecording {
-                        Circle()
-                            .fill(.red)
-                            .frame(width: 6, height: 6)
-                        Text(voiceRecorder.elapsedText)
-                            .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(.red)
-                        ProgressView(value: voiceRecorder.level)
-                            .frame(width: 80)
-                    }
-
                     Button {
-                        voiceRecorder.play(url: referenceURL)
+                        addAndRecordNewProfile()
                     } label: {
-                        Label(
-                            app.t(importedReference ? "settings.voice.importPlay" : "settings.voice.recordPlay"),
-                            systemImage: "play.circle"
-                        )
+                        Label(app.t("settings.voice.profile.recordNew"), systemImage: "record.circle")
                     }
-                    .disabled(!referenceExists || voiceRecorder.isRecording)
+                    .disabled(voiceRecorder.isRecording)
 
-                    Button {
-                        testVoice(referenceScript: refScript)
-                    } label: {
-                        Label(app.t("settings.voice.recordPreview"), systemImage: "speaker.wave.2")
-                    }
-                    .disabled(!referenceExists || voiceRecorder.isRecording || voiceRecorder.isPlaying || voiceStatus == .testing)
-                    .help(app.t("settings.voice.recordPreviewHint"))
-
-                    if voiceRecorder.isPlaying {
-                        Text(app.t("settings.voice.recordPlaying"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                     Spacer()
                 }
-                statusView(voiceStatus)
-                if let last = voiceRecorder.lastRecording {
-                    Label(
-                        app.t("settings.voice.recordSaved")
-                            .replacingOccurrences(of: "{seconds}", with: String(format: "%.1f", last.duration)),
-                        systemImage: "checkmark.circle.fill"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.green)
-                } else if let duration = referenceDuration {
-                    Label(
-                        referenceStatusText(duration: duration, imported: importedReference),
-                        systemImage: importedReference ? "square.and.arrow.down" : "waveform"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(importedReference ? .primary : .secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(referenceStatusText(duration: duration, imported: importedReference))
-                } else {
-                    Text(app.t("settings.voice.recordEmpty"))
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                }
-                if let importNotice {
-                    Label(importNotice, systemImage: "checkmark.circle.fill")
+                if let profileNotice {
+                    Label(profileNotice, systemImage: "checkmark.circle.fill")
                         .font(.caption)
                         .foregroundStyle(.green)
                 }
-                if let error = recordingError ?? voiceRecorder.lastError {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .top, spacing: 6) {
-                            Label(app.localizedError(error), systemImage: "xmark.octagon.fill")
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                            Spacer(minLength: 4)
-                            Button {
-                                recordingError = nil
-                                voiceRecorder.clearError()
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.secondary)
-                            .help(app.t("settings.voice.errorDismiss"))
-                            .accessibilityLabel(app.t("settings.voice.errorDismiss"))
-                        }
-                        if voiceRecorder.permissionDenied,
-                           let settingsURL = VoiceReferenceRecorder.microphoneSettingsURL() {
-                            Button(app.t("settings.voice.openMicSettings")) {
-                                NSWorkspace.shared.open(settingsURL)
-                            }
-                            .font(.caption)
-                        }
-                    }
-                }
-            }
-
-            Section(app.t("settings.voice.ref")) {
-                pathRow(
-                    title: app.t("settings.voice.refAudio"),
-                    path: binding(\.voiceRefPath),
-                    chooseDirectory: false,
-                    exists: report.refAudioExists
-                )
-                pathRow(
-                    title: app.t("settings.voice.refText"),
-                    path: binding(\.voiceRefTextPath),
-                    chooseDirectory: false,
-                    exists: report.refTextExists
-                )
-                Text(app.t("settings.voice.refHint"))
+                Text(app.t("settings.voice.profile.libraryHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            } header: {
+                Text(app.t("settings.voice.profile.library"))
+            }
+
+            if let profile = activeVoiceProfile {
+                Section {
+                    Text(app.t("settings.voice.profile.scriptLabel"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextEditor(text: $profileScript)
+                        .font(.system(size: 12))
+                        .frame(minHeight: 64, maxHeight: 96)
+                        .padding(4)
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
+                    HStack {
+                        Text(
+                            app.t("settings.voice.recordScriptCount")
+                                .replacingOccurrences(of: "{count}", with: "\(profileScript.count)")
+                        )
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        Spacer()
+                        Button(app.t("settings.voice.profile.saveScript")) {
+                            saveProfileScript(notify: true)
+                        }
+                        .disabled(profileScript == VoiceProfileStore.transcript(for: profile))
+                    }
+                    HStack(spacing: 8) {
+                        Button {
+                            voiceRecorder.play(url: profile.refAudioURL)
+                        } label: {
+                            Label(app.t("settings.voice.profile.play"), systemImage: "play.circle")
+                        }
+                        .disabled(!VoiceProfileStore.audioExists(profile) || voiceRecorder.isRecording)
+
+                        Button {
+                            testVoice(profileID: profile.id)
+                        } label: {
+                            Label(app.t("settings.voice.recordPreview"), systemImage: "speaker.wave.2")
+                        }
+                        .disabled(
+                            !VoiceProfileStore.audioExists(profile)
+                                || voiceRecorder.isRecording
+                                || voiceRecorder.isPlaying
+                                || voiceStatus == .testing
+                        )
+                        .help(app.t("settings.voice.recordPreviewHint"))
+
+                        Button {
+                            transcribeProfile(profile)
+                        } label: {
+                            HStack(spacing: 4) {
+                                if transcribingProfileID == profile.id {
+                                    ProgressView().controlSize(.mini)
+                                }
+                                Label(app.t("settings.voice.profile.transcribe"), systemImage: "text.viewfinder")
+                            }
+                        }
+                        .disabled(
+                            !VoiceProfileStore.audioExists(profile)
+                                || transcribingProfileID != nil
+                                || voiceRecorder.isRecording
+                        )
+                        .help(app.t("settings.voice.profile.transcribeHint"))
+
+                        Button {
+                            if voiceRecorder.isRecording, recordingProfileID == profile.id {
+                                voiceRecorder.stop()
+                            } else if VoiceProfileStore.audioExists(profile) {
+                                confirmReplaceProfile = profile
+                            } else {
+                                startProfileRecording(profile)
+                            }
+                        } label: {
+                            Label(
+                                voiceRecorder.isRecording && recordingProfileID == profile.id
+                                    ? app.t("settings.voice.recordStop")
+                                    : (VoiceProfileStore.audioExists(profile)
+                                        ? app.t("settings.voice.profile.reRecord")
+                                        : app.t("settings.voice.profile.record")),
+                                systemImage: voiceRecorder.isRecording && recordingProfileID == profile.id
+                                    ? "stop.circle.fill"
+                                    : "record.circle"
+                            )
+                        }
+                        .disabled(voiceRecorder.isRecording && recordingProfileID != profile.id)
+
+                        if voiceRecorder.isPlaying {
+                            Text(app.t("settings.voice.recordPlaying"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                    if voiceRecorder.isRecording, recordingProfileID == profile.id {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(.red)
+                                .frame(width: 6, height: 6)
+                            Text(voiceRecorder.elapsedText)
+                                .font(.system(.caption, design: .monospaced))
+                                .foregroundStyle(.red)
+                            ProgressView(value: voiceRecorder.level)
+                                .frame(width: 80)
+                        }
+                    }
+                    statusView(voiceStatus)
+                    if let error = recordingError ?? voiceRecorder.lastError {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(alignment: .top, spacing: 6) {
+                                Label(app.localizedError(error), systemImage: "xmark.octagon.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                                Spacer(minLength: 4)
+                                Button {
+                                    recordingError = nil
+                                    voiceRecorder.clearError()
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.secondary)
+                                .help(app.t("settings.voice.errorDismiss"))
+                                .accessibilityLabel(app.t("settings.voice.errorDismiss"))
+                            }
+                            if voiceRecorder.permissionDenied,
+                               let settingsURL = VoiceReferenceRecorder.microphoneSettingsURL() {
+                                Button(app.t("settings.voice.openMicSettings")) {
+                                    NSWorkspace.shared.open(settingsURL)
+                                }
+                                .font(.caption)
+                            }
+                        }
+                    }
+                } header: {
+                    Text(profile.name)
+                } footer: {
+                    Text(app.t("settings.voice.profile.detailHint"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section(app.t("settings.voice.speech")) {
@@ -941,39 +961,96 @@ struct SettingsView: View {
         )
     }
 
-    private var referenceURL: URL {
-        URL(fileURLWithPath: app.settingsStore.settings.voiceRefPath)
+    // MARK: Voice profiles
+
+    private var voiceProfiles: [VoiceProfile] {
+        app.settingsStore.settings.voiceProfiles
     }
 
-    private var referenceExists: Bool {
-        FileManager.default.fileExists(atPath: referenceURL.path)
+    private var activeVoiceProfile: VoiceProfile? {
+        app.settingsStore.settings.activeVoiceProfile
     }
 
-    private var referenceDuration: Double? {
-        guard referenceExists else { return nil }
-        return TTSService.duration(of: referenceURL)
-    }
-
-    /// Persistent provenance label: an imported sample keeps showing its file
-    /// name, so the pane no longer looks like a recording after a restart.
-    private func referenceStatusText(duration: Double, imported: Bool) -> String {
-        let seconds = String(format: "%.1f", duration)
-        if imported {
-            let name = app.settingsStore.settings.voiceRefSourceName
-            guard !name.isEmpty else {
-                return app.t("settings.voice.importedBadgeNoName")
-                    .replacingOccurrences(of: "{seconds}", with: seconds)
+    private func profileRow(_ profile: VoiceProfile) -> some View {
+        let isActive = app.settingsStore.settings.activeVoiceProfileID == profile.id
+        let hasAudio = VoiceProfileStore.audioExists(profile)
+        return HStack(spacing: 8) {
+            Button {
+                selectProfile(profile)
+            } label: {
+                Image(systemName: isActive ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(isActive ? Color.accentColor : Color.secondary)
             }
-            return app.t("settings.voice.importedBadge")
-                .replacingOccurrences(of: "{name}", with: name)
-                .replacingOccurrences(of: "{seconds}", with: seconds)
+            .buttonStyle(.plain)
+            .help(app.t("settings.voice.profile.select"))
+
+            TextField(
+                app.t("settings.voice.profile.nameLabel"),
+                text: profileNameBinding(profile.id)
+            )
+            .textFieldStyle(.plain)
+            .font(.system(size: 12, weight: .semibold))
+            .frame(maxWidth: 200, alignment: .leading)
+
+            Image(systemName: hasAudio ? "waveform" : "exclamationmark.triangle.fill")
+                .foregroundStyle(hasAudio ? Color.green : Color.orange)
+                .help(app.t(hasAudio
+                    ? "settings.voice.profile.audioReady"
+                    : "settings.voice.profile.audioMissing"))
+
+            if profile.hasTranscript {
+                Image(systemName: "text.alignleft")
+                    .foregroundStyle(.secondary)
+                    .help(app.t("settings.voice.profile.hasScript"))
+            }
+
+            Spacer(minLength: 8)
+
+            Button {
+                voiceRecorder.play(url: profile.refAudioURL)
+            } label: {
+                Image(systemName: "play.circle")
+            }
+            .buttonStyle(.borderless)
+            .disabled(!hasAudio || voiceRecorder.isRecording)
+            .help(app.t("settings.voice.profile.play"))
+
+            Button {
+                confirmDeleteProfile = profile
+            } label: {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.red)
+            .disabled(voiceRecorder.isRecording || transcribingProfileID != nil)
+            .help(app.t("settings.voice.profile.deleteAction"))
         }
-        if app.settingsStore.settings.voiceRefSource == VoiceReferenceSource.recorded.rawValue {
-            return app.t("settings.voice.recordedBadge")
-                .replacingOccurrences(of: "{seconds}", with: seconds)
-        }
-        return app.t("settings.voice.recordCurrent")
-            .replacingOccurrences(of: "{seconds}", with: seconds)
+    }
+
+    private func profileNameBinding(_ id: UUID) -> Binding<String> {
+        Binding(
+            get: {
+                app.settingsStore.settings.voiceProfiles
+                    .first { $0.id == id }?.name ?? ""
+            },
+            set: { newValue in
+                updateProfile(id) { $0.name = newValue }
+            }
+        )
+    }
+
+    private func selectProfile(_ profile: VoiceProfile) {
+        guard !voiceRecorder.isRecording else { return }
+        app.settingsStore.settings.activeVoiceProfileID = profile.id
+        loadProfileScript(for: profile.id)
+        voiceStatus = .idle
+        recordingError = nil
+    }
+
+    private func updateProfile(_ id: UUID, _ mutate: (inout VoiceProfile) -> Void) {
+        guard let index = app.settingsStore.settings.voiceProfiles
+            .firstIndex(where: { $0.id == id }) else { return }
+        mutate(&app.settingsStore.settings.voiceProfiles[index])
     }
 
     private var modelOptions: [String] {
@@ -1062,82 +1139,225 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: Reference import
+    // MARK: Voice library
 
-    private var appOwnedReferenceAudioURL: URL {
-        URL(fileURLWithPath: NSString(
-            string: "~/Library/Application Support/GadgetCut/tts/voice-ref/ref.wav"
-        ).expandingTildeInPath)
-    }
-
-    private var appOwnedReferenceTextURL: URL {
-        appOwnedReferenceAudioURL.deletingLastPathComponent().appendingPathComponent("ref.txt")
-    }
-
-    private func pickSampleFile() {
+    private func pickSampleFiles() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
-        panel.allowsMultipleSelection = false
+        panel.allowsMultipleSelection = true
         panel.allowedContentTypes = [.audio]
-        panel.message = app.t("settings.voice.importPanel")
+        panel.message = app.t("settings.voice.profile.importPanel")
         panel.prompt = app.t("settings.voice.import")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard FileManager.default.isReadableFile(atPath: url.path) else {
+        guard panel.runModal() == .OK else { return }
+        let urls = panel.urls
+        guard !urls.isEmpty else { return }
+
+        var imported: [VoiceProfileStore.ImportResult] = []
+        var failed: [String] = []
+        for url in urls {
+            guard FileManager.default.isReadableFile(atPath: url.path) else {
+                failed.append(url.lastPathComponent)
+                continue
+            }
+            do {
+                let result = try VoiceProfileStore.importSample(
+                    from: url,
+                    existingNames: app.settingsStore.settings.voiceProfiles.map(\.name)
+                )
+                app.settingsStore.settings.voiceProfiles.append(result.profile)
+                imported.append(result)
+                app.logger.info(
+                    "Settings",
+                    String(format: "voice profile imported · %@ · %.1fs", result.profile.name, result.duration)
+                )
+            } catch {
+                failed.append(url.lastPathComponent)
+                app.logger.warn(
+                    "Settings",
+                    "voice profile import failed · \(url.lastPathComponent) · \(error.localizedDescription)"
+                )
+            }
+        }
+
+        if let first = imported.first {
+            app.settingsStore.settings.activeVoiceProfileID = first.profile.id
+            loadProfileScript(for: first.profile.id)
+            recordingError = nil
+        }
+        if !failed.isEmpty {
             recordingError = AppError(
                 .audio, 11,
-                messageKey: "error.audio.referenceImport",
-                detail: url.path
+                messageKey: imported.isEmpty
+                    ? "error.audio.referenceImport"
+                    : "settings.voice.profile.importPartial",
+                detail: failed.joined(separator: ", ")
             )
-            return
         }
-        importScript = ""
-        // Present after the open panel has fully ended its modal session.
-        // Presenting in the same run-loop turn was dropping the sheet and
-        // leaving the settings window looking as if nothing was selected.
-        DispatchQueue.main.async {
-            pendingSample = PendingVoiceSample(url: url)
+        if !imported.isEmpty {
+            profileNotice = app.t("settings.voice.profile.imported")
+                .replacingOccurrences(of: "{count}", with: "\(imported.count)")
         }
     }
 
-    private func performVoiceImport() {
-        guard let sample = pendingSample else { return }
-        let source = sample.url
-        let script = importScript.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func addAndRecordNewProfile() {
+        guard !voiceRecorder.isRecording else { return }
+        let name = VoiceProfileStore.uniqueName(
+            app.t("settings.voice.profile.newName"),
+            existing: app.settingsStore.settings.voiceProfiles.map(\.name)
+        )
+        let script = app.t("settings.voice.recordScriptDefault")
+        let profile = VoiceProfileStore.makeProfile(name: name, source: .recorded, script: script)
+        app.settingsStore.settings.voiceProfiles.append(profile)
+        app.settingsStore.settings.activeVoiceProfileID = profile.id
+        profileScript = script
+        loadedProfileID = profile.id
+        startProfileRecording(profile)
+    }
+
+    private func startProfileRecording(_ profile: VoiceProfile) {
+        recordingError = nil
+        voiceRecorder.clearError()
+        let script = profileScript.trimmingCharacters(in: .whitespacesAndNewlines)
+        let scriptText = script.isEmpty ? app.t("settings.voice.recordScriptDefault") : script
+        let audioURL = profile.refAudioURL
+        let textURL = profile.refTextURL
+        recordingProfileID = profile.id
+        Task { @MainActor in
+            do {
+                try await voiceRecorder.start(
+                    script: scriptText,
+                    audioDestination: audioURL,
+                    textDestination: textURL
+                )
+                loadedProfileID = profile.id
+                profileNotice = nil
+                app.logger.info("Settings", "voice profile recording started · \(profile.name)")
+            } catch let appError as AppError {
+                recordingProfileID = nil
+                recordingError = appError
+                app.logger.error("Settings", "\(appError.code) profile recording failed: \(appError.detail)")
+            } catch {
+                recordingProfileID = nil
+                recordingError = AppError(
+                    .audio, 6,
+                    messageKey: "error.audio.recording",
+                    detail: error.localizedDescription
+                )
+                app.logger.error("Settings", "profile recording failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func updateProfileAfterRecording(_ id: UUID) {
+        guard let recording = voiceRecorder.lastRecording else { return }
+        updateProfile(id) {
+            $0.source = VoiceReferenceSource.recorded.rawValue
+            $0.sourceName = ""
+            $0.updatedAt = Date().timeIntervalSince1970
+        }
+        app.logger.info(
+            "Settings",
+            String(format: "voice profile recorded · %.1fs", recording.duration)
+        )
+    }
+
+    private func saveProfileScript(notify: Bool) {
+        guard let profile = activeVoiceProfile else { return }
         do {
-            let duration = try VoiceReferenceImporter.importSample(
-                from: source,
-                audioDestination: appOwnedReferenceAudioURL,
-                textDestination: appOwnedReferenceTextURL,
-                script: script
+            try VoiceProfileStore.writeTranscript(profileScript, to: profile)
+            updateProfile(profile.id) { $0.updatedAt = Date().timeIntervalSince1970 }
+            loadedProfileID = profile.id
+            if notify {
+                profileNotice = app.t("settings.voice.profile.scriptSaved")
+                recordingError = nil
+            }
+            app.logger.info(
+                "Settings",
+                "voice profile script saved · \(profile.name) · \(profileScript.count) chars"
             )
-            app.settingsStore.settings.voiceRefPath = appOwnedReferenceAudioURL.path
-            app.settingsStore.settings.voiceRefTextPath = appOwnedReferenceTextURL.path
-            app.settingsStore.settings.voiceRefSource = VoiceReferenceSource.imported.rawValue
-            app.settingsStore.settings.voiceRefSourceName = source.lastPathComponent
-            app.settingsStore.settings.voiceRefUpdatedAt = Date().timeIntervalSince1970
-            loadedScriptPath = appOwnedReferenceTextURL.path
-            // Keep the editor equal to what was written to ref.txt. An empty
-            // transcript is valid for cloning and must not be replaced with
-            // unrelated sample text.
-            refScript = script
-            importNotice = app.t("settings.voice.importDone")
-                .replacingOccurrences(of: "{seconds}", with: String(format: "%.1f", duration))
-            importError = nil
-            recordingError = nil
-            voiceRecorder.clearOutcome()
-            app.logger.info("Settings", "voice sample imported · \(String(format: "%.1f", duration))s")
-            pendingSample = nil
-        } catch let error as AppError {
-            importError = error
-            app.logger.warn("Settings", "voice sample import failed: \(error.detail)")
         } catch {
-            importError = AppError(
-                .audio, 11,
-                messageKey: "error.audio.referenceImport",
+            recordingError = AppError(
+                .store, 4,
+                messageKey: "settings.voice.profile.scriptSaveFailed",
                 detail: error.localizedDescription
             )
         }
+    }
+
+    private func transcribeProfile(_ profile: VoiceProfile) {
+        guard transcribingProfileID == nil else { return }
+        transcribingProfileID = profile.id
+        recordingError = nil
+        profileNotice = nil
+        Task { @MainActor in
+            defer { transcribingProfileID = nil }
+            switch await WhisperTranscriber.transcribe(fileURL: profile.refAudioURL) {
+            case .text(let text):
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else {
+                    recordingError = AppError(
+                        .audio, 12,
+                        messageKey: "settings.voice.transcribe.empty",
+                        detail: profile.name
+                    )
+                    return
+                }
+                do {
+                    try VoiceProfileStore.writeTranscript(trimmed, to: profile)
+                    updateProfile(profile.id) { $0.updatedAt = Date().timeIntervalSince1970 }
+                    if app.settingsStore.settings.activeVoiceProfileID == profile.id {
+                        profileScript = trimmed
+                        loadedProfileID = profile.id
+                    }
+                    profileNotice = app.t("settings.voice.profile.transcribed")
+                    app.logger.info(
+                        "Settings",
+                        "voice profile transcribed · \(profile.name) · \(trimmed.count) chars"
+                    )
+                } catch {
+                    recordingError = AppError(
+                        .store, 5,
+                        messageKey: "settings.voice.profile.scriptSaveFailed",
+                        detail: error.localizedDescription
+                    )
+                }
+            case .failure(let failure):
+                recordingError = AppError(
+                    .audio, 12,
+                    messageKey: failure.messageKey,
+                    detail: profile.name
+                )
+                app.logger.warn(
+                    "Settings",
+                    "voice profile transcription failed · \(profile.name) · \(failure.messageKey)"
+                )
+            }
+        }
+    }
+
+    private func deleteProfile(_ profile: VoiceProfile) {
+        do {
+            try VoiceProfileStore.delete(profile)
+        } catch {
+            recordingError = AppError(
+                .store, 6,
+                messageKey: "settings.voice.profile.deleteFailed",
+                detail: error.localizedDescription
+            )
+            return
+        }
+        if voiceRecorder.isPlaying { voiceRecorder.stopPlayback() }
+        app.settingsStore.settings.voiceProfiles.removeAll { $0.id == profile.id }
+        if app.settingsStore.settings.activeVoiceProfileID == profile.id {
+            app.settingsStore.settings.activeVoiceProfileID =
+                app.settingsStore.settings.voiceProfiles.first?.id
+        }
+        loadedProfileID = nil
+        loadProfileScript()
+        profileNotice = app.t("settings.voice.profile.deleted")
+            .replacingOccurrences(of: "{name}", with: profile.name)
+        app.logger.info("Settings", "voice profile deleted · \(profile.name)")
     }
 
     // MARK: Tests
@@ -1216,43 +1436,26 @@ struct SettingsView: View {
         }
     }
 
-    private func loadReferenceScript() {
-        let path = app.settingsStore.settings.voiceRefTextPath
-        guard loadedScriptPath != path else { return }
-        loadedScriptPath = path
-        if let text = try? String(contentsOfFile: path, encoding: .utf8),
-           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            refScript = text
-        } else if referenceExists {
-            // A reference can be imported without a transcript; showing the
-            // generic recording script there would misrepresent the sample.
-            refScript = ""
-        } else {
-            refScript = app.t("settings.voice.recordScriptDefault")
-        }
+    private func loadProfileScript() {
+        loadProfileScript(for: app.settingsStore.settings.activeVoiceProfileID)
     }
 
-    private func startReferenceRecording() {
-        recordingError = nil
-        voiceRecorder.clearError()
-        let settings = app.settingsStore.settings
-        let audioURL = URL(fileURLWithPath: settings.voiceRefPath)
-        let textURL = URL(fileURLWithPath: settings.voiceRefTextPath)
-        Task { @MainActor in
-            do {
-                try await voiceRecorder.start(
-                    script: refScript,
-                    audioDestination: audioURL,
-                    textDestination: textURL
-                )
-                loadedScriptPath = settings.voiceRefTextPath
-            } catch let appError as AppError {
-                recordingError = appError
-                app.logger.error("Settings", "\(appError.code) reference recording failed: \(appError.detail)")
-            } catch {
-                recordingError = AppError(.audio, 6, messageKey: "error.audio.recording", detail: error.localizedDescription)
-                app.logger.error("Settings", "reference recording failed: \(error.localizedDescription)")
-            }
+    /// Mirrors the script that will be sent as `ref_text`. A sample imported
+    /// without a transcript stays empty: the generic recording script would
+    /// misrepresent the sample and weaken cloning.
+    private func loadProfileScript(for id: UUID?) {
+        guard let profile = app.settingsStore.settings.voiceProfile(id: id) else {
+            profileScript = ""
+            loadedProfileID = nil
+            return
+        }
+        guard loadedProfileID != profile.id else { return }
+        loadedProfileID = profile.id
+        let existing = VoiceProfileStore.transcript(for: profile)
+        if VoiceProfileStore.audioExists(profile) || !existing.isEmpty {
+            profileScript = existing
+        } else {
+            profileScript = app.t("settings.voice.recordScriptDefault")
         }
     }
 
@@ -1284,17 +1487,23 @@ struct SettingsView: View {
         app.logger.info("Settings", "pronunciation entry removed · \(entry.source)")
     }
 
-    private func testVoice(referenceScript: String? = nil) {
+    private func testVoice(profileID: UUID?) {
         guard voiceStatus != .testing else { return }
         voiceStatus = .testing
         let settings = app.settingsStore.settings
         let language = app.settingsStore.language
-        let script = referenceScript?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let sentence = script.isEmpty
+        let profile = settings.voiceProfile(id: profileID)
+        let script = profile.map { VoiceProfileStore.transcript(for: $0) } ?? ""
+        let trimmed = script.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sentence = trimmed.isEmpty
             ? L10n.string("settings.voice.testSentence", language: language)
-            : script
+            : trimmed
         Task { @MainActor in
-            let configuration = TTSService.configuration(settings: settings, language: language)
+            let configuration = TTSService.configuration(
+                settings: settings,
+                language: language,
+                voiceProfileID: profile?.id
+            )
             // Use the app-wide service so a voice test does not load a second
             // copy of the multi-gigabyte model.
             let service = app.tts
@@ -1325,225 +1534,6 @@ struct SettingsView: View {
                 }
                 app.logger.warn("Settings", "voice test failed: \(error.localizedDescription)")
             }
-        }
-    }
-}
-
-// MARK: - PendingVoiceSample
-
-/// A picked sample file, identified so `.sheet(item:)` presents exactly once
-/// per file and always carries its URL. A bare `Bool` + optional URL could show
-/// an empty sheet when the panel and the sheet overlapped.
-private struct PendingVoiceSample: Identifiable, Equatable {
-    let id = UUID()
-    let url: URL
-}
-
-// MARK: - VoiceSampleImportSheet
-
-/// Optional transcript for a sample picked from disk. A matching transcript
-/// improves cloning quality, but an empty one is valid and falls back to
-/// speaker-embedding only on the TTS side.
-private struct VoiceSampleImportSheet: View {
-    @EnvironmentObject private var app: AppState
-
-    let fileName: String
-    let sampleURL: URL?
-    @Binding var script: String
-    @Binding var importError: AppError?
-    let onCancel: () -> Void
-    let onImport: () -> Void
-
-    @State private var phase: Phase = .idle
-    @State private var transcribeTask: Task<Void, Never>?
-    @StateObject private var playback = ImportSamplePlayback()
-
-    private enum Phase: Equatable {
-        case idle
-        case running
-        case filled
-        case skipped
-        case failed(String)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(app.t("settings.voice.importTitle"))
-                .font(.headline)
-            HStack(spacing: 8) {
-                Text(fileName)
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: 8)
-                Button {
-                    if let sampleURL {
-                        playback.toggle(url: sampleURL)
-                    }
-                } label: {
-                    Label(
-                        playback.isPlaying
-                            ? app.t("settings.voice.importStop")
-                            : app.t("settings.voice.importPlay"),
-                        systemImage: playback.isPlaying ? "stop.circle.fill" : "play.circle"
-                    )
-                }
-                .controlSize(.small)
-                .disabled(sampleURL == nil)
-                .help(app.t("settings.voice.importPlayHint"))
-            }
-            if playback.failed {
-                Label(app.t("settings.voice.importPlayFailed"), systemImage: "speaker.slash.fill")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            }
-            Text(app.t("settings.voice.importScriptHint"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            statusRow
-            TextEditor(text: $script)
-                .font(.system(size: 12))
-                .frame(minHeight: 64, maxHeight: 96)
-                .padding(4)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
-            if let importError {
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "xmark.octagon.fill")
-                        .foregroundStyle(.red)
-                    Text(app.localizedError(importError))
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            HStack {
-                Spacer()
-                Button(app.t("common.cancel"), action: onCancel)
-                    .keyboardShortcut(.cancelAction)
-                Button(app.t("settings.voice.import"), action: onImport)
-                    .keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(18)
-        .frame(width: 420)
-        .onAppear { startTranscription() }
-        .onDisappear {
-            transcribeTask?.cancel()
-            playback.stop()
-        }
-    }
-
-    @ViewBuilder
-    private var statusRow: some View {
-        switch phase {
-        case .idle:
-            EmptyView()
-        case .running:
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.small)
-                Text(app.t("settings.voice.transcribe.running"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        case .filled:
-            Label(app.t("settings.voice.transcribe.filled"), systemImage: "checkmark.circle.fill")
-                .font(.caption)
-                .foregroundStyle(.green)
-        case .skipped:
-            Label(app.t("settings.voice.transcribe.skipped"), systemImage: "text.cursor")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        case .failed(let message):
-            HStack(alignment: .top, spacing: 6) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 4)
-                Button(app.t("settings.voice.transcribe.retry")) { startTranscription() }
-                    .controlSize(.small)
-            }
-        }
-    }
-
-    /// Fills the script only when it is still empty: anything the user typed
-    /// (before or during transcription) wins over the recognizer.
-    private func startTranscription() {
-        guard let sampleURL else { return }
-        transcribeTask?.cancel()
-        phase = .running
-        transcribeTask = Task { @MainActor in
-            let outcome = await WhisperTranscriber.transcribe(fileURL: sampleURL)
-            guard !Task.isCancelled else { return }
-            switch outcome {
-            case .text(let text):
-                if script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    script = text
-                    phase = .filled
-                } else {
-                    phase = .skipped
-                }
-            case .failure(let failure):
-                phase = .failed(app.t(failure.messageKey))
-            }
-        }
-    }
-}
-
-// MARK: - ImportSamplePlayback
-
-/// Plays the sample picked for import, so the auto-filled transcript can be
-/// checked by ear before it becomes the app-owned reference.
-@MainActor
-private final class ImportSamplePlayback: NSObject, ObservableObject {
-    @Published private(set) var isPlaying = false
-    @Published private(set) var failed = false
-
-    private var player: AVAudioPlayer?
-
-    func toggle(url: URL) {
-        if isPlaying {
-            stop()
-            return
-        }
-        failed = false
-        do {
-            let player = try AVAudioPlayer(contentsOf: url)
-            player.delegate = self
-            player.prepareToPlay()
-            guard player.play() else {
-                failed = true
-                return
-            }
-            self.player = player
-            isPlaying = true
-        } catch {
-            failed = true
-        }
-    }
-
-    func stop() {
-        player?.stop()
-        player = nil
-        isPlaying = false
-    }
-}
-
-extension ImportSamplePlayback: AVAudioPlayerDelegate {
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor [weak self] in
-            self?.isPlaying = false
-        }
-    }
-
-    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
-        Task { @MainActor [weak self] in
-            self?.isPlaying = false
-            self?.failed = true
         }
     }
 }

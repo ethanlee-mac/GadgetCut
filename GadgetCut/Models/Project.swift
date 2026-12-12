@@ -694,12 +694,42 @@ extension Double {
 // MARK: - Project
 
 struct VoiceProfile: Identifiable, Codable, Equatable {
+    /// Stable ID for the label that was the only voice before the library
+    /// existed. Keeping it fixed means a migrated profile keeps pointing at the
+    /// same files across launches, even before settings are saved again.
+    static let legacyReferenceID = UUID(uuidString: "4F0C2B1A-8E6D-4A63-9A7E-2C5D1B0F3E11")!
+
     var id = UUID()
     var name: String
     var refAudioPath: String
     var refTextPath: String
     var speed: Double = 1.0
     var isFallback: Bool = false
+    /// How the reference was created (`VoiceReferenceSource.rawValue`). Empty
+    /// for profiles made before provenance was recorded.
+    var source: String = ""
+    /// Original file name of an imported sample; empty for recordings.
+    var sourceName: String = ""
+    /// Unix time the reference was last replaced; 0 when unknown.
+    var updatedAt: Double = 0
+
+    var refAudioURL: URL { URL(fileURLWithPath: refAudioPath) }
+    var refTextURL: URL { URL(fileURLWithPath: refTextPath) }
+
+    /// The audio file still exists. Transcripts are optional (VoxCPM2 ignores
+    /// them, and Qwen can fall back to speaker embedding), so they are checked
+    /// separately by `hasTranscript`.
+    var referenceExists: Bool {
+        FileManager.default.fileExists(atPath: refAudioPath)
+    }
+
+    var hasTranscript: Bool {
+        guard FileManager.default.fileExists(atPath: refTextPath),
+              let text = try? String(contentsOf: refTextURL, encoding: .utf8) else {
+            return false
+        }
+        return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 }
 
 struct BGMRef: Codable, Equatable {
@@ -864,7 +894,9 @@ struct Project: Identifiable, Codable, Equatable {
     var title: String
     var aspect: Aspect = .landscape
     var stylePresetID: String = StylePreset.pricePunch.id
-    var voiceProfile: VoiceProfile?
+    /// Selected entry from `AppSettings.voiceProfiles`. `nil` means "use the
+    /// app-wide active voice", which is also what older projects fall back to.
+    var voiceProfileID: UUID?
     var subtitle: SubtitleSettings = SubtitleSettings()
     /// Optional so projects saved before T-059 still decode; `nil` is the
     /// original minimal overlay.

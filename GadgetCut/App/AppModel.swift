@@ -205,7 +205,8 @@ final class AppModel: ObservableObject {
         TTSService.configuration(
             settings: settingsStore.settings,
             language: settingsStore.language,
-            voiceLanguageOverride: project?.dubbingLanguage
+            voiceLanguageOverride: project?.dubbingLanguage,
+            voiceProfileID: project?.voiceProfileID
         )
     }
 
@@ -555,6 +556,7 @@ final class AppModel: ObservableObject {
             .portrait: .preset(settingsStore.settings.stylePresetID, aspect: .portrait)
         ]
         newProject.outputFolder = settingsStore.settings.outputFolder
+        newProject.voiceProfileID = settingsStore.settings.activeVoiceProfileID
         project = newProject
         resetAspectTracking()
         roundupURLs = []
@@ -955,6 +957,24 @@ final class AppModel: ObservableObject {
         project.title = value
         project.touch()
         self.project = project
+    }
+
+    /// `nil` means "follow the app-wide active voice", so switching the active
+    /// profile in Settings also changes projects that never picked one.
+    func updateProjectVoiceProfile(_ id: UUID?) {
+        guard var project else { return }
+        guard project.voiceProfileID != id else { return }
+        project.voiceProfileID = id
+        project.touch()
+        self.project = project
+    }
+
+    var voiceProfiles: [VoiceProfile] {
+        settingsStore.settings.voiceProfiles
+    }
+
+    var activeVoiceProfileID: UUID? {
+        settingsStore.settings.activeVoiceProfileID
     }
 
     func updateSceneText(_ id: UUID, text: String) {

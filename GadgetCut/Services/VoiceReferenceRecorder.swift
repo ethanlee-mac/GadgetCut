@@ -62,9 +62,10 @@ enum VoiceReferenceImporter {
     static let outputSampleRate: Double = 24_000
 
     /// Checks the extension and duration before any decoding happens, so a
-    /// long file or a wrong pick fails fast with a readable message.
+    /// long file or a wrong pick fails fast with a readable message. Passing a
+    /// `trimTo` limit accepts longer files because only the head is imported.
     @discardableResult
-    static func validate(_ url: URL) throws -> TimeInterval {
+    static func validate(_ url: URL, trimTo: TimeInterval? = nil) throws -> TimeInterval {
         let ext = url.pathExtension.lowercased()
         guard allowedExtensions.contains(ext) else {
             throw AppError(.audio, 10, messageKey: "error.audio.referenceFormat", detail: "unsupported extension \(ext)")
@@ -79,7 +80,9 @@ enum VoiceReferenceImporter {
                 detail: "sample shorter than \(Int(minimumDuration))s"
             )
         }
-        guard duration <= maximumDuration else {
+        if let trimTo, trimTo > 0 {
+            // A long sample is cut to `trimTo`, so only the lower bound matters.
+        } else if duration > maximumDuration {
             throw AppError(
                 .audio, 9,
                 messageKey: "error.audio.referenceTooLong",
@@ -97,9 +100,10 @@ enum VoiceReferenceImporter {
         from source: URL,
         audioDestination: URL,
         textDestination: URL,
-        script: String
+        script: String,
+        trimTo: TimeInterval? = nil
     ) throws -> TimeInterval {
-        try validate(source)
+        try validate(source, trimTo: trimTo)
 
         let manager = FileManager.default
         let directory = audioDestination.deletingLastPathComponent()
@@ -109,12 +113,18 @@ enum VoiceReferenceImporter {
 
             let input = try AVAudioFile(forReading: source)
             let inputFormat = input.processingFormat
-            let frameCapacity = AVAudioFrameCount(input.length)
+            var frameCount = input.length
+            if let trimTo, trimTo > 0 {
+                let limit = AVAudioFramePosition((trimTo * inputFormat.sampleRate).rounded())
+                frameCount = min(frameCount, limit)
+            }
+            frameCount = min(frameCount, AVAudioFramePosition(UInt32.max - 1))
+            let frameCapacity = AVAudioFrameCount(frameCount)
             guard frameCapacity > 0,
                   let inputBuffer = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: frameCapacity) else {
                 throw AppError(.audio, 11, messageKey: "error.audio.referenceImport", detail: "empty input buffer")
             }
-            try input.read(into: inputBuffer)
+            try input.read(into: inputBuffer, frameCount: frameCapacity)
 
             guard let outputFormat = AVAudioFormat(
                 commonFormat: .pcmFormatInt16,

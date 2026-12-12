@@ -47,6 +47,16 @@ struct AppSettings: Codable, Equatable {
     var voiceRefSourceName: String = ""
     /// Unix time the reference was last replaced; 0 when unknown.
     var voiceRefUpdatedAt: Double = 0
+    /// App-wide voice library. The legacy single reference is adopted as a
+    /// profile on first launch, so existing users keep their cloned voice.
+    var voiceProfiles: [VoiceProfile] = []
+    /// Voice used by projects that do not pick their own.
+    var activeVoiceProfileID: UUID?
+    /// Set once the legacy reference has been reconciled, so deleting every
+    /// profile does not resurrect the old one on the next launch. New settings
+    /// start migrated; only payloads written before the library existed are
+    /// decoded with `false` and trigger the one-time adoption.
+    var voiceProfilesMigrated: Bool = true
     var outputFolder: String = NSString(string: "~/Movies/GadgetCut").expandingTildeInPath
     /// Managed folder that holds every saved project.
     var libraryPath: String = NSString(string: "~/Documents/GadgetCut").expandingTildeInPath
@@ -105,6 +115,9 @@ struct AppSettings: Codable, Equatable {
         voiceRefSource = try container.decodeIfPresent(String.self, forKey: .voiceRefSource) ?? voiceRefSource
         voiceRefSourceName = try container.decodeIfPresent(String.self, forKey: .voiceRefSourceName) ?? voiceRefSourceName
         voiceRefUpdatedAt = try container.decodeIfPresent(Double.self, forKey: .voiceRefUpdatedAt) ?? voiceRefUpdatedAt
+        voiceProfiles = try container.decodeIfPresent([VoiceProfile].self, forKey: .voiceProfiles) ?? voiceProfiles
+        activeVoiceProfileID = try container.decodeIfPresent(UUID.self, forKey: .activeVoiceProfileID) ?? activeVoiceProfileID
+        voiceProfilesMigrated = try container.decodeIfPresent(Bool.self, forKey: .voiceProfilesMigrated) ?? false
         outputFolder = try container.decodeIfPresent(String.self, forKey: .outputFolder) ?? outputFolder
         libraryPath = try container.decodeIfPresent(String.self, forKey: .libraryPath) ?? libraryPath
         stylePresetID = try container.decodeIfPresent(String.self, forKey: .stylePresetID) ?? stylePresetID
@@ -129,14 +142,57 @@ struct AppSettings: Codable, Equatable {
             pronunciationEntries = PronunciationDictionary.migrate(pronunciationEntries, from: storedVersion)
         }
         pronunciationDefaultsVersion = PronunciationDictionary.currentDefaultsVersion
+        reconcileVoiceProfiles()
+    }
+
+    /// Adopts the pre-library `ref.wav` as the first profile exactly once and
+    /// keeps `activeVoiceProfileID` pointing at a profile that still exists.
+    mutating func reconcileVoiceProfiles() {
+        if !voiceProfilesMigrated {
+            voiceProfilesMigrated = true
+            if voiceProfiles.isEmpty,
+               FileManager.default.fileExists(atPath: voiceRefPath) {
+                let profile = VoiceProfile(
+                    id: VoiceProfile.legacyReferenceID,
+                    name: L10n.string("settings.voice.profile.defaultName", language: language),
+                    refAudioPath: voiceRefPath,
+                    refTextPath: voiceRefTextPath,
+                    speed: ttsSpeed,
+                    isFallback: true,
+                    source: voiceRefSource,
+                    sourceName: voiceRefSourceName,
+                    updatedAt: voiceRefUpdatedAt
+                )
+                voiceProfiles = [profile]
+                activeVoiceProfileID = profile.id
+            }
+        }
+        if activeVoiceProfileID == nil
+            || !voiceProfiles.contains(where: { $0.id == activeVoiceProfileID }) {
+            activeVoiceProfileID = voiceProfiles.first?.id
+        }
+    }
+
+    var activeVoiceProfile: VoiceProfile? {
+        guard let activeVoiceProfileID else { return voiceProfiles.first }
+        return voiceProfiles.first { $0.id == activeVoiceProfileID }
+    }
+
+    /// Resolves a project's selection. A missing/unknown ID falls back to the
+    /// app-wide active voice so an old project never loses its narration.
+    func voiceProfile(id: UUID?) -> VoiceProfile? {
+        guard let id else { return activeVoiceProfile }
+        return voiceProfiles.first { $0.id == id } ?? activeVoiceProfile
     }
 
     static func load() -> AppSettings {
-        guard let data = UserDefaults.standard.data(forKey: defaultsKey),
-              let decoded = try? JSONDecoder().decode(AppSettings.self, from: data) else {
-            return AppSettings()
+        var settings = AppSettings()
+        if let data = UserDefaults.standard.data(forKey: defaultsKey),
+           let decoded = try? JSONDecoder().decode(AppSettings.self, from: data) {
+            settings = decoded
         }
-        return decoded
+        settings.reconcileVoiceProfiles()
+        return settings
     }
 
     func save() {

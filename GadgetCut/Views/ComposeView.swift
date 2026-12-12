@@ -1115,6 +1115,56 @@ struct ComposeView: View {
 
     // MARK: Script footer
 
+    /// Project-level voice selection, kept in the always-visible footer so it
+    /// can be changed without selecting a scene. A project that never picked a
+    /// voice follows the app-wide active profile.
+    private var projectVoicePicker: some View {
+        let storedID = model.project?.voiceProfileID
+        let selectedID = model.voiceProfiles.contains(where: { $0.id == storedID }) ? storedID : nil
+        let current = model.settingsStore.settings.voiceProfile(id: selectedID)
+        return Menu {
+            Button {
+                model.updateProjectVoiceProfile(nil)
+            } label: {
+                if selectedID == nil {
+                    Label(model.t("compose.voice.follow"), systemImage: "checkmark")
+                } else {
+                    Text(model.t("compose.voice.follow"))
+                }
+            }
+            Divider()
+            ForEach(model.voiceProfiles) { profile in
+                Button {
+                    model.updateProjectVoiceProfile(profile.id)
+                } label: {
+                    if selectedID == profile.id {
+                        Label(profile.name, systemImage: "checkmark")
+                    } else {
+                        Text(profile.name)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "waveform")
+                Text(current?.name ?? model.t("compose.voice.none"))
+                    .lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 7, weight: .semibold))
+            }
+            .font(.system(size: 9, weight: .medium))
+            .foregroundStyle(Theme.text2)
+            .padding(.horizontal, 6)
+            .frame(height: 20)
+            .background(RoundedRectangle(cornerRadius: 5).fill(Theme.surface))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(Theme.stroke, lineWidth: 1))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .disabled(model.voiceProfiles.isEmpty)
+        .help(model.t("compose.voice.hint"))
+    }
+
     private var scriptFooter: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -1122,6 +1172,7 @@ struct ComposeView: View {
                 Badge(text: "\(model.scenes.count)", color: Theme.text2)
                 Hint(text: model.t("compose.script.hint"), size: 9)
                 Spacer()
+                projectVoicePicker
                 Text(String(format: "%.1fs", model.timeline.totalDuration))
                     .font(.system(size: 9, design: .monospaced))
                     .foregroundStyle(Theme.text3)

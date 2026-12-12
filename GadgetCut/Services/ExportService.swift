@@ -272,7 +272,8 @@ final class ExportService {
         let voiceConfig = TTSService.configuration(
             settings: settings,
             language: language,
-            voiceLanguageOverride: project.dubbingLanguage
+            voiceLanguageOverride: project.dubbingLanguage,
+            voiceProfileID: project.voiceProfileID
         )
         var prepared: [PreparedScene] = []
         var fallbackUsed = false

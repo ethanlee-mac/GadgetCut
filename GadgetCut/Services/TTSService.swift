@@ -113,18 +113,22 @@ actor TTSService {
     ///
     /// `voiceLanguageOverride` is used by dubbing: a project whose scenes were
     /// translated has to be spoken in the target language, not the UI language.
+    /// `voiceProfileID` selects a library entry; `nil` means the app-wide
+    /// active voice.
     static func configuration(
         settings: AppSettings,
         language: AppLanguage,
-        voiceLanguageOverride: String? = nil
+        voiceLanguageOverride: String? = nil,
+        voiceProfileID: UUID? = nil
     ) -> Configuration {
-        Configuration(
+        let profile = settings.voiceProfile(id: voiceProfileID)
+        return Configuration(
             engine: settings.ttsEngine,
             modelPath: settings.ttsModelPath,
             voxModelPath: settings.ttsVoxModelPath,
             venvPath: settings.ttsVenvPath,
-            refAudioPath: settings.voiceRefPath,
-            refTextPath: settings.voiceRefTextPath,
+            refAudioPath: profile?.refAudioPath ?? settings.voiceRefPath,
+            refTextPath: profile?.refTextPath ?? settings.voiceRefTextPath,
             language: voiceLanguageOverride ?? (language.resolvedCode == "ko" ? "Korean" : "English"),
             speed: settings.ttsSpeed,
             applyDictionary: settings.ttsNormalizationEnabled,
