@@ -314,6 +314,7 @@
 "compose.script.empty" = "The script appears here after generation.";
 "compose.toFinish" = "Continue to finish";
 "compose.transport.playAll" = "Play all";
+"compose.transport.voicePreparing" = "Preparing narration…";
 "compose.transport.sceneOnly" = "Play selected scene only";
 
 /* Finish */

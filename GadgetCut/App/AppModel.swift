@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import AVFoundation
 import Combine
 import UniformTypeIdentifiers
 
@@ -67,6 +68,9 @@ final class AppModel: ObservableObject {
     }
     @Published var playhead: Double = 0
     @Published var isPlaying = false
+    /// True while the narration track for the current timeline is being
+    /// prepared (cache misses only). Playback runs silently until it joins.
+    @Published private(set) var isPreparingVoicePreview = false
     /// Non-nil while playback is limited to one scene.
     @Published private(set) var scenePreviewID: UUID?
     @Published var exportAspectChoice: ExportAspectChoice = .current
@@ -111,6 +115,12 @@ final class AppModel: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private let previewTTS: TTSService
     private var voicePreviewSound: NSSound?
+    private var voicePlayer: AVAudioPlayer?
+    private var voiceTrack: VoicePreviewMixer.Track?
+    private var voicePrepareTask: Task<Void, Never>?
+    /// Bumped on pause/seek so a track that finishes preparing late cannot
+    /// start on top of a paused or retargeted timeline.
+    private var voiceGeneration = 0
     /// The files used by the last Top N import, so a retry does not ask the
     /// user to pick them again.
     private var roundupURLs: [URL] = []
@@ -204,6 +214,10 @@ final class AppModel: ObservableObject {
     func synthesizeVoicePreview(text: String) async throws -> TTSService.Result {
         let result = try await previewTTS.synthesize(text: text, configuration: voiceConfiguration)
         voicePreviewSound?.stop()
+        // A single-sentence audition takes over from the timeline track, which
+        // would otherwise keep speaking underneath it.
+        voicePlayer?.pause()
+        voicePlayer = nil
         if let sound = NSSound(contentsOf: result.url, byReference: true) {
             voicePreviewSound = sound
             sound.play()
@@ -1467,6 +1481,7 @@ final class AppModel: ObservableObject {
         playbackStartedAt = Date()
         isPlaying = true
         startPlaybackTimer()
+        startVoicePlayback()
     }
 
     /// Plays only `sceneID`, from its start to its end, then pauses. This is
@@ -1484,6 +1499,7 @@ final class AppModel: ObservableObject {
         scenePreviewID = sceneID
         isPlaying = true
         startPlaybackTimer()
+        startVoicePlayback()
     }
 
     func pause() {
@@ -1492,6 +1508,7 @@ final class AppModel: ObservableObject {
         playbackTimer = nil
         playbackLimit = nil
         scenePreviewID = nil
+        stopVoicePlayback()
     }
 
     private func startPlaybackTimer() {
@@ -1526,10 +1543,93 @@ final class AppModel: ObservableObject {
         if isPlaying {
             playbackBase = playhead
             playbackStartedAt = Date()
+            voicePlayer?.currentTime = min(playhead, max((voicePlayer?.duration ?? 0) - 0.01, 0))
         }
         if let current = timeline.scene(at: playhead) {
             selectedSceneID = current.scene.id
         }
+    }
+
+    // MARK: Voice preview
+
+    /// Starts the narration track at the playhead. The first play of a changed
+    /// project prepares it in the background (cache misses only); later plays
+    /// and seeks reuse the mixed file. Playback starts silently instead of
+    /// delaying the picture, then the track joins at the current time.
+    private func startVoicePlayback() {
+        guard let project, !project.scenes.isEmpty else { return }
+        let timeline = self.timeline
+        let configuration = voiceConfiguration
+        let key = VoicePreviewMixer.trackKey(
+            timeline: timeline,
+            configuration: configuration,
+            tts: previewTTS
+        )
+
+        voiceGeneration += 1
+        let generation = voiceGeneration
+        voicePrepareTask?.cancel()
+        voicePrepareTask = nil
+        voicePlayer?.stop()
+        voicePlayer = nil
+
+        if let track = voiceTrack, track.key == key,
+           FileManager.default.fileExists(atPath: track.url.path) {
+            isPreparingVoicePreview = false
+            playVoiceTrack(track)
+            return
+        }
+
+        isPreparingVoicePreview = true
+        voicePrepareTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let track = try await VoicePreviewMixer.makeTrack(
+                    timeline: timeline,
+                    configuration: configuration,
+                    tts: self.previewTTS,
+                    key: key
+                )
+                guard !Task.isCancelled, self.voiceGeneration == generation else { return }
+                self.isPreparingVoicePreview = false
+                guard let track else {
+                    self.logger.warn("Preview", "voice track unavailable")
+                    return
+                }
+                self.voiceTrack = track
+                guard self.isPlaying else { return }
+                self.playVoiceTrack(track)
+            } catch is CancellationError {
+                guard self.voiceGeneration == generation else { return }
+                self.isPreparingVoicePreview = false
+            } catch {
+                guard self.voiceGeneration == generation else { return }
+                self.isPreparingVoicePreview = false
+                self.logger.warn("Preview", "voice prepare failed · \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func playVoiceTrack(_ track: VoicePreviewMixer.Track) {
+        do {
+            let player = try AVAudioPlayer(contentsOf: track.url)
+            player.prepareToPlay()
+            player.currentTime = min(playhead, max(player.duration - 0.01, 0))
+            guard player.play() else { return }
+            voicePlayer = player
+            voiceTrack = track
+        } catch {
+            logger.warn("Preview", "voice playback failed · \(error.localizedDescription)")
+        }
+    }
+
+    private func stopVoicePlayback() {
+        voiceGeneration += 1
+        voicePrepareTask?.cancel()
+        voicePrepareTask = nil
+        isPreparingVoicePreview = false
+        voicePlayer?.stop()
+        voicePlayer = nil
     }
 
     // MARK: Project store

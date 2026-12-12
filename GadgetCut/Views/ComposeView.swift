@@ -495,6 +495,14 @@ struct ComposeView: View {
             .buttonStyle(.plain)
             .help(model.t("compose.transport.playAll"))
 
+            if model.isPreparingVoicePreview {
+                ProgressView()
+                    .controlSize(.mini)
+                    .scaleEffect(0.7)
+                    .frame(width: 14, height: 14)
+                    .help(model.t("compose.transport.voicePreparing"))
+            }
+
             Button {
                 model.playScene(scene.id)
             } label: {
