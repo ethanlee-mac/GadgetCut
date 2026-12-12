@@ -608,8 +608,22 @@ struct FinishView: View {
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.accent.opacity(0.15), lineWidth: 1))
                 }
                 HStack(spacing: 6) {
-                    AppButton(title: model.t("finish.testPlayback"), systemName: "play", compact: true, wide: true) {
-                        model.togglePlayback()
+                    AppButton(
+                        title: model.isPreparingVoicePreview
+                            ? model.t("compose.transport.voicePreparing")
+                            : model.isPlaying
+                                ? model.t("finish.testPlayback.stop")
+                                : model.t("finish.testPlayback"),
+                        systemName: model.isPlaying ? "stop.fill" : "play.fill",
+                        compact: true,
+                        wide: true,
+                        disabled: model.scenes.isEmpty
+                    ) {
+                        if model.isPreparingVoicePreview {
+                            model.pause()
+                        } else {
+                            model.togglePlayback()
+                        }
                     }
                     AppButton(title: model.t("toolbar.export"), systemName: "square.and.arrow.down", kind: .primary, compact: true, wide: true, disabled: !model.canExport) {
                         model.startExport()
@@ -660,8 +674,7 @@ struct FinishView: View {
                     .buttonStyle(.plain)
                 }
                 Spacer()
-                Hint(text: model.t("common.autosaved"), size: 8.5)
-                Circle().fill(Theme.success).frame(width: 5, height: 5)
+                SaveStatusBadge(state: model.saveState, translate: model.t, size: 8.5)
             }
             .padding(.horizontal, 10)
             .frame(height: 31)

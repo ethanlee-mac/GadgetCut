@@ -45,12 +45,21 @@ final class AutosaveStore {
     var target: URL { fileURL }
 
     func save(_ project: Project) {
+        _ = try? write(project)
+    }
+
+    /// Returns whether the snapshot actually reached disk so the UI can show a
+    /// truthful save state instead of a permanent "autosaved" label.
+    @discardableResult
+    func write(_ project: Project) -> Bool {
         do {
             try fileManager.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             let data = try encoder.encode(project)
             try data.write(to: fileURL, options: .atomic)
+            return true
         } catch {
             DebugLogger.shared.warn("Store", "autosave failed: \(error.localizedDescription)")
+            return false
         }
     }
 

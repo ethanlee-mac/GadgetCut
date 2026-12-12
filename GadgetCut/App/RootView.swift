@@ -39,6 +39,14 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.18), value: model.step)
         .animation(.easeInOut(duration: 0.2), value: model.banner?.id)
+        .overlay(alignment: .top) {
+            if let toast = model.saveToast {
+                SaveToast(text: toast)
+                    .padding(.top, 56)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.18), value: model.saveToast)
         .overlay(alignment: .bottom) {
             // The export runs in its own window, so this window only reports
             // that it is happening.
@@ -60,6 +68,36 @@ struct RootView: View {
                 model.dismissBanner()
             }
         }
+    }
+}
+
+// MARK: - Save toast
+
+/// Short-lived confirmation shown after an explicit save.
+struct SaveToast: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.success)
+            Text(text)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Theme.text)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 32)
+        .background(
+            Capsule(style: .continuous)
+                .fill(Theme.elevated)
+        )
+        .overlay(
+            Capsule(style: .continuous)
+                .stroke(Theme.success.opacity(0.35), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+        .accessibilityAddTraits(.isStaticText)
     }
 }
 

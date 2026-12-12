@@ -42,6 +42,16 @@ final class AppModel: ObservableObject {
         case local
     }
 
+    /// What the save hint shows. The old static "자동 저장됨" lied after a
+    /// failed write or while edits were still waiting for the debounce.
+    enum SaveState: Equatable {
+        case idle
+        case dirty
+        case saving
+        case saved(Date)
+        case failed
+    }
+
     // MARK: Published state
 
     @Published var step: Step = .importStep
@@ -76,6 +86,10 @@ final class AppModel: ObservableObject {
     @Published var exportAspectChoice: ExportAspectChoice = .current
     /// Where the project package lives, once it is saved.
     @Published private(set) var projectURL: URL?
+    /// Live save feedback for the compose/finish hints.
+    @Published private(set) var saveState: SaveState = .idle
+    /// Short confirmation after File > Save; cleared automatically.
+    @Published private(set) var saveToast: String?
     /// URL import sheet (WKWebView based product page extraction).
     @Published var showURLImport = false
     @Published var banner: AppError?
@@ -116,6 +130,7 @@ final class AppModel: ObservableObject {
     private let previewTTS: TTSService
     private var voicePreviewSound: NSSound?
     private var voicePlayer: AVAudioPlayer?
+    private var saveToastTask: Task<Void, Never>?
     private var voiceTrack: VoicePreviewMixer.Track?
     private var voicePrepareTask: Task<Void, Never>?
     /// Bumped on pause/seek so a track that finishes preparing late cannot
@@ -176,6 +191,19 @@ final class AppModel: ObservableObject {
         subtitlePresets = subtitlePresetStore.load()
         logger.info("Preset", "subtitle presets loaded · \(subtitlePresets.count)")
 
+        // Report edits as soon as they land; the write waits for the debounce.
+        $project
+            .dropFirst()
+            .sink { [weak self] project in
+                guard let self else { return }
+                if let project, !project.scenes.isEmpty || self.projectURL != nil {
+                    self.saveState = .dirty
+                } else {
+                    self.saveState = .idle
+                }
+            }
+            .store(in: &cancellables)
+
         $project
             .dropFirst()
             .debounce(for: .seconds(1.5), scheduler: RunLoop.main)
@@ -186,7 +214,9 @@ final class AppModel: ObservableObject {
                 // unsaved project with no scenes stays out of the snapshot.
                 guard let self, let project else { return }
                 guard !project.scenes.isEmpty || self.projectURL != nil else { return }
-                self.autosaveStore.save(project)
+                self.saveState = .saving
+                let written = self.autosaveStore.write(project)
+                self.saveState = written ? .saved(Date()) : .failed
                 self.logger.info("Store", "autosave saved · \(project.scenes.count) scenes")
             }
             .store(in: &cancellables)
@@ -1688,7 +1718,8 @@ final class AppModel: ObservableObject {
     func flushAutosave() {
         guard let project else { return }
         guard !project.scenes.isEmpty || projectURL != nil else { return }
-        autosaveStore.save(project)
+        let written = autosaveStore.write(project)
+        if written { saveState = .saved(Date()) } else { saveState = .failed }
         logger.info("Store", "autosave flushed · \(project.scenes.count) scenes")
     }
 
@@ -1708,16 +1739,35 @@ final class AppModel: ObservableObject {
             guard panel.runModal() == .OK, let url = panel.url else { return }
             target = url
         }
+        saveState = .saving
         do {
             try projectStore.save(project, to: target)
             projectURL = target
             autosaveStore.setTarget(target.appendingPathComponent("autosave.json"))
+            // Keep both copies in step so reopening cannot prefer a stale
+            // autosave snapshot over the file that was just saved.
+            _ = autosaveStore.write(project)
+            saveState = .saved(Date())
+            flashSaveToast(t("common.saveToast"))
             logger.info("Store", "saved \(target.lastPathComponent)")
             NotificationCenter.default.post(name: .projectLibraryChanged, object: nil)
         } catch {
+            saveState = .failed
             let appError = AppError(.store, 1, messageKey: "error.store.project", detail: error.localizedDescription)
             banner = appError
             logger.error("Store", "\(appError.code) \(error.localizedDescription)")
+        }
+    }
+
+    /// Brief confirmation for an explicit save, so File > Save never looks
+    /// like it did nothing.
+    private func flashSaveToast(_ text: String) {
+        saveToast = text
+        saveToastTask?.cancel()
+        saveToastTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            guard !Task.isCancelled else { return }
+            self?.saveToast = nil
         }
     }
 

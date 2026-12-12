@@ -907,9 +907,7 @@ struct ComposeView: View {
                 HStack {
                     Hint(text: sceneListSubtitle, size: 9)
                     Spacer()
-                    Text(model.t("common.autosaved"))
-                        .font(.system(size: 9))
-                        .foregroundStyle(Theme.text3)
+                    SaveStatusBadge(state: model.saveState, translate: model.t, size: 9)
                 }
             }
             .padding(10)

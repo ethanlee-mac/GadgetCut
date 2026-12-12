@@ -2,6 +2,12 @@
 
 /* Common */
 "common.autosaved" = "Autosaved";
+"common.saveState.idle" = "Not saved";
+"common.saveState.dirty" = "Edited";
+"common.saveState.saving" = "Saving…";
+"common.saveState.saved" = "Saved";
+"common.saveState.failed" = "Save failed";
+"common.saveToast" = "Project saved";
 "common.cancel" = "Cancel";
 "common.choose" = "Choose…";
 "common.copy" = "Copy";
@@ -398,6 +404,7 @@
 "finish.inspector.empty.title" = "No caption";
 "finish.inspector.empty.message" = "Select a scene to edit its caption.";
 "finish.testPlayback" = "Preview";
+"finish.testPlayback.stop" = "Stop";
 "finish.style.presets" = "Style presets";
 "finish.style.presetsHint" = "Applies to both ratios";
 "finish.style.presetNote" = "A preset resets both the caption style and the video banner.";
@@ -629,6 +636,7 @@
 "settings.voice.symbolDimensions" = "Read sizes as words (11 × 11 × 5 cm)";
 "settings.voice.symbolRulesHint" = "Edit the word the voice says for each currency. Blank fields fall back to the default.";
 "settings.voice.symbolWord" = "Spoken";
+"settings.voice.symbolPreview" = "Read as";
 "settings.voice.normalization" = "Apply pronunciation dictionary";
 "settings.voice.dictionary" = "Pronunciation dictionary";
 "settings.voice.dictionaryHint" = "Applied to TTS input only. Captions keep the original spelling; longer sources win.";

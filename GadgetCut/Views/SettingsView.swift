@@ -628,29 +628,55 @@ struct SettingsView: View {
 
                 if voiceSection == .dictionary {
                 Section {
-                    Toggle(
-                        app.t("settings.voice.symbolDimensions"),
-                        isOn: binding(\.ttsReadDimensions)
-                    )
-                    Text(app.t("settings.voice.symbolHint"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    normalizationRow(code: "USD", amount: "8.11", field: \.ttsDollarSpoken)
-                    normalizationRow(code: "KRW", amount: "12,000", field: \.ttsWonSpoken)
-                    normalizationRow(code: "EUR", amount: "9.99", field: \.ttsEuroSpoken)
-                    HStack(spacing: 8) {
+                    Toggle(app.t("settings.voice.symbolDimensions"), isOn: binding(\.ttsReadDimensions))
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Text("11 × 11 × 5 cm")
                             .font(.system(size: 12, design: .monospaced))
-                            .frame(width: 100, alignment: .leading)
+                            .frame(width: symbolTokenWidth, alignment: .leading)
                         Image(systemName: "arrow.right")
-                            .font(.caption2)
+                            .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(.secondary)
+                            .frame(width: symbolArrowWidth)
                         Text("가로 11, 세로 11, 높이 5")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(app.settingsStore.settings.ttsReadDimensions
                                 ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                        Spacer()
+                        Spacer(minLength: 0)
                     }
+                    .padding(.leading, 2)
+                    .opacity(app.settingsStore.settings.ttsReadDimensions ? 1 : 0.55)
+                    Text(app.t("settings.voice.symbolHint"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Divider().padding(.vertical, 2)
+
+                    HStack(spacing: 10) {
+                        Text(app.t("settings.voice.dictionarySource"))
+                            .frame(width: symbolTokenWidth, alignment: .leading)
+                        Text(app.t("settings.voice.symbolWord"))
+                            .frame(width: symbolFieldWidth, alignment: .leading)
+                        Text(app.t("settings.voice.symbolPreview"))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                    normalizationRow(
+                        code: "USD", amount: "8.11",
+                        field: \.ttsDollarSpoken,
+                        effective: rules.dollar
+                    )
+                    normalizationRow(
+                        code: "KRW", amount: "12,000",
+                        field: \.ttsWonSpoken,
+                        effective: rules.won
+                    )
+                    normalizationRow(
+                        code: "EUR", amount: "9.99",
+                        field: \.ttsEuroSpoken,
+                        effective: rules.euro
+                    )
                 } header: {
                     Text(app.t("settings.voice.symbolRules"))
                 } footer: {
@@ -1073,29 +1099,41 @@ struct SettingsView: View {
         )
     }
 
+    private let symbolTokenWidth: CGFloat = 104
+    private let symbolFieldWidth: CGFloat = 84
+    private let symbolArrowWidth: CGFloat = 12
+
+    private var rules: SpeechTextNormalizer.Rules {
+        app.settingsStore.settings.speechNormalizationRules
+    }
+
     /// Shows the source token and the word that replaces it at synthesis time,
-    /// so "USD 8.11" can be checked without exporting a clip.
+    /// so "USD 8.11" can be checked without exporting a clip. Blank fields fall
+    /// back to the normalizer default, and the preview shows that default.
     private func normalizationRow(
         code: String,
         amount: String,
-        field: WritableKeyPath<AppSettings, String>
+        field: WritableKeyPath<AppSettings, String>,
+        effective: String
     ) -> some View {
-        let trimmed = binding(field).wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let spoken = trimmed.isEmpty ? "—" : trimmed
-        return HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Text("\(code) \(amount)")
                 .font(.system(size: 12, design: .monospaced))
-                .frame(width: 100, alignment: .leading)
-            Image(systemName: "arrow.right")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            TextField(app.t("settings.voice.symbolWord"), text: binding(field))
+                .frame(width: symbolTokenWidth, alignment: .leading)
+            TextField("", text: binding(field))
                 .textFieldStyle(.roundedBorder)
-                .frame(width: 80)
-            Text("\(amount) \(spoken)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 0)
+                .frame(width: symbolFieldWidth)
+                .help(app.t("settings.voice.symbolWord"))
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text("\(amount) \(effective)")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

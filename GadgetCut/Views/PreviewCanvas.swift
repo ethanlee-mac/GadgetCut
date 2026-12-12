@@ -183,6 +183,7 @@ final class PreviewRenderer {
     private var composer: FrameComposer?
     private var signature = ""
     private var lastKey = ""
+    private var lastStageKey = ""
     private var lastProject: Project?
     private var lastImage: NSImage?
 
@@ -239,10 +240,18 @@ final class PreviewRenderer {
             return lastImage
         }
 
+        // Stay just inside the scene end: seeking exactly to the boundary can
+        // drop the frame, which used to flash the stage empty mid-playback.
+        let renderTime = min(timed.duration * clamped, max(0, timed.duration - 0.002))
         guard let composer = composer,
-              let cg = composer.render(at: timed.duration * clamped) else { return nil }
+              let cg = composer.render(at: renderTime) else {
+            // Hold the last good frame for the same scene instead of blanking
+            // the stage when a decode or render fails for one tick.
+            return lastStageKey == key ? lastImage : nil
+        }
         let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
         lastKey = frameKey
+        lastStageKey = key
         lastProject = project
         lastImage = image
         return image
