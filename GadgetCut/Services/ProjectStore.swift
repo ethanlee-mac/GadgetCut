@@ -67,6 +67,15 @@ final class ProjectStore {
         var project = try decoder.decode(Project.self, from: data)
         let root = projectURL.deletingLastPathComponent()
 
+        // Autosave writes `autosave.json` next to `project.json` while the
+        // project is open. It is newer than the last explicit save, so loading
+        // the package must not silently drop those edits (intro/outro, BGM,
+        // subtitles) when the window was closed without pressing Save.
+        if let snapshot = autosaveSnapshot(in: root), snapshot.updatedAt > project.updatedAt {
+            project = snapshot
+            DebugLogger.shared.info("Store", "restored autosave · \(snapshot.title)")
+        }
+
         for productIndex in project.products.indices {
             for mediaIndex in project.products[productIndex].media.indices {
                 guard let path = project.products[productIndex].media[mediaIndex].localPath else { continue }
@@ -159,6 +168,20 @@ final class ProjectStore {
             return true
         }
         return false
+    }
+
+    /// Reads the recovery snapshot written by `AutosaveStore` while the
+    /// package was open. Media paths in that file are already absolute.
+    private func autosaveSnapshot(in root: URL) -> Project? {
+        let url = root.appendingPathComponent("autosave.json")
+        guard fileManager.fileExists(atPath: url.path) else { return nil }
+        do {
+            let data = try Data(contentsOf: url)
+            return try decoder.decode(Project.self, from: data)
+        } catch {
+            DebugLogger.shared.warn("Store", "autosave snapshot ignored: \(error.localizedDescription)")
+            return nil
+        }
     }
 
     private func absolute(_ path: String, root: URL) -> String {

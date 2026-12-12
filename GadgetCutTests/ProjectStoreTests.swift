@@ -158,6 +158,36 @@ final class ProjectStoreTests: XCTestCase {
         XCTAssertFalse(json.contains(root.path))
     }
 
+    // MARK: Autosave recovery
+
+    func testLoadPrefersNewerAutosaveSnapshot() throws {
+        let package = root.appendingPathComponent("Autosaved.gadgetcut", isDirectory: true)
+        try store.save(Project(title: "Saved", products: [], scenes: []), to: package)
+
+        var snapshot = try store.load(from: package)
+        snapshot.title = "Autosaved"
+        snapshot.updatedAt = Date().addingTimeInterval(60)
+        let autosave = AutosaveStore(directory: package)
+        autosave.setTarget(package.appendingPathComponent("autosave.json"))
+        autosave.save(snapshot)
+
+        XCTAssertEqual(try store.load(from: package).title, "Autosaved")
+    }
+
+    func testLoadKeepsProjectJSONWhenAutosaveIsOlder() throws {
+        let package = root.appendingPathComponent("OlderAutosave.gadgetcut", isDirectory: true)
+        try store.save(Project(title: "Saved", products: [], scenes: []), to: package)
+
+        var snapshot = try store.load(from: package)
+        snapshot.title = "Stale"
+        snapshot.updatedAt = Date().addingTimeInterval(-60)
+        let autosave = AutosaveStore(directory: package)
+        autosave.setTarget(package.appendingPathComponent("autosave.json"))
+        autosave.save(snapshot)
+
+        XCTAssertEqual(try store.load(from: package).title, "Saved")
+    }
+
     // MARK: Helpers
 
     private func write(_ name: String, _ contents: String) throws -> URL {
