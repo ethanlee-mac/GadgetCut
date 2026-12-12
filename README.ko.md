@@ -6,7 +6,7 @@
 
 [English](README.md)
 
-> **상태: v0.1 진행 중.** 가져오기 → 대본 → 목소리 → 미리보기 → 16:9/9:16 Export까지 전체 파이프라인이 동작합니다. 영상 프레임 미리보기, 장면별 시작점 조절, golden frame 렌더 테스트, 조절 가능한 TTS 속도도 포함되어 있습니다. 남은 항목은 [TODO](docs/TODO.md)에 정리해 두었습니다.
+> **상태: v0.2.1.** 가져오기 → 대본 → 목소리 → 미리보기 → 16:9/9:16 Export까지 전체 파이프라인이 동작합니다. 쇼핑 템플릿·정보형 레이아웃·썸네일 스튜디오·전환 SFX(P1)와 저장 상태 배지, 기호 읽기(금액·치수) 설정이 포함되어 있습니다. 남은 항목은 [TODO](docs/TODO.md)에 정리해 두었습니다.
 
 ## 기능
 
@@ -23,6 +23,10 @@
 - `~/Documents/GadgetCut` 프로젝트 라이브러리와 프로젝트별 문서 창(T-052)
 - 전역 내보내기 큐 — 내보내는 동안 다른 프로젝트 편집(T-043/T-053)
 - YouTube·Shorts용 1080p30 MP4 Export + SRT·YouTube 설명문·썸네일(T-034/T-042)
+- 쇼핑 템플릿(훅→특징→증거→가격→CTA)과 훅/CTA 변형 매트릭스 Export
+- 정보형 레이아웃 4종(스펙 카드·기능 체크·수치 강조·2줄 훅)
+- 썸네일 스튜디오(1080×1920, 3변형)와 장면 전환 SFX·비트 스냅
+- 기호 읽기 설정 — 금액(`USD 8.11` → `8.11 달러`)·치수를 음성에서만 변환, 대본·자막은 원문 유지
 
 ## 설계 원칙
 
@@ -50,7 +54,9 @@ brew install xcodegen   # 최초 1회
 
 - [PRD](docs/PRD.md)
 - [계획 v0.1](docs/plans/PLAN_v0.1_macos.md)
+- [계획 v0.2 경쟁 기능](docs/plans/PLAN_v0.2_competitive_features.md)
 - [디자인 시스템](docs/DESIGN.md)
+- [변경 이력](docs/CHANGELOG.md)
 - [TODO](docs/TODO.md)
 
 ## 라이선스

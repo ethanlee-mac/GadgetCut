@@ -6,7 +6,7 @@ Turn a product JSON into a narrated gadget video on macOS — with your own clon
 
 [한국어](README.ko.md)
 
-> **Status: v0.1 in progress.** The full pipeline works end to end on macOS: import → script → voice → preview → 16:9/9:16 export, including video-frame preview, per-scene start trimming, golden-frame render tests, and adjustable TTS speed. Remaining items are tracked in [TODO](docs/TODO.md).
+> **Status: v0.2.1.** The full pipeline works end to end on macOS: import → script → voice → preview → 16:9/9:16 export. v0.2 P1 adds shopping templates, informational layouts, the thumbnail studio, and transition SFX, plus save-state badges and spoken-symbol settings (currency and dimensions). Remaining items are tracked in [TODO](docs/TODO.md).
 
 ## Features
 
@@ -23,6 +23,10 @@ Turn a product JSON into a narrated gadget video on macOS — with your own clon
 - Project library in `~/Documents/GadgetCut`, one window per project (T-052)
 - App-wide export queue — keep editing other projects while it runs (T-043/T-053)
 - Export 1080p30 MP4 for YouTube and Shorts, plus SRT, a YouTube description, and thumbnails (T-034/T-042)
+- Shopping template (hook → feature → proof → price → CTA) with hook/CTA variant matrix export
+- Four informational layouts: spec cards, feature checklist, stat emphasis, and a two-line hook
+- Thumbnail studio (1080×1920, three variants) and scene transition SFX with beat snap
+- Spoken-symbol settings — currency (`USD 8.11` → "8.11 dollars") and dimensions are converted for the voice only; scripts and captions keep the original text
 
 ## Design principles
 
@@ -50,7 +54,9 @@ brew install xcodegen   # once
 
 - [PRD](docs/PRD.md)
 - [Plan v0.1](docs/plans/PLAN_v0.1_macos.md)
+- [Plan v0.2 competitive features](docs/plans/PLAN_v0.2_competitive_features.md)
 - [Design system](docs/DESIGN.md)
+- [Changelog](docs/CHANGELOG.md)
 - [TODO](docs/TODO.md)
 
 ## License
