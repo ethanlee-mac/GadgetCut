@@ -22,20 +22,30 @@ final class AppState: ObservableObject {
     /// The document window the user touched last. The debug panel shows it.
     @Published private(set) var activeSession: AppModel?
 
+    /// The export that finished most recently. The progress banner clears the
+    /// moment the queue goes idle, so the library keeps this job around for a
+    /// short while to offer a "finished" banner (and a way back to the queue).
+    @Published private(set) var recentFinishedExport: ExportCoordinator.Job?
+
     /// Weak list of the open document sessions.
     private var sessions: [WeakBox<AppModel>] = []
     private var cancellables = Set<AnyCancellable>()
+    private let recentExportRetention: TimeInterval
+    private var recentExportClearTask: Task<Void, Never>?
+    private var lastKnownJobStates: [UUID: ExportCoordinator.Job.State] = [:]
 
     init(
         settingsStore: SettingsStore? = nil,
         mediaLibrary: MediaLibrary? = nil,
-        exportCoordinator: ExportCoordinator? = nil
+        exportCoordinator: ExportCoordinator? = nil,
+        recentExportRetention: TimeInterval = 12
     ) {
         let settingsStore = settingsStore ?? .shared
         let mediaLibrary = mediaLibrary ?? .shared
         self.settingsStore = settingsStore
         self.mediaLibrary = mediaLibrary
         self.exportCoordinator = exportCoordinator ?? ExportCoordinator(tts: tts)
+        self.recentExportRetention = recentExportRetention
 
         // Nested observable objects: forward so windows refresh when settings
         // or the export queue change.
@@ -52,7 +62,7 @@ final class AppState: ObservableObject {
         // is closed or hidden behind another app. It clears when the queue is
         // idle so the badge never becomes permanent noise.
         self.exportCoordinator.$jobs
-            .sink { jobs in
+            .sink { [weak self] jobs in
                 let running = jobs.first { $0.state == .running }
                 let pending = jobs.filter { !$0.isFinished }.count
                 DispatchQueue.main.async {
@@ -63,6 +73,7 @@ final class AppState: ObservableObject {
                     } else {
                         NSApp.dockTile.badgeLabel = nil
                     }
+                    self?.noteFinishedExports(jobs)
                 }
             }
             .store(in: &cancellables)
@@ -178,6 +189,43 @@ final class AppState: ObservableObject {
     /// Jobs that are still queued or running.
     var activeExportCount: Int {
         exportCoordinator.jobs.filter { !$0.isFinished }.count
+    }
+
+    /// Remembers the newest job that just finished. Job snapshots arrive on
+    /// every progress tick, so the previous-state map tells a real finish
+    /// apart from a job that was already done (e.g. after `clearFinished` or a
+    /// relaunch that surfaces history).
+    private func noteFinishedExports(_ jobs: [ExportCoordinator.Job]) {
+        let states = Dictionary(uniqueKeysWithValues: jobs.map { ($0.id, $0.state) })
+        let previous = lastKnownJobStates
+        lastKnownJobStates = states
+
+        guard var finished = jobs.filter(\.isFinished).max(by: {
+            ($0.finishedAt ?? .distantPast) < ($1.finishedAt ?? .distantPast)
+        }) else { return }
+        if previous[finished.id]?.isFinished == true { return }
+        // `@Published` fires while the state is being set, one line before the
+        // coordinator stamps `finishedAt`. Read the live job so a fresh finish
+        // isn't mistaken for restored history.
+        if let live = exportCoordinator.jobs.first(where: { $0.id == finished.id }) {
+            finished = live
+        }
+        // Only react to a finish that happened just now, not to old history
+        // restored with the window.
+        guard let at = finished.finishedAt, Date().timeIntervalSince(at) < 30 else { return }
+
+        recentFinishedExport = finished
+        scheduleRecentExportClear()
+    }
+
+    private func scheduleRecentExportClear() {
+        recentExportClearTask?.cancel()
+        let retention = recentExportRetention
+        recentExportClearTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(retention * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.recentFinishedExport = nil
+        }
     }
 
     private func session(hosting window: NSWindow) -> AppModel? {

@@ -772,6 +772,11 @@
 "library.error.title" = "The project could not be changed.";
 "library.openGuard" = "Close the project window and wait for any export to finish before renaming or moving this project.";
 "library.scenes" = "{n} scenes";
+"library.exportQueue" = "Export queue";
+"library.exportQueueHelp" = "Open the export queue (⇧⌘E) to check progress and finished results at any time.";
+"library.exportDone" = "Export finished";
+"library.exportFailed" = "Export failed";
+"library.exportCancelled" = "Export cancelled";
 
 /* Export queue window */
 "menu.exportWindow" = "Export Queue";

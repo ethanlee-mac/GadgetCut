@@ -50,6 +50,9 @@ struct LibraryView: View {
             if let job = app.activeExportJob {
                 ExportActivityBanner(job: job)
                 Divider().overlay(Theme.stroke)
+            } else if let job = app.recentFinishedExport {
+                ExportFinishedBanner(job: job)
+                Divider().overlay(Theme.stroke)
             }
             content
         }
@@ -147,12 +150,46 @@ struct LibraryView: View {
             AppButton(title: app.t("library.openFolder"), systemName: "folder", kind: .ghost, compact: true) {
                 app.library.revealRoot()
             }
+            exportQueueButton
             Spacer()
             Text(app.t("library.count").replacingOccurrences(of: "{n}", with: "\(entries.count)"))
                 .font(.system(size: 9.5))
                 .foregroundStyle(Theme.text3)
         }
         .padding(12)
+    }
+
+    /// Always-visible way into the export queue. The banner above only exists
+    /// while a job is running, so this is the home screen's permanent door to
+    /// progress and results.
+    private var exportQueueButton: some View {
+        Button {
+            openWindow(id: "export")
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.up.forward.app")
+                    .font(.system(size: 10, weight: .medium))
+                Text(app.t("library.exportQueue"))
+                    .font(.system(size: 10.5, weight: .medium))
+                if app.activeExportCount > 0 {
+                    Text("\(app.activeExportCount)")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.bg)
+                        .padding(.horizontal, 5)
+                        .frame(height: 14)
+                        .background(Capsule().fill(Theme.cyan))
+                }
+            }
+            .foregroundStyle(Theme.text2)
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(RoundedRectangle(cornerRadius: 7).fill(Theme.surface))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.stroke, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(app.t("library.exportQueueHelp"))
     }
 
     // MARK: Content
@@ -372,5 +409,88 @@ struct ExportActivityBanner: View {
                 .replacingOccurrences(of: "{n}", with: "\(extra)")
         }
         return text
+    }
+}
+
+// MARK: - Export finished banner
+
+/// Shown for a short while after a job finishes. The progress banner used to
+/// vanish the instant the queue went idle, which read as "did my export work?".
+/// The full result list stays in the export window until it is cleared, and the
+/// toolbar button above is always there to bring that window back.
+struct ExportFinishedBanner: View {
+    @EnvironmentObject private var app: AppState
+    @Environment(\.openWindow) private var openWindow
+    let job: ExportCoordinator.Job
+
+    var body: some View {
+        Button {
+            openWindow(id: "export")
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 18)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                    Text(job.title)
+                        .font(.system(size: 9))
+                        .foregroundStyle(Theme.text3)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Text(app.t(job.state == .done ? "export.window.showFiles" : "library.exportOpen"))
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(Theme.cyan)
+                Image(systemName: "arrow.up.forward.app")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(Theme.cyan)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Theme.elevated)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(tint.opacity(0.35), lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .help(app.t("library.exportQueueHelp"))
+    }
+
+    private var icon: String {
+        switch job.state {
+        case .done: return "checkmark.circle.fill"
+        case .failed: return "exclamationmark.triangle.fill"
+        case .cancelled: return "slash.circle"
+        default: return "checkmark.circle"
+        }
+    }
+
+    private var tint: Color {
+        switch job.state {
+        case .done: return Theme.success
+        case .failed: return Theme.warning
+        default: return Theme.text3
+        }
+    }
+
+    private var title: String {
+        switch job.state {
+        case .done: return app.t("library.exportDone")
+        case .failed: return app.t("library.exportFailed")
+        case .cancelled: return app.t("library.exportCancelled")
+        default: return app.t("library.exportOpen")
+        }
     }
 }

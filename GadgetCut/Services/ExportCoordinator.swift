@@ -17,6 +17,10 @@ final class ExportCoordinator: ObservableObject {
             case done
             case failed
             case cancelled
+
+            var isFinished: Bool {
+                self == .done || self == .failed || self == .cancelled
+            }
         }
 
         let id: UUID
@@ -41,7 +45,7 @@ final class ExportCoordinator: ObservableObject {
         var error: String?
 
         var isFinished: Bool {
-            state == .done || state == .failed || state == .cancelled
+            state.isFinished
         }
     }
 

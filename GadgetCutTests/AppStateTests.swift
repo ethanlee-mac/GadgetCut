@@ -60,6 +60,47 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(app.isProjectExporting(package), "a queued job is still active")
     }
 
+    /// A finished export must stay visible after the queue goes idle: the
+    /// progress banner used to vanish at 100% with no trace of the result.
+    func testFinishedExportIsRememberedAfterQueueGoesIdle() async throws {
+        let package = directory.appendingPathComponent("Done.gadgetcut", isDirectory: true)
+        let project = Project(title: "Done", products: [], scenes: [])
+        try ProjectStore().save(project, to: package)
+
+        let coordinator = ExportCoordinator()
+        coordinator.exportAction = { _, _, _, _, progress in
+            progress(1, "done")
+            return ExportService.Result(
+                urls: [],
+                sidecars: [],
+                sceneDurations: [:],
+                usedFallbackVoice: false,
+                totalDuration: 1
+            )
+        }
+        let state = AppState(
+            settingsStore: SettingsStore(),
+            mediaLibrary: MediaLibrary(),
+            exportCoordinator: coordinator
+        )
+
+        coordinator.enqueue(
+            project: project,
+            projectURL: package,
+            aspects: [.landscape],
+            settings: AppSettings(),
+            language: .ko
+        )
+
+        for _ in 0..<100 where state.recentFinishedExport == nil {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+
+        XCTAssertNil(state.activeExportJob, "the queue is idle")
+        XCTAssertEqual(state.recentFinishedExport?.state, .done)
+        XCTAssertEqual(state.recentFinishedExport?.title, "Done")
+    }
+
     // MARK: Helpers
 
     private func makeModel() -> AppModel {

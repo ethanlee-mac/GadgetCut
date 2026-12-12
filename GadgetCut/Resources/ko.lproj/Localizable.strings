@@ -772,6 +772,11 @@
 "library.error.title" = "프로젝트를 변경할 수 없습니다.";
 "library.openGuard" = "이 프로젝트의 창을 닫고 진행 중인 내보내기가 끝난 뒤 이름을 바꾸거나 휴지통으로 이동하세요.";
 "library.scenes" = "{n}개 장면";
+"library.exportQueue" = "내보내기 큐";
+"library.exportQueueHelp" = "내보내기 큐 창을 엽니다 (⇧⌘E). 진행 상황과 완료된 결과를 언제든 확인할 수 있습니다.";
+"library.exportDone" = "내보내기 완료";
+"library.exportFailed" = "내보내기 실패";
+"library.exportCancelled" = "내보내기 취소됨";
 
 /* 내보내기 큐 창 */
 "menu.exportWindow" = "내보내기 큐";
