@@ -44,10 +44,33 @@ final class WordCaptionRenderTests: XCTestCase {
             counterCount: 1
         )
 
-        let first = try XCTUnwrap(composer.render(at: 0.15))
+        // Skip the entrance animation (0.18 s) so both frames show the caption
+        // fully settled; this test is about the text staying constant.
+        let first = try XCTUnwrap(composer.render(at: 0.5))
         let late = try XCTUnwrap(composer.render(at: 2.75))
         let changed = try changedPixels(first, late, verticalRange: 0.72...0.94)
         XCTAssertEqual(changed, 0, "without word mode the same caption must be drawn at both times")
+    }
+
+    func testCaptionFadesInOnSceneStart() throws {
+        let project = makeProject(wordByWord: false)
+        let scene = project.scenes[0]
+        let timeline = TimelineBuilder.build(scenes: [scene])
+        let composer = FrameComposer(
+            project: project,
+            aspect: .landscape,
+            timeline: timeline,
+            size: Aspect.landscape.previewSize,
+            useVideoFrames: false,
+            language: .en,
+            drawsSubtitles: true,
+            counterIndex: 0,
+            counterCount: 1
+        )
+        let early = try XCTUnwrap(composer.render(at: 0.02))
+        let settled = try XCTUnwrap(composer.render(at: 0.6))
+        let changed = try changedPixels(early, settled, verticalRange: 0.72...0.94)
+        XCTAssertGreaterThan(changed, 50, "caption should fade/rise in during the first 0.18 s")
     }
 
     // MARK: Fixture / pixels

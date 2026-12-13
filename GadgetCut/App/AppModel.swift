@@ -132,6 +132,10 @@ final class AppModel: ObservableObject {
     private var voicePlayer: AVAudioPlayer?
     private var saveToastTask: Task<Void, Never>?
     private var voiceTrack: VoicePreviewMixer.Track?
+    /// Measured scene lengths the transport is currently using. Cleared by the
+    /// signature check in `timeline` as soon as the words change.
+    private var previewTimeline: Timeline?
+    private var previewTimelineSignature: String?
     private var voicePrepareTask: Task<Void, Never>?
     /// Bumped on pause/seek so a track that finishes preparing late cannot
     /// start on top of a paused or retargeted timeline.
@@ -289,7 +293,28 @@ final class AppModel: ObservableObject {
 
     var timeline: Timeline {
         guard let project else { return .empty }
-        return TimelineBuilder.build(scenes: project.scenes)
+        let signature = PreviewTimeline.signature(
+            project: project,
+            settings: settingsStore.settings,
+            language: settingsStore.language
+        )
+        if let previewTimeline, previewTimelineSignature == signature {
+            return previewTimeline
+        }
+        // Until the voice pass measures the sentences, the transport follows
+        // the editor's estimate; `startPlayback` then swaps in the measured
+        // lengths the narration track was actually mixed at.
+        let estimate = PreviewTimeline.timeline(
+            project: project,
+            settings: settingsStore.settings,
+            language: settingsStore.language,
+            configuration: voiceConfiguration,
+            tts: previewTTS,
+            measured: false
+        )
+        previewTimeline = estimate
+        previewTimelineSignature = signature
+        return estimate
     }
 
     var scenes: [Scene] { project?.scenes ?? [] }
@@ -707,6 +732,7 @@ final class AppModel: ObservableObject {
         let total = max(project.products.count, 1)
         importPhase = .loading(progress: 0.15, message: t("import.loading.media"))
         let allowDownload = settingsStore.settings.autoDownloadMedia
+        let skipLowResolution = settingsStore.settings.skipLowResolution
         for (offset, product) in project.products.enumerated() {
             guard generation == importGeneration, !Task.isCancelled else { return }
             if total > 1 {
@@ -716,7 +742,11 @@ final class AppModel: ObservableObject {
                 let progress = 0.15 + 0.70 * Double(offset) / Double(total)
                 importPhase = .loading(progress: progress, message: message)
             }
-            let resolved = await mediaLibrary.resolveAll(product, allowDownload: allowDownload)
+            let resolved = await mediaLibrary.resolveAll(
+                product,
+                allowDownload: allowDownload,
+                skipLowResolution: skipLowResolution
+            )
             guard generation == importGeneration, !Task.isCancelled else { return }
             guard var live = self.project, live.id == projectID,
                   let index = live.products.firstIndex(where: { $0.id == resolved.id }) else { continue }
@@ -724,7 +754,7 @@ final class AppModel: ObservableObject {
             for (mediaIndex, media) in live.products[index].media.enumerated() {
                 guard let updated = resolved.media.first(where: { $0.id == media.id }) else { continue }
                 var merged = updated
-                merged.isSelected = updated.isLowResolution ? false : media.isSelected
+                merged.isSelected = (updated.isLowResolution && skipLowResolution) ? false : media.isSelected
                 live.products[index].media[mediaIndex] = merged
             }
             self.project = live
@@ -1224,7 +1254,14 @@ final class AppModel: ObservableObject {
     func updateSceneMedia(_ id: UUID, mediaID: UUID) {
         guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
         project.scenes[index].mediaID = mediaID
-        project.scenes[index].mediaStart = nil
+        // Putting the same clip in consecutive scenes should not replay the same
+        // seconds. Continue where the earlier scene using this clip stopped.
+        project.scenes[index].mediaStart = continuationStart(
+            for: mediaID,
+            before: index,
+            scenes: project.scenes,
+            asset: mediaAsset(mediaID, in: project)
+        )
         // Picking a skipped source here makes it part of the project selection,
         // so later re-syncs and script edits keep treating it as available.
         for productIndex in project.products.indices {
@@ -1234,6 +1271,43 @@ final class AppModel: ObservableObject {
         }
         project.touch()
         self.project = project
+    }
+
+    /// Re-uses the clip from where the previous scene using it ended. Returns
+    /// nil when the clip is new to this scene list, so it starts at 0.
+    private func continuationStart(
+        for mediaID: UUID,
+        before index: Int,
+        scenes: [Scene],
+        asset: MediaAsset?
+    ) -> Double? {
+        guard let asset, asset.kind == .video, asset.duration > 0 else { return nil }
+        guard let previous = scenes[..<index].last(where: { $0.mediaID == mediaID }) else { return nil }
+        let start = previous.clampedMediaStart(for: asset) + previous.duration
+        let limit = scenes[index].maxMediaStart(for: asset)
+        return min(start, limit).rounded(toPlaces: 2)
+    }
+
+    /// Jumps this scene to the end of the previous scene that uses the same clip.
+    func continueMediaFromPrevious(_ id: UUID) {
+        guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }),
+              let mediaID = project.scenes[index].mediaID,
+              let asset = mediaAsset(mediaID, in: project),
+              let previous = project.scenes[..<index].last(where: { $0.mediaID == mediaID })
+        else { return }
+        let start = previous.clampedMediaStart(for: asset) + previous.duration
+        project.scenes[index].mediaStart = min(start, project.scenes[index].maxMediaStart(for: asset)).rounded(toPlaces: 2)
+        project.touch()
+        self.project = project
+    }
+
+    private func mediaAsset(_ mediaID: UUID, in project: Project) -> MediaAsset? {
+        if let asset = project.products.compactMap({ product in
+            product.media.first(where: { $0.id == mediaID })
+        }).first {
+            return asset
+        }
+        return project.product?.media.first(where: { $0.id == mediaID })
     }
 
     /// Fills up to three feature scenes with the product's own video and spreads
@@ -1671,7 +1745,7 @@ final class AppModel: ObservableObject {
     func play() {
         guard !isExporting, !scenes.isEmpty else { return }
         let start = playhead >= timeline.totalDuration - 0.05 ? 0 : playhead
-        startPlayback(from: start, limit: nil, sceneID: nil)
+        startPlayback(from: start, sceneID: nil)
     }
 
     /// Plays only `sceneID`, from its start to its end, then pauses. This is
@@ -1680,7 +1754,7 @@ final class AppModel: ObservableObject {
     func playScene(_ sceneID: UUID) {
         guard !isExporting,
               let timed = timeline.scenes.first(where: { $0.scene.id == sceneID }) else { return }
-        startPlayback(from: timed.start, limit: timed.end, sceneID: sceneID)
+        startPlayback(from: timed.start, sceneID: sceneID)
     }
 
     func pause() {
@@ -1737,18 +1811,19 @@ final class AppModel: ObservableObject {
     /// straight to playback; a miss keeps the playhead still and shows the
     /// "preparing voice" state, so a preview never opens with silent seconds
     /// that are really just an unfinished voice track.
-    private func startPlayback(from time: Double, limit: Double?, sceneID: UUID?) {
+    private func startPlayback(from time: Double, sceneID: UUID?) {
         pause()
-        playhead = min(max(time, 0), timeline.totalDuration)
-        playbackLimit = limit
+        let plan = timeline
+        let startTime = min(max(time, 0), plan.totalDuration)
+        playhead = startTime
         scenePreviewID = sceneID
-        if let sceneID, let timed = timeline.scenes.first(where: { $0.scene.id == sceneID }) {
+        if let sceneID, let timed = plan.scenes.first(where: { $0.scene.id == sceneID }) {
             selectedSceneID = timed.scene.id
         }
 
         let configuration = voiceConfiguration
         let key = VoicePreviewMixer.trackKey(
-            timeline: timeline,
+            timeline: plan,
             configuration: configuration,
             tts: previewTTS
         )
@@ -1763,7 +1838,7 @@ final class AppModel: ObservableObject {
         if let track = voiceTrack, track.key == key,
            FileManager.default.fileExists(atPath: track.url.path) {
             isPreparingVoicePreview = false
-            beginPlayback(at: time, track: track)
+            adopt(track, from: plan, at: startTime)
             return
         }
 
@@ -1772,7 +1847,7 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             do {
                 let track = try await VoicePreviewMixer.makeTrack(
-                    timeline: timeline,
+                    timeline: plan,
                     configuration: configuration,
                     tts: self.previewTTS,
                     key: key
@@ -1781,11 +1856,11 @@ final class AppModel: ObservableObject {
                 self.isPreparingVoicePreview = false
                 guard let track else {
                     self.logger.warn("Preview", "voice track unavailable · playing without narration")
-                    self.beginPlayback(at: time, track: nil)
+                    self.beginPlayback(at: startTime, track: nil)
                     return
                 }
                 self.voiceTrack = track
-                self.beginPlayback(at: time, track: track)
+                self.adopt(track, from: plan, at: startTime)
             } catch is CancellationError {
                 guard self.voiceGeneration == generation else { return }
                 self.isPreparingVoicePreview = false
@@ -1793,13 +1868,45 @@ final class AppModel: ObservableObject {
                 guard self.voiceGeneration == generation else { return }
                 self.isPreparingVoicePreview = false
                 self.logger.warn("Preview", "voice prepare failed · \(error.localizedDescription)")
-                self.beginPlayback(at: time, track: nil)
+                self.beginPlayback(at: startTime, track: nil)
             }
         }
     }
 
+    /// Switches the transport to the measured film lengths the narration track
+    /// was mixed at, then starts from the same story position the caller asked
+    /// for. Without this the picture would drift against the voice whenever a
+    /// sentence runs longer or shorter than the editor's estimate.
+    private func adopt(_ track: VoicePreviewMixer.Track, from plan: Timeline, at time: Double) {
+        if let project {
+            previewTimeline = track.timeline
+            previewTimelineSignature = PreviewTimeline.signature(
+                project: project,
+                settings: settingsStore.settings,
+                language: settingsStore.language
+            )
+        }
+        beginPlayback(at: Self.storyPosition(time, from: plan, to: track.timeline), track: track)
+    }
+
+    /// Keeps the offset inside the same scene when scene lengths change.
+    static func storyPosition(_ time: Double, from old: Timeline, to new: Timeline) -> Double {
+        guard let timed = old.scene(at: time) else { return 0 }
+        let offset = max(0, time - timed.start)
+        guard let match = new.scenes.first(where: { $0.scene.id == timed.scene.id }) else {
+            return min(time, new.totalDuration)
+        }
+        return min(match.start + offset, max(match.end - 0.001, match.start))
+    }
+
     private func beginPlayback(at time: Double, track: VoicePreviewMixer.Track?) {
-        playbackBase = time
+        playhead = min(max(time, 0), timeline.totalDuration)
+        // Scene preview stops at the measured end of that scene.
+        if let scenePreviewID,
+           let timed = timeline.scenes.first(where: { $0.scene.id == scenePreviewID }) {
+            playbackLimit = timed.end
+        }
+        playbackBase = playhead
         playbackStartedAt = Date()
         isPlaying = true
         startPlaybackTimer()
@@ -1850,7 +1957,7 @@ final class AppModel: ObservableObject {
         } else {
             let panel = NSSavePanel()
             panel.title = t("project.save.title")
-            panel.nameFieldStringValue = "\(project.title).gadgetcut"
+            panel.nameFieldStringValue = "\(library.sanitize(project.title)).gadgetcut"
             panel.allowedContentTypes = [.gadgetCutProject]
             panel.directoryURL = library.root
             guard panel.runModal() == .OK, let url = panel.url else { return }

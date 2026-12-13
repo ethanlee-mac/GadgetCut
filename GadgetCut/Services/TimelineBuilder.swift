@@ -60,11 +60,25 @@ enum SceneFactory {
             scene.role = item.role
             scene.duration = scene.estimatedDuration
             scene.motion = item.role == .hook || item.kind == .hook ? .punchIn : .kenBurns
-            scene.transition = .crossDissolve
+            scene.transition = transition(for: scene.effectiveRole, index: index)
             scenes.append(scene)
         }
         BrollPlanner.apply(to: &scenes, product: product)
         return scenes
+    }
+
+    /// Transition rhythm. Cards fade, feature beats alternate a soft dissolve
+    /// with a hard cut so a run of photo scenes does not read as one long
+    /// dissolve, and the price beat always lands on a dissolve.
+    static func transition(for role: SceneRole, index: Int) -> TransitionKind {
+        switch role {
+        case .hook, .cta, .intro, .outro:
+            return .fade
+        case .price:
+            return .crossDissolve
+        case .feature, .proof:
+            return index.isMultiple(of: 2) ? .crossDissolve : .cut
+        }
     }
 
     static func emptyScene(kind: SceneKind = .feature, product: Product?) -> Scene {

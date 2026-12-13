@@ -459,6 +459,8 @@ enum PromptLibrary {
         - Banned filler: 뛰어난, 완벽한, 최고의, 혁신적인, 놀라운, 편리한, 강력한, 필수템, 가성비 최고,
           amazing, perfect, revolutionary, game changer, must-have, cutting-edge, elevate your.
         - Do not open two scenes with the same words, and do not close every sentence with the same ending.
+        - State the price once, plainly, in the price scene. Never frame it as a deal
+          ("이 가격에", "가격 대비", "for this price you get", "at this price").
         - Numbers you write must already exist in the input. Do not round, convert or estimate them.
         """
         let variantLine = """
@@ -727,6 +729,7 @@ enum ScriptQuality {
         case verbatimFeature
         case tooLong
         case missingBeat
+        case priceHype
     }
 
     struct Issue: Equatable {
@@ -745,6 +748,15 @@ enum ScriptQuality {
         "unleash", "insane", "next level", "effortless"
     ]
 
+    /// Deal framing the narration should not use. The price is a fact, not the
+    /// pitch: it is stated once, plainly, and never as "for this price you get…".
+    static let bannedDealPhrases = [
+        "이 가격에", "이 가격이면", "이 가격이면 이만한", "가격 대비", "가격 파괴",
+        "가성비", "돈값", "본전", "이 돈이면",
+        "for this price", "at this price", "for only", "for just", "price tag",
+        "worth every", "worth the price", "money's worth"
+    ]
+
     private static let stopwords: Set<String> = [
         "the", "and", "with", "for", "this", "that", "from", "your", "you",
         "are", "was", "has", "have", "its", "our", "their", "into", "than",
@@ -758,6 +770,7 @@ enum ScriptQuality {
         let factCorpus = ([source.description ?? "", source.resolvedTitle, price] + source.features)
             .joined(separator: " ")
         let factTokens = tokens(in: factCorpus)
+        let priceDigits = priceNumberTokens(price)
         var issues: [Issue] = []
         var openings: [String: Int] = [:]
 
@@ -779,6 +792,23 @@ enum ScriptQuality {
                     sceneIndex: index,
                     kind: .filler,
                     detail: "\"\(filler)\" is banned filler. Replace it with a concrete outcome or a number from the input."
+                ))
+            }
+
+            if let deal = bannedDealPhrases.first(where: { lower.contains($0) }) {
+                issues.append(Issue(
+                    sceneIndex: index,
+                    kind: .priceHype,
+                    detail: "\"\(deal)\" pitches the deal instead of the product. State the fact plainly; the price belongs in one price scene only."
+                ))
+            }
+
+            if !priceDigits.isEmpty, scene.kind != .price,
+               priceDigits.contains(where: { lower.contains($0) }) {
+                issues.append(Issue(
+                    sceneIndex: index,
+                    kind: .priceHype,
+                    detail: "Repeats the price outside the price scene. Mention the price once, then talk about what the product does."
                 ))
             }
 
@@ -826,6 +856,16 @@ enum ScriptQuality {
             ))
         }
         return issues
+    }
+
+    /// Numeric parts of the price string ("USD 263.74" → ["263", "74"]) so a
+    /// hook that just repeats the price can be flagged without matching specs
+    /// such as 14.5 or 2560x1080.
+    private static func priceNumberTokens(_ price: String) -> [String] {
+        price
+            .split(whereSeparator: { !$0.isNumber })
+            .map(String.init)
+            .filter { $0.count >= 2 }
     }
 
     private static func hasConcreteDetail(text: String, factTokens: Set<String>) -> Bool {

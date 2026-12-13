@@ -226,6 +226,9 @@ final class FrameComposer {
         let product = product(for: scene)
         let asset = mediaAsset(for: scene)
         let progress = max(0, min(1, localTime / max(timed.duration, 0.001)))
+        // A moving clip is already the motion in the frame; keep the product
+        // card still so the scene does not have two things moving at once.
+        let heroProgress = scene.motion == .none ? 0 : progress
         let hero = heroImage(for: asset, scene: scene, localTime: localTime, progress: progress)
 
         if scene.motion != .none || asset?.kind == .image {
@@ -245,7 +248,7 @@ final class FrameComposer {
                 scene: scene,
                 product: scene.kind == .cta ? nil : product,
                 hero: hero,
-                progress: scene.motion == .none ? 0 : progress
+                progress: heroProgress
             )
             return
         }
@@ -260,7 +263,7 @@ final class FrameComposer {
             if let hero {
                 drawHero(
                     hero,
-                    progress: scene.motion == .none ? 0 : progress,
+                    progress: heroProgress,
                     imageScale: scene.imageScaleValue
                 )
             }
@@ -279,7 +282,7 @@ final class FrameComposer {
             if let hero {
                 drawHero(
                     hero,
-                    progress: scene.motion == .none ? 0 : progress,
+                    progress: heroProgress,
                     imageScale: scene.imageScaleValue
                 )
             }
@@ -1128,11 +1131,12 @@ final class FrameComposer {
 
     private func drawSubtitle(_ scene: Scene, localTime: Double, duration: Double) {
         let style = project.subtitle.style(for: aspect)
+        let progress = localTime / max(duration, 0.001)
         let text: String
         if project.subtitle.wordByWord {
             text = CaptionChunker.caption(
                 text: scene.text,
-                progress: localTime / max(duration, 0.001),
+                progress: progress,
                 wordsPerChunk: project.subtitle.wordsPerCaption
             )
         } else {
@@ -1144,6 +1148,13 @@ final class FrameComposer {
             style: style,
             aspect: aspect
         ) else { return }
+        let entrance = subtitleEntrance(
+            scene: scene,
+            progress: progress,
+            localTime: localTime,
+            duration: duration
+        )
+        guard entrance.alpha > 0.01 else { return }
         let position = project.subtitle.position(for: aspect)
         let displayWidth = output.size.width * scale
         let displayHeight = output.size.height * scale
@@ -1154,13 +1165,51 @@ final class FrameComposer {
             height: displayHeight
         )
         let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(style.shadowOpacity)
+        shadow.shadowColor = NSColor.black.withAlphaComponent(style.shadowOpacity * entrance.alpha)
         shadow.shadowBlurRadius = style.shadowRadius * scale
         shadow.shadowOffset = NSSize(width: 0, height: 3 * scale)
         NSGraphicsContext.saveGraphicsState()
         shadow.set()
-        output.image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+        // Each caption chunk rises a few pixels and settles as it fades in.
+        // The transform is centred on the caption block so the text grows
+        // from its own middle instead of drifting.
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let transform = NSAffineTransform()
+        transform.translateX(by: center.x, yBy: center.y - entrance.rise)
+        transform.scale(by: entrance.scale)
+        transform.translateX(by: -center.x, yBy: -center.y)
+        transform.concat()
+        output.image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: entrance.alpha, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
         NSGraphicsContext.restoreGraphicsState()
+    }
+
+    /// Fade/rise/scale applied when a caption appears. Word-by-word captions
+    /// re-animate on every chunk using the chunk's own start fraction, so the
+    /// motion is identical in preview and export.
+    private func subtitleEntrance(
+        scene: Scene,
+        progress: Double,
+        localTime: Double,
+        duration: Double
+    ) -> (alpha: CGFloat, scale: CGFloat, rise: CGFloat) {
+        let start: Double
+        if project.subtitle.wordByWord {
+            start = CaptionChunker.chunkStart(
+                text: scene.text,
+                progress: progress,
+                wordsPerChunk: project.subtitle.wordsPerCaption
+            )
+        } else {
+            start = 0
+        }
+        let elapsed = localTime - start * duration
+        let raw = min(max(elapsed / 0.18, 0), 1)
+        // Ease-out cubic: quick attack, soft settle.
+        let eased = 1 - pow(1 - raw, 3)
+        let alpha = CGFloat(eased)
+        let zoom = CGFloat(0.965 + 0.035 * eased)
+        let rise = CGFloat((1 - eased) * 12 * scale)
+        return (alpha, zoom, rise)
     }
 
     private func drawCounter(index: Int, count: Int) {

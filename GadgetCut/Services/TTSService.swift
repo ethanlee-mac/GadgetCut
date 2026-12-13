@@ -218,7 +218,9 @@ actor TTSService {
 
     // MARK: Public
 
-    func synthesize(text: String, configuration: Configuration) async throws -> Result {
+    /// The exact text that reaches the engine. Shared with the cache lookup so
+    /// a preview can measure what Export will synthesize.
+    private static func spokenText(text: String, configuration: Configuration) throws -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             throw AppError(.audio, 1, messageKey: "error.audio.tts", detail: "empty sentence")
@@ -232,9 +234,28 @@ actor TTSService {
         )
         // The pronunciation dictionary holds Korean terms. Applying it to an
         // English dubbing pass would rewrite words that are already correct.
-        let spoken = (configuration.applyDictionary && normalized.containsHangul)
+        return (configuration.applyDictionary && normalized.containsHangul)
             ? PronunciationDictionary.apply(normalized, entries: configuration.pronunciationEntries)
             : normalized
+    }
+
+    /// Audio already on disk for this sentence, without synthesizing anything.
+    /// Preview timing reads this so a spoken scene cuts where Export cuts.
+    nonisolated func cachedAudio(text: String, configuration: Configuration) -> Result? {
+        guard let spoken = try? Self.spokenText(text: text, configuration: configuration) else {
+            return nil
+        }
+        let key = cacheKey(text: spoken, configuration: configuration)
+        let url = cacheDirectory.appendingPathComponent("\(key).wav")
+        if let cached = Self.cachedResult(cacheURL: url, cacheKey: key) { return cached }
+        // Export may have used the system voice for this sentence.
+        let fallbackKey = cacheKey(text: spoken, configuration: configuration, forceFallback: true)
+        let fallbackURL = cacheDirectory.appendingPathComponent("\(fallbackKey).wav")
+        return Self.cachedResult(cacheURL: fallbackURL, cacheKey: fallbackKey)
+    }
+
+    func synthesize(text: String, configuration: Configuration) async throws -> Result {
+        let spoken = try Self.spokenText(text: text, configuration: configuration)
         try prepareCacheDirectory()
 
         let cacheKey = self.cacheKey(text: spoken, configuration: configuration)
@@ -278,8 +299,12 @@ actor TTSService {
     }
 
     private func cachedResult(cacheURL: URL, cacheKey: String) -> Result? {
+        Self.cachedResult(cacheURL: cacheURL, cacheKey: cacheKey)
+    }
+
+    private nonisolated static func cachedResult(cacheURL: URL, cacheKey: String) -> Result? {
         guard FileManager.default.fileExists(atPath: cacheURL.path),
-              let duration = Self.duration(of: cacheURL), duration > 0.05 else {
+              let duration = duration(of: cacheURL), duration > 0.05 else {
             return nil
         }
         DebugLogger.shared.cache("TTS", "hit \(cacheURL.lastPathComponent) · \(String(format: "%.2f", duration))s")
@@ -762,7 +787,7 @@ actor TTSService {
         return "\(size)-\(Int(date.timeIntervalSince1970))"
     }
 
-    private func engine(for cacheKey: String) -> Engine {
+    private nonisolated static func engine(for cacheKey: String) -> Engine {
         if cacheKey.hasPrefix("say-") { return .system }
         return cacheKey.hasPrefix("vox-") ? .voxcpm2 : .qwen
     }

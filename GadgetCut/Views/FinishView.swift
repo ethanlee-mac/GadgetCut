@@ -421,36 +421,20 @@ struct FinishView: View {
                 Badge(text: model.t("finish.inspector.aspectOnly").replacingOccurrences(of: "{r}", with: model.aspect.label), color: Theme.cyan)
             }
 
-            if let project = model.project, let scene = model.selectedScene {
+            if let project = model.project, model.selectedScene != nil {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                SectionLabel(text: model.t("finish.inspector.preview"))
-                                Spacer()
-                                Text("OUTLINE \(Int(project.subtitle.style(for: model.aspect).outlineWidth)) · GAP \(Int(project.subtitle.style(for: model.aspect).outlineGap))")
-                                    .font(.system(size: 8, design: .monospaced))
-                                    .foregroundStyle(Theme.text3)
-                            }
-                            SubtitleMiniPreview(
-                                aspect: model.aspect,
-                                style: project.subtitle.style(for: model.aspect),
-                                position: model.subtitle_positionForPreview,
-                                text: scene.text,
-                                keyword: scene.keyword
-                            )
-                            .frame(height: model.aspect == .portrait ? 154 : 96)
-                            .frame(maxWidth: .infinity)
-                            HStack {
-                                Text(model.t("finish.inspector.at1080"))
-                                    .font(.system(size: 8.5))
-                                    .foregroundStyle(Theme.text3)
-                                Spacer()
-                                Text("\(Int(project.subtitle.style(for: model.aspect).fontSize))px")
-                                    .font(.system(size: 8.5, design: .monospaced))
-                                    .foregroundStyle(Theme.text2)
-                            }
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: "viewfinder")
+                                .font(.system(size: 10))
+                                .foregroundStyle(Theme.cyan)
+                            Text(model.t("finish.inspector.scopeNote"))
+                                .font(.system(size: 8.5))
+                                .foregroundStyle(Theme.text3)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.cyan.opacity(0.05)))
 
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
@@ -1685,13 +1669,5 @@ struct BGMAttributionSheet: View {
                 .textFieldStyle(.roundedBorder)
                 .font(.system(size: 11))
         }
-    }
-}
-
-// MARK: - Subtitle preview position
-
-private extension AppModel {
-    var subtitle_positionForPreview: SubtitlePosition {
-        project?.subtitle.position(for: aspect) ?? aspect.defaultSubtitlePosition
     }
 }

@@ -361,7 +361,9 @@ struct ImportView: View {
                 roundupStrip
             }
             productHeader(product)
-            if product.lowResolutionCount > 0 || product.media.contains(where: \.suspectedWrongProduct) {
+            if product.lowResolutionCount > 0
+                || product.media.contains(where: \.suspectedWrongProduct)
+                || BrollPlanner.footage(in: product).isThin {
                 warningStrip(product)
             }
             mediaSection(product)
@@ -471,7 +473,9 @@ struct ImportView: View {
     }
 
     private func warningStrip(_ product: Product) -> some View {
-        HStack(spacing: 7) {
+        let skipLowRes = model.settingsStore.settings.skipLowResolution
+        let footage = BrollPlanner.footage(in: product)
+        return HStack(spacing: 7) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 10))
                 .foregroundStyle(Theme.warning)
@@ -479,15 +483,21 @@ struct ImportView: View {
                 Text(model.t("import.warn.lowRes.title").replacingOccurrences(of: "{n}", with: "\(product.lowResolutionCount)"))
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(Color(hex: 0xD9C76B))
+                Text(model.t(skipLowRes ? "import.warn.lowRes.detail" : "import.warn.lowRes.kept"))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Theme.text2)
             }
             if product.media.contains(where: \.suspectedWrongProduct) {
                 Text(model.t("import.warn.wrongProduct.short"))
                     .font(.system(size: 10.5))
                     .foregroundStyle(Color(hex: 0xD9C76B))
             }
-            Text(model.t("import.warn.lowRes.detail"))
-                .font(.system(size: 10.5))
-                .foregroundStyle(Theme.text2)
+            if footage.isThin {
+                Text(model.t(footage.isMissing ? "import.warn.video.none" : "import.warn.video.short")
+                    .replacingOccurrences(of: "{s}", with: "\(Int(footage.totalSeconds.rounded()))"))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Theme.text2)
+            }
             Spacer()
         }
         .padding(.horizontal, 12)

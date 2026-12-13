@@ -290,12 +290,12 @@ final class ExportService {
             do {
                 let audio = try await tts.synthesize(text: text, configuration: voiceConfig)
                 if audio.usedFallback { fallbackUsed = true }
-                let duration = max(audio.duration + 0.35, 1.2)
+                let duration = SceneTiming.narration(audioDuration: audio.duration)
                 prepared.append(PreparedScene(scene: scene, audioURL: audio.url, audioDuration: audio.duration, duration: duration))
             } catch {
                 DebugLogger.shared.warn("Export", "voice failed for scene \(index + 1): \(error.localizedDescription)")
                 if settings.ttsFallbackEnabled {
-                    let duration = max(scene.estimatedDuration, 1.2)
+                    let duration = SceneTiming.fallback(estimated: scene.estimatedDuration)
                     prepared.append(PreparedScene(scene: scene, audioURL: nil, audioDuration: 0, duration: duration))
                     fallbackUsed = true
                 } else {
@@ -366,39 +366,13 @@ final class ExportService {
         includeCards: Bool,
         language: AppLanguage
     ) -> [Scene] {
-        var scenes: [Scene] = []
-        if includeCards {
-            var intro = Scene(
-                productID: project.product?.id,
-                kind: .intro,
-                text: project.title,
-                keyword: nil,
-                mediaID: project.intro?.id,
-                duration: 2.0
-            )
-            intro.motion = .kenBurns
-            intro.transition = .fade
-            scenes.append(intro)
-        }
-        for item in prepared {
-            var scene = item.scene
-            scene.duration = item.duration
-            scenes.append(scene)
-        }
-        if includeCards {
-            var outro = Scene(
-                productID: project.product?.id,
-                kind: .outro,
-                text: L10n.string("export.outro.cta", language: language),
-                keyword: nil,
-                mediaID: project.outro?.id,
-                duration: 2.5
-            )
-            outro.motion = .none
-            outro.transition = .fade
-            scenes.append(outro)
-        }
-        return scenes
+        let durations = Dictionary(uniqueKeysWithValues: prepared.map { ($0.scene.id, $0.duration) })
+        return FilmTimeline.makeScenes(
+            project: project,
+            durations: durations,
+            includeCards: includeCards,
+            language: language
+        )
     }
 
     // MARK: Video

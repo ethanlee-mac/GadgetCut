@@ -719,14 +719,32 @@ struct ComposeView: View {
         }
     }
 
+    /// Last earlier scene that already uses this clip, so the trim panel can
+    /// offer "continue from there" instead of replaying the same seconds.
+    private func previousSceneUsingSameMedia(_ scene: Scene) -> Int? {
+        guard let scenes = model.project?.scenes,
+              let index = scenes.firstIndex(where: { $0.id == scene.id }),
+              let mediaID = scene.mediaID else { return nil }
+        return scenes[..<index].lastIndex(where: { $0.mediaID == mediaID })
+    }
+
+    /// Scene numbers that share this clip, shown on the picker tile. Nil when
+    /// the clip is used once, which is the common case.
+    private func sceneUsage(_ asset: MediaAsset) -> String? {
+        let numbers = model.scenes.enumerated().compactMap { index, scene in
+            scene.mediaID == asset.id ? index + 1 : nil
+        }
+        guard numbers.count > 1 else { return nil }
+        return numbers.map(String.init).joined(separator: "·")
+    }
+
     private var inspector: some View {
         Panel(width: Metrics.rightPanel) {
             PanelHeader(
                 title: model.t("compose.inspector.title"),
                 subtitle: inspectorSubtitle
             ) {
-                IconButton(systemName: "gearshape", help: model.t("toolbar.settings")) {}
-                    .disabled(true)
+                EmptyView()
             }
 
             if let scene = model.selectedScene {
@@ -811,13 +829,17 @@ struct ComposeView: View {
 
                         VStack(alignment: .leading, spacing: 6) {
                             SectionLabel(text: model.t("compose.inspector.motion"))
-                            SegmentedControl(
-                                items: MotionKind.allCases,
-                                title: { model.t($0.localizationKey) },
-                                selection: Binding(get: { scene.motion }, set: { model.updateSceneMotion(scene.id, motion: $0) }),
-                                compact: true
-                            )
-                            Hint(text: motionHint(scene.motion), size: 9)
+                            if let asset = mediaAsset(for: scene), asset.kind == .video {
+                                Hint(text: model.t("compose.inspector.motionVideo"), size: 9)
+                            } else {
+                                SegmentedControl(
+                                    items: MotionKind.allCases,
+                                    title: { model.t($0.localizationKey) },
+                                    selection: Binding(get: { scene.motion }, set: { model.updateSceneMotion(scene.id, motion: $0) }),
+                                    compact: true
+                                )
+                                Hint(text: motionHint(scene.motion), size: 9)
+                            }
                         }
 
                         VStack(alignment: .leading, spacing: 6) {
@@ -895,10 +917,28 @@ struct ComposeView: View {
                                     }
                                     Spacer()
                                 }
+                                if previousSceneUsingSameMedia(scene) != nil {
+                                    AppButton(
+                                        title: model.t("compose.inspector.trimContinue"),
+                                        systemName: "arrow.uturn.right",
+                                        compact: true,
+                                        wide: true
+                                    ) {
+                                        model.continueMediaFromPrevious(scene.id)
+                                    }
+                                }
                                 Hint(text: model.t("compose.inspector.trimHint")
                                     .replacingOccurrences(of: "{total}", with: String(format: "%.1fs", asset.duration))
                                     .replacingOccurrences(of: "{start}", with: String(format: "%.1fs", start))
                                     .replacingOccurrences(of: "{end}", with: String(format: "%.1fs", min(asset.duration, start + scene.duration))), size: 9)
+                                if start + scene.duration > asset.duration + 0.05 {
+                                    Hint(
+                                        text: model.t("compose.inspector.trimExhausted")
+                                            .replacingOccurrences(of: "{t}", with: String(format: "%.1fs", start + scene.duration - asset.duration)),
+                                        color: Theme.warning,
+                                        size: 9
+                                    )
+                                }
                             }
                         }
 
@@ -1067,13 +1107,23 @@ struct ComposeView: View {
                             .frame(maxWidth: .infinity)
                             .aspectRatio(16 / 10, contentMode: .fit)
                             .clipped()
-                            Text(asset.kind == .video ? "MP4" : "\(asset.pixelWidth)²")
-                                .font(.system(size: 7.5, design: .monospaced))
-                                .foregroundStyle(Theme.text2)
-                                .padding(.horizontal, 3)
-                                .padding(.vertical, 1)
-                                .background(RoundedRectangle(cornerRadius: 2).fill(Color.black.opacity(0.55)))
-                                .padding(3)
+                            HStack(spacing: 3) {
+                                Text(asset.kind == .video ? "MP4" : "\(asset.pixelWidth)²")
+                                    .font(.system(size: 7.5, design: .monospaced))
+                                    .foregroundStyle(Theme.text2)
+                                    .padding(.horizontal, 3)
+                                    .padding(.vertical, 1)
+                                    .background(RoundedRectangle(cornerRadius: 2).fill(Color.black.opacity(0.55)))
+                                if let usage = sceneUsage(asset) {
+                                    Text("S\(usage)")
+                                        .font(.system(size: 7.5, design: .monospaced))
+                                        .foregroundStyle(Theme.cyan)
+                                        .padding(.horizontal, 3)
+                                        .padding(.vertical, 1)
+                                        .background(RoundedRectangle(cornerRadius: 2).fill(Color.black.opacity(0.55)))
+                                }
+                            }
+                            .padding(3)
                         }
                         .clipShape(RoundedRectangle(cornerRadius: 5))
                         .overlay(alignment: .topTrailing) {

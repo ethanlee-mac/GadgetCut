@@ -25,6 +25,26 @@ enum CaptionChunker {
         return result
     }
 
+    /// Fraction (0...1) of the scene where the chunk visible at `progress`
+    /// first appears. The renderer uses it to time each chunk's entrance
+    /// animation without keeping per-frame state, so preview and export stay
+    /// deterministic.
+    static func chunkStart(text: String, progress: Double, wordsPerChunk: Int) -> Double {
+        let parts = chunks(text: text, wordsPerChunk: wordsPerChunk)
+        guard parts.count > 1 else { return 0 }
+        let clamped = min(max(progress, 0), 0.999_999)
+        let weights = parts.map { max(1, $0.count) }
+        let total = max(1, weights.reduce(0, +))
+        var accumulated = 0
+        for weight in weights {
+            if clamped < Double(accumulated + weight) / Double(total) {
+                return Double(accumulated) / Double(total)
+            }
+            accumulated += weight
+        }
+        return 1
+    }
+
     /// `progress` is 0...1 inside the scene. The last chunk stays visible for
     /// the remainder of the scene instead of flickering back to the first one.
     static func caption(text: String, progress: Double, wordsPerChunk: Int) -> String {

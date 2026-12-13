@@ -77,6 +77,11 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(scenes[1].mediaID, product.media[1].id)
         XCTAssertEqual(scenes[2].mediaID, product.media[0].id)
         XCTAssertEqual(scenes[0].motion, .punchIn)
+        XCTAssertEqual(scenes[0].transition, .fade)
+        XCTAssertEqual(scenes[1].transition, .cut)
+        XCTAssertEqual(scenes[2].transition, .crossDissolve)
+        XCTAssertEqual(scenes[3].transition, .crossDissolve)
+        XCTAssertEqual(scenes[4].transition, .fade)
         XCTAssertTrue(scenes.allSatisfy { $0.duration >= 2.0 && $0.duration <= 9.0 })
     }
 }

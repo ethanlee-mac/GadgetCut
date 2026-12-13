@@ -139,13 +139,16 @@ final class MediaLibrary: ObservableObject {
         return result
     }
 
-    func resolveAll(_ product: Product, allowDownload: Bool) async -> Product {
+    /// Resolves every asset. `skipLowResolution` mirrors the import option: when
+    /// it is off, a small image stays selected and only the warning strip tells
+    /// the user about the quality cost.
+    func resolveAll(_ product: Product, allowDownload: Bool, skipLowResolution: Bool = true) async -> Product {
         prepareCache()
         var updated = product
         for index in updated.media.indices {
             let asset = updated.media[index]
             var resolved = await resolve(asset, allowDownload: allowDownload)
-            if resolved.isLowResolution {
+            if skipLowResolution, resolved.isLowResolution {
                 resolved.isSelected = false
             }
             updated.media[index] = resolved

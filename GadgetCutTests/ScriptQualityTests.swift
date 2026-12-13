@@ -41,7 +41,7 @@ final class ScriptQualityTests: XCTestCase {
 
     func testConcreteDraftPassesEveryCheck() {
         let draft = draft([
-            scene(.hook, "$49.99 for a 65W charger?", .hook),
+            scene(.hook, "14.5인치 터치스크린이 노트북 옆에 붙어요", .hook),
             scene(.feature, "780g이라 가방에 넣어도 어깨가 가벼워요", .feature),
             scene(.feature, "USB-C 65W로 노트북도 충전해요", .proof),
             scene(.price, "PocketVolt 65W, 지금 $49.99예요", .price),
@@ -109,6 +109,31 @@ final class ScriptQualityTests: XCTestCase {
 
         let issues = ScriptQuality.issues(draft: draft, product: product())
         XCTAssertEqual(issues.filter { $0.kind == .missingBeat }.count, 2)
+    }
+
+    func testPriceInHookAndDealWordingAreFlagged() {
+        let draft = draft([
+            scene(.hook, "$49.99에 이만한 충전기 없어요", .hook),
+            scene(.feature, "780g이라 가볍습니다", .feature),
+            scene(.price, "PocketVolt 65W, $49.99예요", .price),
+            scene(.cta, "가성비 좋은 선택이에요", .cta)
+        ])
+
+        let issues = ScriptQuality.issues(draft: draft, product: product())
+        XCTAssertTrue(issues.contains { $0.sceneIndex == 0 && $0.kind == .priceHype })
+        XCTAssertTrue(issues.contains { $0.sceneIndex == 3 && $0.kind == .priceHype })
+    }
+
+    func testPriceSceneItselfIsNotPriceHype() {
+        let draft = draft([
+            scene(.hook, "14.5인치 터치스크린이 노트북 옆에 붙어요", .hook),
+            scene(.feature, "780g이라 가볍습니다", .feature),
+            scene(.price, "PocketVolt 65W, $49.99예요", .price),
+            scene(.cta, "설명란 링크에서 확인하세요", .cta)
+        ])
+
+        let issues = ScriptQuality.issues(draft: draft, product: product())
+        XCTAssertFalse(issues.contains { $0.kind == .priceHype })
     }
 
     func testRepairMessageCarriesIssueAndProductFacts() {

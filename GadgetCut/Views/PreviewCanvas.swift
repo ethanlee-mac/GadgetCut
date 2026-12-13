@@ -273,33 +273,3 @@ final class PreviewRenderer {
     }
 }
 
-// MARK: - Mini preview
-
-struct SubtitleMiniPreview: View {
-    let aspect: Aspect
-    let style: SubtitleStyle
-    let position: SubtitlePosition
-    let text: String
-    let keyword: String?
-
-    var body: some View {
-        GeometryReader { proxy in
-            let scale = min(proxy.size.width / aspect.pixelSize.width,
-                            proxy.size.height / aspect.pixelSize.height)
-            ZStack {
-                LinearGradient(colors: [Color(hex: 0x1B1B26), Color(hex: 0x0A0A0F)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                if let output = SubtitleRenderer.shared.render(text: text, keyword: keyword, style: style, aspect: aspect) {
-                    Image(nsImage: output.image)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: output.size.width * scale, height: output.size.height * scale)
-                        .shadow(color: .black.opacity(style.shadowOpacity), radius: style.shadowRadius * scale, y: 2 * scale)
-                        .position(x: proxy.size.width * position.x, y: proxy.size.height * position.y)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
-        }
-    }
-}

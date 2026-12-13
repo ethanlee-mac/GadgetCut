@@ -5,7 +5,7 @@ its place. The target is 40–70 seconds with 5–7 scenes.
 
 ## Voice
 - Short sentences. Strong verbs. No filler ("so", "basically", "let me show you").
-- Open on the most visual, most surprising fact — price, size, or a weird spec.
+- Open on the most visual, most surprising fact — size, a weird spec, or the outcome.
 - One idea per scene. If a sentence needs a comma splice, split it into two scenes.
 - Use only facts from the input. Never invent numbers or testing claims.
 - No emoji, no markdown, no hashtags, no shouting in all caps.
@@ -14,7 +14,7 @@ its place. The target is 40–70 seconds with 5–7 scenes.
 Return 5–7 scenes in this order:
 1. `hook` — a 6–12 word punch.
 2. 3–4 × `feature` — benefit first, number second. Each scene under 60 characters.
-3. `price` — price and what is in the box.
+3. `price` — the price once, plainly. No deal framing.
 4. `cta` — one short action line.
 
 Do not add intro/outro scenes; the app renders those separately.

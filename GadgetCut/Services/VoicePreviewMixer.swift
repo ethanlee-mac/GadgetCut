@@ -8,17 +8,22 @@ import Foundation
 /// runs. It uses the exact same TTS cache Export fills, so nothing is
 /// synthesized twice and the preview voice is the exported voice.
 ///
-/// Scene durations stay untouched. A sentence that runs past its scene is
-/// faded out over 8 ms and cut at the scene boundary, which is what the viewer
-/// hears when the next scene replaces the frame.
+/// Scene lengths are measured from the cached narration with the same rule
+/// Export uses (`SceneTiming.narration`), and the caller adopts the returned
+/// timeline, so the preview cuts on the frame the film cuts on. A sentence that
+/// still runs past its scene is faded out over 8 ms and cut at the boundary.
 enum VoicePreviewMixer {
     struct Track {
         let url: URL
         let key: String
+        /// The lengths the clips were placed at, measured from the same TTS
+        /// cache Export uses. Applying this to the transport is what makes the
+        /// preview cut where the film cuts.
+        let timeline: Timeline
     }
 
     /// 80 ms of air before speech, mirroring the export mix.
-    private static let startOffset = 0.08
+    static let startOffset = 0.08
     private static let fadeSeconds = 0.008
     private static let sampleRate = 48_000.0
 
@@ -53,26 +58,29 @@ enum VoicePreviewMixer {
         tts: TTSService,
         key: String
     ) async throws -> Track? {
-        let hash = SHA256.hash(data: Data(key.utf8))
-            .map { String(format: "%02x", $0) }
-            .joined()
         let directory = cacheDirectory()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appendingPathComponent("preview-\(hash.prefix(24)).caf")
-        if FileManager.default.fileExists(atPath: url.path) {
-            cleanup(directory: directory, keeping: url)
-            return Track(url: url, key: key)
+        let cachedURL = fileURL(for: key, in: directory)
+        if FileManager.default.fileExists(atPath: cachedURL.path) {
+            // The key already covers every scene start, so the caller's plan
+            // is the plan the file was rendered from.
+            cleanup(directory: directory, keeping: cachedURL)
+            return Track(url: cachedURL, key: key, timeline: timeline)
         }
 
         var clips: [UUID: URL] = [:]
+        var clipDurations: [UUID: Double] = [:]
         var failures = 0
         for timed in timeline.scenes {
             try Task.checkCancellation()
+            // Cards are silent by design; only the script is narrated.
+            guard !FilmTimeline.isCard(timed.scene) else { continue }
             let text = timed.scene.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { continue }
             do {
                 let audio = try await tts.synthesize(text: text, configuration: configuration)
                 clips[timed.scene.id] = audio.url
+                clipDurations[timed.scene.id] = audio.duration
             } catch {
                 failures += 1
                 DebugLogger.shared.warn(
@@ -82,7 +90,29 @@ enum VoicePreviewMixer {
             }
         }
 
-        let placed = try render(timeline: timeline, clips: clips, to: url)
+        // A scene that failed keeps the length it was edited at, exactly like
+        // Export, so one bad sentence never shifts the rest of the film.
+        var durations: [UUID: Double] = [:]
+        for timed in timeline.scenes {
+            let scene = timed.scene
+            if FilmTimeline.isCard(scene) {
+                durations[scene.id] = scene.duration
+            } else if scene.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                durations[scene.id] = SceneTiming.silent(sceneDuration: scene.duration)
+            } else if let audioDuration = clipDurations[scene.id] {
+                durations[scene.id] = SceneTiming.narration(audioDuration: audioDuration)
+            } else {
+                durations[scene.id] = SceneTiming.fallback(estimated: scene.estimatedDuration)
+            }
+        }
+        let placedTimeline = PreviewTimeline.build(scenes: timeline.scenes.map(\.scene), durations: durations)
+        // Fresh synthesis may have produced different lengths than the plan
+        // the caller estimated. Store the file under the key the next call
+        // will compute, not the one this call started from.
+        let finalKey = trackKey(timeline: placedTimeline, configuration: configuration, tts: tts)
+        let url = fileURL(for: finalKey, in: directory)
+
+        let placed = try render(timeline: placedTimeline, clips: clips, to: url)
         guard placed > 0 else {
             if failures > 0 {
                 DebugLogger.shared.warn("Preview", "voice track unavailable · \(failures) scene(s) failed")
@@ -90,7 +120,7 @@ enum VoicePreviewMixer {
             return nil
         }
         cleanup(directory: directory, keeping: url)
-        return Track(url: url, key: key)
+        return Track(url: url, key: finalKey, timeline: placedTimeline)
     }
 
     /// Places each clip at `scene.start + 0.08` in one 48 kHz stereo file.
@@ -224,6 +254,13 @@ enum VoicePreviewMixer {
     }
 
     // MARK: Files
+
+    private static func fileURL(for key: String, in directory: URL) -> URL {
+        let hash = SHA256.hash(data: Data(key.utf8))
+            .map { String(format: "%02x", $0) }
+            .joined()
+        return directory.appendingPathComponent("preview-\(hash.prefix(24)).caf")
+    }
 
     private static func cacheDirectory() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
