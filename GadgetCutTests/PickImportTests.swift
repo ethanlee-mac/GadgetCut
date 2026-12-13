@@ -25,8 +25,21 @@ final class PickImportTests: XCTestCase {
         XCTAssertEqual(payload.videos.count, 1)
     }
 
-    func testVersionOneBlocks() throws {
-        let json = validJSON.replacingOccurrences(of: "\"v\": 2", with: "\"v\": 1")
+    func testProductLinkPrefersOriginalUrl() throws {
+        let json = validJSON.replacingOccurrences(
+            of: "\"url\": \"https://example.com/item/1\"",
+            with: "\"url\": \"https://example.com/short/abc\", \"originalUrl\": \"https://www.example.com/product/1\""
+        )
+        let payload = try PickImportService.decode(text: json)
+        XCTAssertEqual(payload.productLink, "https://www.example.com/product/1")
+    }
+
+    func testProductLinkFallsBackToUrlForOlderPayloads() throws {
+        let payload = try PickImportService.decode(text: validJSON)
+        XCTAssertEqual(payload.productLink, "https://example.com/item/1")
+    }
+
+    func testVersionOneBlocks() throws {        let json = validJSON.replacingOccurrences(of: "\"v\": 2", with: "\"v\": 1")
         let payload = try PickImportService.decode(text: json)
         let report = PickImportService.validate(payload)
         XCTAssertNotNil(report.blockingError)

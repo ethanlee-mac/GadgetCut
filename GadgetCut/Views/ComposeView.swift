@@ -978,7 +978,18 @@ struct ComposeView: View {
 
     private func mediaPicker(_ scene: Scene) -> some View {
         let product = model.product(for: scene)
-        let media = Array(product?.media.filter { $0.status == .ready }.prefix(4) ?? [])
+        let ready = product?.media.filter { $0.status == .ready } ?? []
+        let selected = ready.filter(\.isSelected)
+        // Selected sources only: the import screen decides what the film may
+        // use, and the current pick is hoisted to the front so a scene that
+        // plays footage still shows its video instead of four leading images.
+        var pool = selected.isEmpty ? ready : selected
+        if let id = scene.mediaID,
+           let index = pool.firstIndex(where: { $0.id == id }),
+           index > 0 {
+            pool.insert(pool.remove(at: index), at: 0)
+        }
+        let media = Array(pool.prefix(12))
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 SectionLabel(text: model.t("compose.inspector.media"))

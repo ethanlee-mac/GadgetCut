@@ -239,7 +239,7 @@ enum ExportExtras {
 
     static func purchaseLink(source: PickPayload?) -> String? {
         guard let source else { return nil }
-        let candidates = [source.affiliateUrl, source.originalUrl, source.url]
+        let candidates = [source.originalUrl, source.affiliateUrl, source.url]
         return candidates
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty }
             .first

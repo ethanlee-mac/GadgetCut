@@ -73,8 +73,10 @@ struct StockMusicService {
 
     func search(query: String, licenses: String = StockMusicService.defaultLicenses) async throws -> [Track] {
         var components = URLComponents(string: "https://api.openverse.org/v1/audio/")
+        // Anonymous requests accept at most 20 rows; anything larger is
+        // rejected with HTTP 401 even though the key is only needed above 20.
         var items: [URLQueryItem] = [
-            URLQueryItem(name: "page_size", value: "25")
+            URLQueryItem(name: "page_size", value: "20")
         ]
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {

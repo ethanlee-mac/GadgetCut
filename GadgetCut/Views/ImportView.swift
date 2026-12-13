@@ -6,6 +6,9 @@ import UniformTypeIdentifiers
 
 struct ImportView: View {
     @EnvironmentObject private var model: AppModel
+    /// Regenerating would throw away every compose edit, so the CTA asks first
+    /// once a script already exists.
+    @State private var confirmRegenerate = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -20,6 +23,21 @@ struct ImportView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        .confirmationDialog(
+            model.t("import.confirm.regenerate.title"),
+            isPresented: $confirmRegenerate,
+            titleVisibility: .visible
+        ) {
+            Button(model.t("import.confirm.regenerate.action"), role: .destructive) {
+                Task { await model.startFromImport() }
+            }
+            Button(model.t("import.confirm.keep")) {
+                model.keepEditsAndOpenCompose()
+            }
+            Button(model.t("common.cancel"), role: .cancel) {}
+        } message: {
+            Text(model.t("import.confirm.regenerate.message"))
+        }
     }
 
     // MARK: Source panel
@@ -35,7 +53,7 @@ struct ImportView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let name = model.sourceName {
                         sourceCard(name: name)
-                        if let url = model.importProduct?.source.url, !url.isEmpty {
+                        if let url = model.importProduct?.source.productLink {
                             HStack(spacing: 4) {
                                 Image(systemName: "link").font(.system(size: 9)).foregroundStyle(Theme.text3)
                                 Text(url.replacingOccurrences(of: "https://", with: ""))
@@ -437,7 +455,7 @@ struct ImportView: View {
                 }
             }
             Spacer(minLength: 8)
-            if let url = product.source.url, let link = URL(string: url) {
+            if let url = product.source.productLink, let link = URL(string: url) {
                 AppButton(title: model.t("import.openSource"), systemName: "arrow.up.right", compact: true) {
                     NSWorkspace.shared.open(link)
                 }
@@ -475,6 +493,8 @@ struct ImportView: View {
     }
 
     @State private var mediaFilter: MediaFilter = .all
+    /// Card tap opens the full-size preview; the check badge keeps toggling use.
+    @State private var previewTarget: MediaPreviewTarget?
 
     private enum MediaFilter: String, CaseIterable {
         case all, images, videos
@@ -527,14 +547,17 @@ struct ImportView: View {
                 .padding(.bottom, 12)
             }
         }
+        .sheet(item: $previewTarget) { target in
+            MediaPreviewSheet(model: model, assetID: target.id)
+        }
     }
 
     private func mediaCard(_ asset: MediaAsset) -> some View {
         let selected = asset.isSelected
         let isWrong = asset.suspectedWrongProduct
         return Button {
-            model.toggleMedia(asset.id)
             model.selectedMediaID = asset.id
+            previewTarget = MediaPreviewTarget(id: asset.id)
         } label: {
             VStack(spacing: 0) {
                 ZStack(alignment: .topLeading) {
@@ -554,12 +577,6 @@ struct ImportView: View {
                     .aspectRatio(16 / 10, contentMode: .fill)
                     .clipped()
                     .opacity(isWrong ? 0.55 : 1)
-
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 13))
-                        .foregroundStyle(selected ? Theme.accent : Color.white.opacity(0.45))
-                        .background(Circle().fill(Color.black.opacity(0.4)))
-                        .padding(5)
 
                     HStack {
                         Spacer()
@@ -625,6 +642,19 @@ struct ImportView: View {
             )
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .topLeading) {
+            Button {
+                model.toggleMedia(asset.id)
+            } label: {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(selected ? Theme.accent : Color.white.opacity(0.55))
+                    .background(Circle().fill(Color.black.opacity(0.45)).padding(1))
+            }
+            .buttonStyle(.plain)
+            .padding(5)
+            .help(model.t(selected ? "import.media.unuse" : "import.media.use"))
+        }
         .help(asset.displayName)
     }
 
@@ -662,10 +692,15 @@ struct ImportView: View {
                     .font(.system(size: 9))
                     .foregroundStyle(Theme.text3)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                AppButton(title: model.t("import.button.generate"), systemName: "sparkles",
+                AppButton(title: model.t(model.hasExistingScript ? "import.button.regenerate" : "import.button.generate"),
+                          systemName: "sparkles",
                           kind: .primary, wide: true, keyboard: "⌘R",
                           disabled: !model.canContinue || model.step == .importStep && model.product == nil) {
-                    Task { await model.startFromImport() }
+                    if model.hasExistingScript {
+                        confirmRegenerate = true
+                    } else {
+                        Task { await model.startFromImport() }
+                    }
                 }
                 .disabled(!model.canContinue)
                 AppButton(title: model.t("import.button.again"), kind: .ghost, compact: true, wide: true) {

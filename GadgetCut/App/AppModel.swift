@@ -380,6 +380,15 @@ final class AppModel: ObservableObject {
         return true
     }
 
+    /// A script is on the timeline, so regenerating would discard compose
+    /// edits. The import CTA asks before it goes ahead.
+    var hasExistingScript: Bool {
+        guard let project else { return false }
+        return project.scenes.contains {
+            !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
     var canExport: Bool {
         guard let project, !project.scenes.isEmpty, step == .finish else { return false }
         return !isExporting
@@ -793,6 +802,19 @@ final class AppModel: ObservableObject {
         await generateScript(useAI: !settingsStore.apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
     }
 
+    /// "Keep my edits" answer on the import screen: only the media selection
+    /// changed, so the script, subtitles and trims stay exactly as they were.
+    /// Scenes that lost their source are re-pointed at a still-selected one.
+    func keepEditsAndOpenCompose() {
+        guard var project else { return }
+        project.scenes = SceneMediaSync.resync(scenes: project.scenes, products: project.products)
+        project.touch()
+        self.project = project
+        if selectedSceneID == nil { selectedSceneID = project.scenes.first?.id }
+        step = .compose
+        logger.info("Script", "[FEATURE] keep edits · scenes=\(project.scenes.count)")
+    }
+
     func goToFinish() {
         guard project != nil else { return }
         step = .finish
@@ -890,7 +912,7 @@ final class AppModel: ObservableObject {
             return
         }
         let scenes = RoundupBuilder.scenes(products: live.products, drafts: drafts, language: settingsStore.language)
-        live.scenes = scenes
+        live.scenes = SceneMediaSync.merge(fresh: scenes, previous: live.scenes, products: live.products)
         live.touch()
         self.project = live
         selectedSceneID = scenes.first?.id
@@ -918,7 +940,8 @@ final class AppModel: ObservableObject {
     private func apply(draft: ScriptDraft, source: ScriptService.Source, usage: ScriptService.TokenUsage?) {
         guard var project, let product = project.product else { return }
         let newScenes = SceneFactory.scenes(from: draft, product: product)
-        project.scenes = newScenes
+        let merged = SceneMediaSync.merge(fresh: newScenes, previous: project.scenes, products: project.products)
+        project.scenes = merged
         if project.title.isEmpty || project.title == "Untitled product" {
             project.title = draft.title
         }

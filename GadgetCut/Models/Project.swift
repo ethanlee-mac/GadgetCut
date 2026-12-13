@@ -361,6 +361,16 @@ struct PickPayload: Codable, Equatable {
         self.rating = rating
     }
 
+    /// The product page this pickup points at. The JSON carries both `url`
+    /// (short hop or marketplace redirect) and `originalUrl` (canonical page),
+    /// and every link the app shows or exports uses the canonical one.
+    /// `url` is only a fallback for payloads written before `originalUrl`.
+    var productLink: String? {
+        [originalUrl, url]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty }
+            .first
+    }
+
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(v, forKey: .v)
