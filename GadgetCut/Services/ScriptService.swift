@@ -176,8 +176,8 @@ final class ScriptService {
         let source = product.source
         let ko = language.resolvedCode == "ko"
         let price = source.resolvedPrice
-        let keywordPrice = price.replacingOccurrences(of: "USD ", with: "$")
         let shortTitle = NarrationText.shortTitle(source.resolvedTitle)
+        let headline = NarrationText.headlineSpec(source.resolvedTitle) ?? shortTitle
         let used = Set(allScenes.filter { $0.id != scene.id }.map { $0.text })
         let featureCandidates = NarrationText.lines(features: source.features, description: source.description, limit: 4)
             .filter { !used.contains($0) }
@@ -193,22 +193,22 @@ final class ScriptService {
         case .hook:
             if ko {
                 let options = [
-                    "\(shortTitle), \(keywordPrice)면 살 만한가?",
-                    "이 가격에 이 구성이라고? \(shortTitle)",
-                    "\(keywordPrice)짜리 \(shortTitle), 진짜 쓸 만할까?"
+                    "\(headline), 이 하나로 끝냅니다",
+                    "\(shortTitle), 직접 보면 압니다",
+                    "이 크기, 이 구성, 의외입니다"
                 ]
                 let pick = options.first { $0 != scene.text } ?? options[0]
                 text = pick
-                keyword = keywordPrice
+                keyword = NarrationText.headlineSpec(source.resolvedTitle) ?? NarrationText.firstKeyword(shortTitle)
             } else {
                 let options = [
-                    "\(shortTitle) for \(keywordPrice)? Is it worth it?",
-                    "This \(shortTitle) costs only \(keywordPrice)?",
-                    "\(keywordPrice) for this \(shortTitle)? Let's check."
+                    "\(headline) changes the whole setup",
+                    "Meet \(shortTitle)",
+                    "This \(shortTitle) is worth a closer look"
                 ]
                 let pick = options.first { $0 != scene.text } ?? options[0]
                 text = pick
-                keyword = keywordPrice
+                keyword = NarrationText.headlineSpec(source.resolvedTitle) ?? NarrationText.firstKeyword(shortTitle)
             }
         case .feature:
             if let line = nextFeature, line != scene.text {
@@ -223,11 +223,19 @@ final class ScriptService {
             }
         case .price:
             if ko {
-                text = "\(shortTitle), 지금 \(keywordPrice)에 만나볼 수 있어요"
-                keyword = keywordPrice
+                let options = [
+                    "가격은 \(price)입니다",
+                    "가격은 \(price)예요"
+                ]
+                text = options.first { $0 != scene.text } ?? options[0]
+                keyword = price
             } else {
-                text = "\(shortTitle) is available now for \(keywordPrice)"
-                keyword = keywordPrice
+                let options = [
+                    "It's \(price).",
+                    "The price is \(price)."
+                ]
+                text = options.first { $0 != scene.text } ?? options[0]
+                keyword = price
             }
         case .cta:
             if ko {
@@ -347,7 +355,7 @@ final class ScriptService {
         let price = source.resolvedPrice
         let title = source.resolvedTitle
         let shortTitle = NarrationText.shortTitle(title)
-        let keywordPrice = price.replacingOccurrences(of: "USD ", with: "$")
+        let headline = NarrationText.headlineSpec(title) ?? shortTitle
 
         let ko = language.resolvedCode == "ko"
         func scene(_ kind: SceneKind, _ text: String, _ keyword: String?, _ visual: String, _ role: SceneRole? = nil) -> ScriptSceneDraft {
@@ -361,9 +369,9 @@ final class ScriptService {
         let ctaVariants: [String]
         if ko {
             hookVariants = [
-                "이게 \(keywordPrice)라고?",
-                "\(shortTitle), 가격부터 보세요",
-                "\(price)면 일단 눈길 가죠"
+                "\(headline), 이 하나로 끝냅니다",
+                "\(shortTitle), 직접 보면 압니다",
+                "이 크기, 이 구성, 의외입니다"
             ]
             ctaVariants = [
                 "링크는 설명란에 있어요. 구경해 보세요",
@@ -371,9 +379,9 @@ final class ScriptService {
             ]
         } else {
             hookVariants = [
-                "This is only \(keywordPrice)?",
-                "\(shortTitle) for \(price)",
-                "Wait, \(keywordPrice) for this?"
+                "\(headline) changes the whole setup",
+                "Meet \(shortTitle)",
+                "This \(shortTitle) is worth a closer look"
             ]
             ctaVariants = [
                 "Link in the description. Go take a look",
@@ -382,7 +390,13 @@ final class ScriptService {
         }
 
         var scenes: [ScriptSceneDraft] = []
-        scenes.append(scene(.hook, hookVariants[0], keywordPrice, "hero", .hook))
+        scenes.append(scene(
+            .hook,
+            hookVariants[0],
+            NarrationText.headlineSpec(title) ?? NarrationText.firstKeyword(shortTitle),
+            "hero",
+            .hook
+        ))
         let visuals = ["closeup", "detail"]
         if let feature = featureLines.first {
             scenes.append(scene(.feature, feature, firstKeyword(feature), visuals[0], .feature))
@@ -406,10 +420,10 @@ final class ScriptService {
             scenes.append(scene(.feature, proof, firstKeyword(proof), "detail", .proof))
         }
         if ko {
-            scenes.append(scene(.price, "\(shortTitle), 지금 \(price)예요", keywordPrice, "price", .price))
+            scenes.append(scene(.price, "가격은 \(price)입니다", price, "price", .price))
             scenes.append(scene(.cta, ctaVariants[0], "설명란", "cta", .cta))
         } else {
-            scenes.append(scene(.price, "\(shortTitle) for \(price)", keywordPrice, "price", .price))
+            scenes.append(scene(.price, "It's \(price).", price, "price", .price))
             scenes.append(scene(.cta, ctaVariants[0], "description", "cta", .cta))
         }
 
@@ -425,9 +439,7 @@ final class ScriptService {
     }
 
     private func firstKeyword(_ text: String) -> String? {
-        let tokens = text.split(whereSeparator: { $0 == " " || $0 == "," || $0 == "." })
-        guard let token = tokens.first(where: { $0.count >= 2 && $0.count <= 14 }) else { return nil }
-        return String(token)
+        NarrationText.firstKeyword(text)
     }
 }
 
@@ -468,7 +480,8 @@ enum PromptLibrary {
         ## Variant fields (v0.2)
         Return these fields in addition to the output contract above:
         - "hookVariants": exactly 3 alternative opening lines for scene 1. Each under 80 characters,
-          each a different angle (price, outcome, question), all supported by the input.
+          each a different angle (outcome, spec, question), all supported by the input.
+          Never put the price in a hook; the price scene states it once.
         - "ctaVariants": exactly 2 alternative closing lines. Each under 80 characters: one direct,
           one soft. Do not promise discounts or stock levels.
         - Every scene may carry "role": "hook", "feature", "proof", "price" or "cta".

@@ -64,6 +64,12 @@ final class FrameComposer {
     private let height: CGFloat
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
 
+    /// Motion of the scene being drawn. Card frames never read these, so they
+    /// can stay as instance state instead of threading two more parameters
+    /// through every hero/layout call.
+    private var activeMotion: MotionKind = .kenBurns
+    private var activeDrift: CGFloat = 1
+
     private struct VideoKey: Hashable {
         let assetID: UUID
         let start: Double
@@ -223,6 +229,11 @@ final class FrameComposer {
 
     private func drawProductScene(timed: TimedScene, localTime: Double, overall: Double) {
         let scene = timed.scene
+        // Adjacent photos should not all drift the same way; derive the side
+        // from the scene's position so the preview and export always match.
+        activeMotion = scene.motion
+        let position = timeline.scenes.firstIndex(where: { $0.id == timed.id }) ?? 0
+        activeDrift = position.isMultiple(of: 2) ? 1 : -1
         let product = product(for: scene)
         let asset = mediaAsset(for: scene)
         let progress = max(0, min(1, localTime / max(timed.duration, 0.001)))
@@ -1118,7 +1129,28 @@ final class FrameComposer {
 
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
-        drawFilled(image, in: rect, scale: 1.0 + 0.07 * max(0, min(1, progress)), fraction: 1)
+        // Each motion kind has to look different in the frame, not just in the
+        // picker: kenBurns is a slow zoom with a sideways drift, punchIn is a
+        // quick push that settles, none holds still.
+        let clamped = max(0, min(1, progress))
+        var target = rect
+        let fillScale: CGFloat
+        switch activeMotion {
+        case .none:
+            fillScale = 1.0
+        case .punchIn:
+            let t = min(1, clamped / 0.28)
+            let eased = 1 - pow(1 - t, 3)
+            fillScale = CGFloat(1 + 0.045 * eased)
+        case .kenBurns:
+            let eased = clamped * clamped * (3 - 2 * clamped)
+            let zoom = 0.08 * eased
+            fillScale = CGFloat(1 + zoom)
+            // Stay inside the zoom's overscan so no edge shows while panning.
+            let shift = rect.width * CGFloat(zoom) * 0.4 * activeDrift
+            target = rect.offsetBy(dx: shift, dy: 0)
+        }
+        drawFilled(image, in: target, scale: fillScale, fraction: 1)
         NSGraphicsContext.restoreGraphicsState()
 
         NSColor.white.withAlphaComponent(0.12).setStroke()

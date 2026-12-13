@@ -90,7 +90,7 @@ enum SpeechTextNormalizer {
     /// ("유에스디") or read the decimal as a version number.
     private static let amount = #"(\d[\d,]*(?:\.\d+)?)"#
     private static let moneyPrefix = try? NSRegularExpression(
-        pattern: #"(?i:(US\$|USD|KRW|EUR))\s*"# + amount
+        pattern: #"(?i:(US\s*\$|USD|KRW|EUR))\s*"# + amount
     )
     private static let moneySymbol = try? NSRegularExpression(
         pattern: #"(?<![A-Za-z])(\$|₩|€)\s*"# + amount

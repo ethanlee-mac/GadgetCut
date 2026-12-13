@@ -58,6 +58,32 @@ enum NarrationText {
         return cut
     }
 
+    /// Pulls the first measurable spec out of a product title so the offline
+    /// hook can open on a number the viewer can see in the frame ("14.5인치")
+    /// instead of on the price. Pure number dumps ("16:4") are skipped because
+    /// they do not read as a phrase.
+    static func headlineSpec(_ text: String, maxLength: Int = 12) -> String? {
+        let tokens = text.split(whereSeparator: {
+            $0 == " " || $0 == "," || $0 == "/" || $0 == "|" || $0 == "·"
+        })
+        for token in tokens {
+            let word = String(token).trimmingCharacters(in: CharacterSet(charactersIn: "\"'()[]·…,.;:"))
+            guard (2...maxLength).contains(word.count) else { continue }
+            guard word.rangeOfCharacter(from: .decimalDigits) != nil else { continue }
+            guard word.rangeOfCharacter(from: .letters) != nil else { continue }
+            // A number plus a unit is a spec people say out loud. A number with
+            // a bare counter ("4개의") is not.
+            guard specUnits.contains(where: { word.hasSuffix($0) }) else { continue }
+            return word
+        }
+        return nil
+    }
+
+    private static let specUnits = [
+        "인치", "cm", "mm", "mAh", "Hz", "GHz", "W", "GB", "TB", "MB",
+        "ml", "kg", "g", "L", "p", "K", "°"
+    ]
+
     /// Caps arbitrary narration text (used by the per-scene rewrite) at the
     /// same 80-character subtitle budget, keeping word and clause boundaries.
     static func cap(_ text: String, limit: Int = 80) -> String {
@@ -66,7 +92,8 @@ enum NarrationText {
 
     /// Picks a short, non-numeric token to highlight in the rewritten sentence.
     /// Numbers, prices and units are skipped because the price scene already
-    /// highlights the price itself.
+    /// highlights the price itself. Connectors are skipped too: highlighting
+    /// "또한" or "and" says nothing about the product.
     static func firstKeyword(_ text: String) -> String? {
         let tokens = text.split(whereSeparator: { $0 == " " || $0 == "," || $0 == "." || $0 == "!" || $0 == "?" })
         for token in tokens {
@@ -74,10 +101,19 @@ enum NarrationText {
             guard (2...14).contains(word.count) else { continue }
             guard word.rangeOfCharacter(from: .letters) != nil else { continue }
             guard word.rangeOfCharacter(from: .decimalDigits) == nil else { continue }
+            guard !keywordStopwords.contains(word.lowercased()) else { continue }
             return word
         }
         return nil
     }
+
+    /// Words that carry no product meaning when they are highlighted alone.
+    private static let keywordStopwords: Set<String> = [
+        "또한", "그리고", "게다가", "하지만", "다만", "그러나", "특히", "또는",
+        "이", "그", "저", "것", "수", "때", "더", "잘", "매우", "정말", "약",
+        "the", "and", "with", "for", "this", "that", "also", "plus", "but",
+        "from", "your", "you", "its", "our", "more", "very", "than"
+    ]
 
     /// Short labels for the video overlay (T-059). Marketplace features are
     /// often full sentences or spec dumps, so keep the head of a bullet and
@@ -161,9 +197,19 @@ enum NarrationText {
             .replacingOccurrences(of: "\n", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         value = value.replacingOccurrences(
-            of: #"^\s*(?:[-•*–]|\d+[.)])\s*"#,
+            // A list marker is "- item", "1. item" or "2) item". The dot form
+            // needs a space after it: "14.5인치" is a screen size, not list
+            // numbering, and dropping the "14." made the narration say "5인치".
+            of: #"^\s*(?:[-•*–]\s+|\d{1,2}[.)]\s+|\d{1,2}\)\s*)"#,
             with: "",
             options: .regularExpression
+        )
+        // Marketplace descriptions open paragraphs with a connector. Spoken as
+        // a scene it starts with "또한" / "And", which is noise, so drop it.
+        value = value.replacingOccurrences(
+            of: #"^(?:또한|그리고|게다가|하지만|다만|그러나|특히|also|plus|and|but|however|moreover)[\s,，]*"#,
+            with: "",
+            options: [.regularExpression, .caseInsensitive]
         )
         value = value.replacingOccurrences(
             of: #"\s+"#,

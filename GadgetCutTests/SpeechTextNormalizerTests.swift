@@ -74,6 +74,13 @@ final class SpeechTextNormalizerTests: XCTestCase {
         )
     }
 
+    func testSpacedUsDollarPrefix() {
+        XCTAssertEqual(
+            SpeechTextNormalizer.normalize("가격은 US $263.74입니다.", language: "ko"),
+            "가격은 263.74 달러입니다."
+        )
+    }
+
     func testCurrencySymbolPrefix() {
         XCTAssertEqual(
             SpeechTextNormalizer.normalize("$8.11", language: "ko"),

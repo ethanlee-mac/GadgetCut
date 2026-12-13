@@ -84,6 +84,35 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(scenes[4].transition, .fade)
         XCTAssertTrue(scenes.allSatisfy { $0.duration >= 2.0 && $0.duration <= 9.0 })
     }
+
+    func testSceneFactoryVariesMotionByRoleAndLength() {
+        let product = PickImportService.makeProduct(from: PickPayload(
+            v: 2,
+            title: "Motion",
+            images: ["https://example.com/1.jpg"],
+            features: ["a"]
+        ))
+        let draft = ScriptDraft(
+            title: "t",
+            hook: "h",
+            scenes: [
+                ScriptSceneDraft(kind: .hook, text: "hook", visual: "hero", keyword: nil),
+                // Short feature beats get the quick push; long ones drift.
+                ScriptSceneDraft(kind: .feature, text: "short", visual: "closeup", keyword: nil),
+                ScriptSceneDraft(kind: .feature, text: "a much longer feature line", visual: "detail", keyword: nil),
+                ScriptSceneDraft(kind: .price, text: "price", visual: "price", keyword: nil),
+                ScriptSceneDraft(kind: .cta, text: "cta", visual: "cta", keyword: nil)
+            ],
+            description: nil,
+            titleVariants: nil
+        )
+        let scenes = SceneFactory.scenes(from: draft, product: product)
+        XCTAssertEqual(scenes[0].motion, .punchIn)
+        XCTAssertEqual(scenes[1].motion, .punchIn)
+        XCTAssertEqual(scenes[2].motion, .kenBurns)
+        XCTAssertEqual(scenes[3].motion, .punchIn)
+        XCTAssertEqual(scenes[4].motion, .kenBurns)
+    }
 }
 
 // MARK: - Subtitle geometry

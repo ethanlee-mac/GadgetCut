@@ -72,7 +72,99 @@ final class NarrationTextTests: XCTestCase {
 
         XCTAssertFalse(draft.scenes.contains { $0.text.contains("인증서") })
         XCTAssertTrue(draft.scenes.contains { $0.kind == .feature && $0.text.hasPrefix("140W PD3.1") })
-        XCTAssertTrue(draft.scenes.contains { $0.kind == .price && $0.text == "ASOMETECH 충전 스테이션, 지금 USD 46.10예요" })
+        XCTAssertTrue(draft.scenes.contains { $0.kind == .price && $0.text == "가격은 USD 46.10입니다" })
+        let hook = draft.scenes.first { $0.kind == .hook }
+        XCTAssertNotNil(hook)
+        XCTAssertFalse(
+            hook?.text.contains("46.10") ?? true,
+            "the price belongs in the price scene only: \(hook?.text ?? "nil")"
+        )
+    }
+
+    /// Regression fixture taken from the real, hand-filled Pick JSON for the
+    /// LESOWN 14.5" touchscreen (2026-12-13). It covers the three defects the
+    /// live run exposed: the price leaked into the hook, the price scene ran
+    /// too long, and a connector ("또한") became the highlighted keyword.
+    @MainActor
+    func testLocalDraftWithLesownPickKeepsPriceInOneScene() {
+        let product = PickImportService.makeProduct(from: PickPayload(
+            v: 2,
+            title: "LESOWN 14.5인치 정전식 터치스크린 여행용 디스플레이 16:4 비율 PC 노트북용 스피커와 즉시 연결 가능",
+            priceText: "US $263.74",
+            currency: "USD",
+            images: ["https://example.com/1.jpg"],
+            features: [
+                "화면 크기: 14.5인치", "해상도: 2560×1080", "패널: IPS",
+                "밝기: 350cd/m²", "화면 비율: 4:1", "내장 스피커"
+            ],
+            description: """
+            14.5인치 IPS 패널 디스플레이에 2560×1080 해상도, 60Hz 주사율과 350cd/m² 밝기를 갖췄습니다.
+            또한 4:1 화면비, 광택 화면과 HDMI 인터페이스를 지원합니다.
+            수직·가로 178° 시야각과 내장 스피커를 갖춰 데스크톱에 적합합니다.
+            """
+        ))
+        let draft = ScriptService().localDraft(product: product, language: .ko)
+        let hook = draft.scenes.first { $0.kind == .hook }
+        let hookText = draft.hook ?? ""
+
+        XCTAssertNotNil(hook)
+        XCTAssertFalse(
+            hookText.contains("263.74"),
+            "no price in the hook: \(hookText)"
+        )
+        XCTAssertTrue(
+            hookText.contains("14.5인치"),
+            "the hook should lead with the headline spec: \(hookText)"
+        )
+
+        let priceScenes = draft.scenes.filter { $0.text.contains("263.74") }
+        XCTAssertEqual(priceScenes.count, 1, "the price is stated exactly once")
+        XCTAssertEqual(priceScenes.first?.text, "가격은 US $263.74입니다")
+        XCTAssertEqual(priceScenes.first?.keyword, "US $263.74")
+        let priceText = priceScenes.first?.text ?? ""
+        let priceKeyword = priceScenes.first?.keyword ?? ""
+        XCTAssertTrue(
+            priceText.contains(priceKeyword),
+            "the highlighted keyword must exist in the price line"
+        )
+
+        let features = draft.scenes.filter { $0.kind == .feature }
+        XCTAssertFalse(
+            features.isEmpty,
+            "description prose should feed the feature beats"
+        )
+        XCTAssertFalse(features.contains { $0.text.hasPrefix("또한") })
+        let featureTexts = features.map(\.text)
+        XCTAssertTrue(
+            features.first?.text.contains("14.5인치") ?? false,
+            "feature beats: \(featureTexts)"
+        )
+        XCTAssertTrue(
+            features.first?.text.contains("IPS") ?? false,
+            "feature beats: \(featureTexts)"
+        )
+        XCTAssertFalse(
+            draft.scenes.contains { $0.keyword == "또한" },
+            "connectors must never become the highlighted keyword"
+        )
+    }
+
+    func testCleanKeepsLeadingSpecWithDecimal() {
+        XCTAssertEqual(
+            NarrationText.cap("14.5인치 IPS 패널", limit: 80),
+            "14.5인치 IPS 패널"
+        )
+        XCTAssertEqual(NarrationText.cap("1. 14.5인치 패널", limit: 80), "14.5인치 패널")
+        XCTAssertEqual(NarrationText.cap("- 2560×1080 해상도", limit: 80), "2560×1080 해상도")
+    }
+
+    func testHeadlineSpecPrefersNumberWithUnit() {
+        XCTAssertEqual(
+            NarrationText.headlineSpec("LESOWN 14.5인치 정전식 터치스크린 여행용 디스플레이 16:4 비율"),
+            "14.5인치"
+        )
+        XCTAssertEqual(NarrationText.headlineSpec("PocketVolt 140W GaN charger"), "140W")
+        XCTAssertNil(NarrationText.headlineSpec("ASOMETECH 충전 스테이션, 4개의 케이블"))
     }
 
     func testCapRespectsLimitAtWordBoundary() {
@@ -86,6 +178,24 @@ final class NarrationTextTests: XCTestCase {
     func testFirstKeywordSkipsNumbersAndUnits() {
         XCTAssertEqual(NarrationText.firstKeyword("140W PD3.1 charging is supported."), "charging")
         XCTAssertNil(NarrationText.firstKeyword("140W 3.1"))
+    }
+
+    func testFirstKeywordSkipsConnectors() {
+        XCTAssertEqual(
+            NarrationText.firstKeyword("또한 4대 1 화면비를 지원합니다"),
+            "화면비를",
+            "highlighting a connector says nothing about the product"
+        )
+        XCTAssertEqual(NarrationText.firstKeyword("and the display is sharp"), "display")
+    }
+
+    func testCleanDropsLeadingConnector() {
+        let lines = NarrationText.lines(
+            features: [],
+            description: "또한 4대 1 화면비를 지원합니다.",
+            limit: 1
+        )
+        XCTAssertEqual(lines.first, "4대 1 화면비를 지원합니다.")
     }
 
     @MainActor
@@ -112,9 +222,13 @@ final class NarrationTextTests: XCTestCase {
         XCTAssertNotEqual(first.text, hook.text)
         XCTAssertLessThanOrEqual(first.text.count, 80)
         guard let keyword = first.keyword else {
-            return XCTFail("rewritten hook should highlight the price")
+            return XCTFail("rewritten hook should highlight a product word")
         }
         XCTAssertTrue(first.text.contains(keyword), "keyword must appear in the sentence: \(keyword) / \(first.text)")
+        XCTAssertFalse(
+            first.text.contains("46.10"),
+            "the hook must not name the price; the price scene states it once"
+        )
     }
 
     @MainActor
@@ -148,7 +262,9 @@ final class NarrationTextTests: XCTestCase {
         """
         let rewrite = try PromptLibrary.decodeRewrite(raw)
         XCTAssertEqual(rewrite.text, "This 140W charger is smaller than it looks")
-        XCTAssertEqual(rewrite.keyword, "This")
+        // "This" is a stopword and "140W" carries a unit digit, so the first
+        // highlightable word is "charger".
+        XCTAssertEqual(rewrite.keyword, "charger")
     }
 
     func testDecodeRewriteRejectsEmptyOrTooShortText() {

@@ -59,7 +59,16 @@ enum SceneFactory {
             )
             scene.role = item.role
             scene.duration = scene.estimatedDuration
-            scene.motion = item.role == .hook || item.kind == .hook ? .punchIn : .kenBurns
+            // hook/price land with a quick push; long feature beats use a slow
+            // Ken Burns so the photo does not sit perfectly still for seconds.
+            switch scene.effectiveRole {
+            case .hook, .price:
+                scene.motion = .punchIn
+            case .feature, .proof:
+                scene.motion = scene.duration < 3.0 ? .punchIn : .kenBurns
+            case .cta, .intro, .outro:
+                scene.motion = .kenBurns
+            }
             scene.transition = transition(for: scene.effectiveRole, index: index)
             scenes.append(scene)
         }
