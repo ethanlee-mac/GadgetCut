@@ -67,6 +67,13 @@ struct AppSettings: Codable, Equatable {
     var bgmVolumeDB: Double = -22
     var bgmDucking: Bool = true
     var useIntroOutro: Bool = true
+    /// Default intro/outro files, one pair per ratio. Empty means "not set",
+    /// so new projects do not gain an empty asset. Projects copy the file into
+    /// their own package on save, so moving the original later is safe.
+    var introPathLandscape: String = ""
+    var outroPathLandscape: String = ""
+    var introPathPortrait: String = ""
+    var outroPathPortrait: String = ""
     var autoDownloadMedia: Bool = true
     var includeProductVideo: Bool = true
     var skipLowResolution: Bool = false
@@ -87,6 +94,24 @@ struct AppSettings: Codable, Equatable {
 
     /// Settings > Voice exposes the spoken money words. Blank fields fall back
     /// to the default so a half-finished edit cannot leave a bare number.
+    func introOutroPath(for aspect: Aspect, isIntro: Bool) -> String {
+        switch (aspect, isIntro) {
+        case (.landscape, true): return introPathLandscape
+        case (.landscape, false): return outroPathLandscape
+        case (.portrait, true): return introPathPortrait
+        case (.portrait, false): return outroPathPortrait
+        }
+    }
+
+    mutating func setIntroOutroPath(_ path: String, for aspect: Aspect, isIntro: Bool) {
+        switch (aspect, isIntro) {
+        case (.landscape, true): introPathLandscape = path
+        case (.landscape, false): outroPathLandscape = path
+        case (.portrait, true): introPathPortrait = path
+        case (.portrait, false): outroPathPortrait = path
+        }
+    }
+
     var speechNormalizationRules: SpeechTextNormalizer.Rules {
         var rules = SpeechTextNormalizer.Rules.default
         rules.dollar = Self.spokenWord(ttsDollarSpoken, fallback: rules.dollar)
@@ -147,6 +172,10 @@ struct AppSettings: Codable, Equatable {
         bgmVolumeDB = try container.decodeIfPresent(Double.self, forKey: .bgmVolumeDB) ?? bgmVolumeDB
         bgmDucking = try container.decodeIfPresent(Bool.self, forKey: .bgmDucking) ?? bgmDucking
         useIntroOutro = try container.decodeIfPresent(Bool.self, forKey: .useIntroOutro) ?? useIntroOutro
+        introPathLandscape = try container.decodeIfPresent(String.self, forKey: .introPathLandscape) ?? introPathLandscape
+        outroPathLandscape = try container.decodeIfPresent(String.self, forKey: .outroPathLandscape) ?? outroPathLandscape
+        introPathPortrait = try container.decodeIfPresent(String.self, forKey: .introPathPortrait) ?? introPathPortrait
+        outroPathPortrait = try container.decodeIfPresent(String.self, forKey: .outroPathPortrait) ?? outroPathPortrait
         autoDownloadMedia = try container.decodeIfPresent(Bool.self, forKey: .autoDownloadMedia) ?? autoDownloadMedia
         includeProductVideo = try container.decodeIfPresent(Bool.self, forKey: .includeProductVideo) ?? includeProductVideo
         skipLowResolution = try container.decodeIfPresent(Bool.self, forKey: .skipLowResolution) ?? skipLowResolution

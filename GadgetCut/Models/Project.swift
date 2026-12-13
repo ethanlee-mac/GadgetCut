@@ -967,6 +967,16 @@ struct Project: Identifiable, Codable, Equatable {
         bgm = content.bgm
     }
 
+    /// Copies the live film into `ratio`'s own snapshot, replacing whatever
+    /// that ratio had edited before. The active ratio is untouched. Subtitle
+    /// position/style stay per ratio; they have their own copy action.
+    mutating func applyLiveContent(to ratio: Aspect) {
+        guard ratio.rawValue != aspect.rawValue else { return }
+        var contents = aspectContents ?? [:]
+        contents[ratio.rawValue] = liveContent
+        aspectContents = contents
+    }
+
     /// The film as it should play for `ratio`: its own snapshot when that
     /// ratio diverged, otherwise the shared live content (auto-filled).
     func resolved(for ratio: Aspect) -> Project {

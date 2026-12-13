@@ -13,6 +13,7 @@ struct ComposeView: View {
     @State private var voiceAuditionTask: Task<Void, Never>?
     @State private var auditionToken = 0
     @State private var isPreparingAudition = false
+    @State private var showApplyAspectConfirm = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,6 +26,21 @@ struct ComposeView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        .confirmationDialog(
+            model.t("aspect.applyTitle").replacingOccurrences(of: "{r}", with: model.otherAspect.label),
+            isPresented: $showApplyAspectConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(
+                model.t("aspect.applyAction").replacingOccurrences(of: "{r}", with: model.otherAspect.label),
+                role: .destructive
+            ) {
+                model.applyCurrentEditsToOtherAspect()
+            }
+            Button(model.t("common.cancel"), role: .cancel) {}
+        } message: {
+            Text(model.t("aspect.applyMessage").replacingOccurrences(of: "{r}", with: model.otherAspect.label))
+        }
         .onAppear {
             // The title field is the first focusable control in this screen.
             // macOS would otherwise focus and select it on launch, so the next
@@ -717,6 +733,24 @@ struct ComposeView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                SectionLabel(text: model.t("aspect.section"))
+                                Spacer()
+                                Badge(text: model.t("finish.inspector.aspectOnly")
+                                    .replacingOccurrences(of: "{r}", with: model.aspect.label), color: Theme.cyan)
+                            }
+                            AppButton(
+                                title: model.t("aspect.applyButton").replacingOccurrences(of: "{r}", with: model.otherAspect.label),
+                                systemName: "doc.on.doc",
+                                compact: true,
+                                wide: true
+                            ) {
+                                showApplyAspectConfirm = true
+                            }
+                            Hint(text: model.t("aspect.applyHint").replacingOccurrences(of: "{r}", with: model.otherAspect.label), size: 9)
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
                             SectionLabel(text: model.t("compose.inspector.kind"))
                             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 4) {
                                 ForEach([SceneKind.hook, .feature, .price, .cta]) { kind in
@@ -979,11 +1013,11 @@ struct ComposeView: View {
     private func mediaPicker(_ scene: Scene) -> some View {
         let product = model.product(for: scene)
         let ready = product?.media.filter { $0.status == .ready } ?? []
-        let selected = ready.filter(\.isSelected)
-        // Selected sources only: the import screen decides what the film may
-        // use, and the current pick is hoisted to the front so a scene that
-        // plays footage still shows its video instead of four leading images.
-        var pool = selected.isEmpty ? ready : selected
+        // Every ready source is offered here: the import screen only sets the
+        // default selection, and a scene must be able to switch to a source the
+        // user skipped there. Selected sources stay in front, and the current
+        // pick is hoisted above them.
+        var pool = ready.filter(\.isSelected) + ready.filter { !$0.isSelected }
         if let id = scene.mediaID,
            let index = pool.firstIndex(where: { $0.id == id }),
            index > 0 {
@@ -1042,6 +1076,17 @@ struct ComposeView: View {
                                 .padding(3)
                         }
                         .clipShape(RoundedRectangle(cornerRadius: 5))
+                        .overlay(alignment: .topTrailing) {
+                            if !asset.isSelected {
+                                Text(model.t("compose.inspector.mediaUnused"))
+                                    .font(.system(size: 7.5))
+                                    .foregroundStyle(Theme.text2)
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 1)
+                                    .background(RoundedRectangle(cornerRadius: 2).fill(Color.black.opacity(0.6)))
+                                    .padding(3)
+                            }
+                        }
                         .overlay(
                             RoundedRectangle(cornerRadius: 5)
                                 .stroke(scene.mediaID == asset.id ? Theme.accent.opacity(0.8) : Theme.stroke, lineWidth: scene.mediaID == asset.id ? 1.5 : 1)

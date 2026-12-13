@@ -625,6 +625,9 @@ final class AppModel: ObservableObject {
         ]
         newProject.outputFolder = settingsStore.settings.outputFolder
         newProject.voiceProfileID = settingsStore.settings.activeVoiceProfileID
+        // Intro/outro are channel-wide assets, not product data, so every new
+        // project starts with the files chosen in Settings.
+        applyIntroOutroDefaults(to: &newProject)
         project = newProject
         resetAspectTracking()
         roundupURLs = []
@@ -1207,6 +1210,13 @@ final class AppModel: ObservableObject {
         guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
         project.scenes[index].mediaID = mediaID
         project.scenes[index].mediaStart = nil
+        // Picking a skipped source here makes it part of the project selection,
+        // so later re-syncs and script edits keep treating it as available.
+        for productIndex in project.products.indices {
+            if let mediaIndex = project.products[productIndex].media.firstIndex(where: { $0.id == mediaID }) {
+                project.products[productIndex].media[mediaIndex].isSelected = true
+            }
+        }
         project.touch()
         self.project = project
     }
@@ -1343,6 +1353,23 @@ final class AppModel: ObservableObject {
         project.subtitle.setPosition(project.subtitle.position(for: aspect), for: other)
         project.touch()
         self.project = project
+    }
+
+    /// The ratio the current one can copy edits into.
+    var otherAspect: Aspect {
+        aspect == .landscape ? .portrait : .landscape
+    }
+
+    /// Replaces the other ratio's scenes, intro/outro and BGM with the live
+    /// film. Scene text, media, trims and layout therefore carry over; the
+    /// current ratio keeps its own content and subtitle placement.
+    func applyCurrentEditsToOtherAspect() {
+        guard var project else { return }
+        let target = otherAspect
+        project.applyLiveContent(to: target)
+        project.touch()
+        self.project = project
+        logger.info("Aspect", "copy \(aspect.rawValue) → \(target.rawValue) · \(project.scenes.count) scenes")
     }
 
     func setStylePreset(_ id: String) {
@@ -1566,6 +1593,58 @@ final class AppModel: ObservableObject {
         project.touch()
         self.project = project
         logger.info("Media", "\(isIntro ? "intro" : "outro") \(asset == nil ? "cleared" : "set")")
+    }
+
+    // MARK: Intro/outro defaults
+
+    /// File picked in Settings for this ratio. A stale path is skipped instead
+    /// of attaching an unreadable asset to every new project.
+    func defaultIntroOutroAsset(aspect: Aspect, isIntro: Bool) -> MediaAsset? {
+        let path = settingsStore.settings.introOutroPath(for: aspect, isIntro: isIntro)
+        guard !path.isEmpty, FileManager.default.fileExists(atPath: path) else { return nil }
+        return MediaAsset.fromFile(URL(fileURLWithPath: path))
+    }
+
+    func hasIntroOutroDefaults(for aspect: Aspect) -> Bool {
+        defaultIntroOutroAsset(aspect: aspect, isIntro: true) != nil
+            || defaultIntroOutroAsset(aspect: aspect, isIntro: false) != nil
+    }
+
+    /// Writes the Settings files into both ratio slots: the active ratio in the
+    /// live fields, the other ratio in its own snapshot. Empty or missing
+    /// Settings slots leave that project slot alone.
+    @discardableResult
+    func applyIntroOutroDefaults(to project: inout Project) -> Bool {
+        var changed = false
+        for ratio in Aspect.allCases {
+            let intro = defaultIntroOutroAsset(aspect: ratio, isIntro: true)
+            let outro = defaultIntroOutroAsset(aspect: ratio, isIntro: false)
+            guard intro != nil || outro != nil else { continue }
+            if ratio == project.aspect {
+                if let intro { project.intro = intro }
+                if let outro { project.outro = outro }
+            } else {
+                var content = project.aspectContents?[ratio.rawValue] ?? project.liveContent
+                if let intro { content.intro = intro }
+                if let outro { content.outro = outro }
+                var contents = project.aspectContents ?? [:]
+                contents[ratio.rawValue] = content
+                project.aspectContents = contents
+            }
+            changed = true
+        }
+        return changed
+    }
+
+    /// Settings button: replaces both ratios' intro/outro in the open project
+    /// while keeping its scenes. Returns whether anything was written.
+    @discardableResult
+    func applyIntroOutroDefaultsToCurrentProject() -> Bool {
+        guard var project, applyIntroOutroDefaults(to: &project) else { return false }
+        project.touch()
+        self.project = project
+        logger.info("Media", "intro/outro defaults applied to current project")
+        return true
     }
 
     // MARK: Playback

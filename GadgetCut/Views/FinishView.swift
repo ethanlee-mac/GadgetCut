@@ -16,6 +16,7 @@ struct FinishView: View {
     @State private var presetNotice: String?
     @State private var showStockMusic = false
     @State private var showThumbnailStudio = false
+    @State private var showApplyAspectConfirm = false
     @State private var bgmDraft: BGMDraft?
 
     private enum VoiceStatus: Equatable {
@@ -56,6 +57,21 @@ struct FinishView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        .confirmationDialog(
+            model.t("aspect.applyTitle").replacingOccurrences(of: "{r}", with: model.otherAspect.label),
+            isPresented: $showApplyAspectConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(
+                model.t("aspect.applyAction").replacingOccurrences(of: "{r}", with: model.otherAspect.label),
+                role: .destructive
+            ) {
+                model.applyCurrentEditsToOtherAspect()
+            }
+            Button(model.t("common.cancel"), role: .cancel) {}
+        } message: {
+            Text(model.t("aspect.applyMessage").replacingOccurrences(of: "{r}", with: model.otherAspect.label))
+        }
         .alert(model.t("finish.style.savePresetTitle"), isPresented: $showPresetSaveAlert) {
             TextField(model.t("finish.style.presetNamePlaceholder"), text: $presetName)
             Button(model.t("common.cancel"), role: .cancel) {
@@ -517,6 +533,24 @@ struct FinishView: View {
                             AppButton(title: model.t("finish.inspector.copyPosition").replacingOccurrences(of: "{r}", with: model.aspect == .landscape ? "9:16" : "16:9"), systemName: "doc.on.doc", compact: true, wide: true) {
                                 model.copyPositionToOtherAspect()
                             }
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                SectionLabel(text: model.t("aspect.section"))
+                                Spacer()
+                                Badge(text: model.t("finish.inspector.aspectOnly")
+                                    .replacingOccurrences(of: "{r}", with: model.aspect.label), color: Theme.cyan)
+                            }
+                            AppButton(
+                                title: model.t("aspect.applyButton").replacingOccurrences(of: "{r}", with: model.otherAspect.label),
+                                systemName: "doc.on.doc",
+                                compact: true,
+                                wide: true
+                            ) {
+                                showApplyAspectConfirm = true
+                            }
+                            Hint(text: model.t("aspect.applyHint").replacingOccurrences(of: "{r}", with: model.otherAspect.label), size: 9)
                         }
 
                         VStack(alignment: .leading, spacing: 4) {
@@ -1552,12 +1586,7 @@ struct FinishView: View {
         panel.allowedContentTypes = [.movie, .image]
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        var asset = MediaAsset(kind: MediaKind.detect(url: url))
-        asset.localPath = url.path
-        asset.fileName = url.lastPathComponent
-        asset.status = .ready
-        MediaProbe.apply(to: &asset)
-        model.setIntroOutro(asset, isIntro: isIntro)
+        model.setIntroOutro(MediaAsset.fromFile(url), isIntro: isIntro)
     }
 }
 

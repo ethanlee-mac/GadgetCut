@@ -37,6 +37,7 @@ struct SettingsView: View {
     @State private var playingProfileID: UUID?
     @State private var voiceSection: VoiceSection = .library
     @State private var confirmReset = false
+    @State private var introOutroNotice: String?
 
     private enum SettingsTab: String, CaseIterable, Identifiable {
         case general, script, voice, output, about
@@ -1015,6 +1016,8 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            introOutroSection
+
             Section(app.t("settings.output.export")) {
                 LabeledContent(app.t("settings.output.aspects"), value: "16:9 · 9:16")
                 LabeledContent(app.t("settings.output.fps"), value: "30 fps")
@@ -1028,7 +1031,74 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
-    // MARK: About
+    // MARK: Intro/outro
+
+    /// Channel-wide intro/outro files. They are seeded into new projects and
+    /// can be pushed into the open project without touching its scenes.
+    private var introOutroSection: some View {
+        Section {
+            ForEach(Aspect.allCases) { aspect in
+                introOutroRow(aspect: aspect, isIntro: true)
+                introOutroRow(aspect: aspect, isIntro: false)
+            }
+            Button(app.t("settings.introOutro.apply")) {
+                if app.activeSession?.applyIntroOutroDefaultsToCurrentProject() == true {
+                    introOutroNotice = app.t("settings.introOutro.applied")
+                } else {
+                    introOutroNotice = app.t("settings.introOutro.noProject")
+                }
+            }
+            .disabled(app.activeSession == nil)
+        } header: {
+            Text(app.t("settings.introOutro.title"))
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(app.t("settings.introOutro.hint"))
+                if let introOutroNotice {
+                    Text(introOutroNotice)
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private func introOutroRow(aspect: Aspect, isIntro: Bool) -> some View {
+        let path = app.settingsStore.settings.introOutroPath(for: aspect, isIntro: isIntro)
+        let label = isIntro
+            ? app.t("settings.introOutro.intro")
+            : app.t("settings.introOutro.outro")
+        return HStack(spacing: 8) {
+            Text("\(aspect.label) · \(label)")
+                .frame(width: 110, alignment: .leading)
+            Text(path.isEmpty ? app.t("settings.introOutro.empty") : URL(fileURLWithPath: path).lastPathComponent)
+                .font(.system(size: 11))
+                .foregroundStyle(path.isEmpty ? .tertiary : .secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 8)
+            Button(app.t("settings.introOutro.choose")) {
+                chooseIntroOutro(aspect: aspect, isIntro: isIntro)
+            }
+            Button(app.t("settings.introOutro.clear")) {
+                app.settingsStore.settings.setIntroOutroPath("", for: aspect, isIntro: isIntro)
+            }
+            .disabled(path.isEmpty)
+        }
+    }
+
+    private func chooseIntroOutro(aspect: Aspect, isIntro: Bool) {
+        let panel = NSOpenPanel()
+        panel.title = app.t(isIntro ? "settings.introOutro.chooseTitle.intro" : "settings.introOutro.chooseTitle.outro")
+        panel.allowedContentTypes = [.movie, .image]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        app.settingsStore.settings.setIntroOutroPath(url.path, for: aspect, isIntro: isIntro)
+        introOutroNotice = nil
+    }
+
+
 
     private var aboutTab: some View {
         VStack(spacing: 12) {

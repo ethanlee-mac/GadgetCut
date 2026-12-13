@@ -46,6 +46,20 @@ enum MediaProbe {
     }
 }
 
+extension MediaAsset {
+    /// Ready asset for a file the user picked in Settings or the intro/outro
+    /// picker. Probing happens once here so both entry points agree on size,
+    /// duration and the low-resolution flag.
+    static func fromFile(_ url: URL) -> MediaAsset {
+        var asset = MediaAsset(kind: MediaKind.detect(url: url))
+        asset.localPath = url.path
+        asset.fileName = url.lastPathComponent
+        asset.status = .ready
+        MediaProbe.apply(to: &asset)
+        return asset
+    }
+}
+
 // MARK: - MediaLibrary
 
 /// Resolves Pick media to local files. Remote assets are cached under
