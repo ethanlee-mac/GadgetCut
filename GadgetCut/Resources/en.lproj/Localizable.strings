@@ -93,6 +93,8 @@
 "import.button.open" = "Open JSON";
 "import.button.paste" = "Paste JSON";
 "import.button.roundup" = "Build Top N";
+"import.button.sample" = "Start with sample";
+"import.sample.help" = "Saves a demo Pick JSON to Downloads and opens it right away.";
 "import.button.again" = "Import another JSON";
 "import.button.generate" = "Generate script";
 

@@ -449,6 +449,21 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Empty-state shortcut: write the demo payload into Downloads and open
+    /// it, so a first project does not require hand-writing JSON.
+    func openSampleJSON() {
+        let directory = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let url = directory.appendingPathComponent("GadgetCut-sample.json")
+        do {
+            try Data(PickImportService.sampleJSON.utf8).write(to: url, options: .atomic)
+            logger.info("Import", "[FEATURE] sample JSON · \(url.path)")
+            openJSON(url)
+        } catch {
+            failImport(AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription))
+        }
+    }
+
     /// Top N entry point: selecting two or more files builds one ranked
     /// roundup. A single file falls back to the normal import.
     func openRoundupPanel() {

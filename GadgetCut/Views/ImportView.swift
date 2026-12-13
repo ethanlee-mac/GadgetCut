@@ -99,6 +99,11 @@ struct ImportView: View {
                     model.openRoundupPanel()
                 }
                 .help(model.t("import.roundup.help"))
+                AppButton(title: model.t("import.button.sample"), systemName: "sparkles",
+                          kind: .ghost, compact: true, wide: true) {
+                    model.openSampleJSON()
+                }
+                .help(model.t("import.sample.help"))
             }
             .padding(10)
         }

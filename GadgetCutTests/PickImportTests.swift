@@ -113,4 +113,26 @@ final class PickImportTests: XCTestCase {
         let payload = try PickImportService.decode(text: json)
         XCTAssertEqual(payload.priceText, "USD 9.99")
     }
+
+    /// The sample in docs/samples is the copy-paste starting point in the
+    /// import guide, so it must keep passing validation as the schema grows.
+    func testDocumentedSampleDecodesAndValidates() throws {
+        let testFile = URL(fileURLWithPath: #filePath)
+        let sample = testFile
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("docs/samples/pick-sample.json")
+        let payload = try PickImportService.decode(Data(contentsOf: sample))
+
+        XCTAssertEqual(payload.v, 2)
+        XCTAssertEqual(payload.images.count, 8)
+        XCTAssertEqual(payload.videos.count, 1)
+        XCTAssertEqual(payload.productLink, "https://example.com/products/aurora-desk-lamp")
+        XCTAssertNil(PickImportService.validate(payload).blockingError)
+        XCTAssertEqual(PickImportService.makeProduct(from: payload).media.count, 9)
+
+        // The in-app `샘플 JSON으로 시작` button must ship the same payload.
+        let bundled = try PickImportService.decode(text: PickImportService.sampleJSON)
+        XCTAssertEqual(bundled, payload)
+    }
 }

@@ -93,6 +93,8 @@
 "import.button.open" = "JSON 열기";
 "import.button.paste" = "JSON 붙여넣기";
 "import.button.roundup" = "Top N 만들기";
+"import.button.sample" = "샘플 JSON으로 시작";
+"import.sample.help" = "이미지 8장과 영상 1개가 든 예제 JSON을 다운로드 폴더에 저장하고 바로 엽니다.";
 "import.button.again" = "다른 JSON 가져오기";
 "import.button.generate" = "대본 만들기";
 
