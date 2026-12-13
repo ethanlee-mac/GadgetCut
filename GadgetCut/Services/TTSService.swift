@@ -409,10 +409,16 @@ actor TTSService {
         guard let client else {
             throw TTSClient.ClientError.launch("no client")
         }
+        // The first request after a daemon start pays model load and Metal
+        // compile, which can triple the wall clock. Logging it as a steady RTF
+        // made a healthy engine look like a perf regression.
+        let isColdStart = firstRequest
         let started = Date()
         let options = Self.clientOptions(engine: engine, configuration: configuration)
         var final: Result?
+        var retried = false
         for attempt in 0..<2 {
+            if attempt > 0 { retried = true }
             let temporary = cacheDirectory.appendingPathComponent("tmp-\(UUID().uuidString).wav")
             let output = cacheDirectory.appendingPathComponent("tmp-final-\(UUID().uuidString).wav")
             defer {
@@ -475,12 +481,19 @@ actor TTSService {
         }
         let wall = Date().timeIntervalSince(started)
         let rtf = wall / max(final.duration, 0.001)
+        let stage = isColdStart ? "cold" : "steady"
+        let retryNote = retried ? " · retry" : ""
         DebugLogger.shared.perf(
             "TTS",
-            String(format: "%@ %.2fs audio in %.2fs · RTF %.3f", engine.logName, final.duration, wall, rtf)
+            String(
+                format: "%@ %@ %.2fs audio in %.2fs · RTF %.3f%@",
+                engine.logName, stage, final.duration, wall, rtf, retryNote
+            )
         )
-        if rtf > 1.0 {
-            DebugLogger.shared.warn("TTS", String(format: "RTF %.2f above the 1.0 ceiling", rtf))
+        // Only steady-state synthesis is a fair target check; the cold request
+        // is excluded on purpose (it measures first-load, not throughput).
+        if !isColdStart && rtf > 1.0 {
+            DebugLogger.shared.warn("TTS", String(format: "steady RTF %.2f above the 1.0 ceiling", rtf))
         }
         return final
     }
