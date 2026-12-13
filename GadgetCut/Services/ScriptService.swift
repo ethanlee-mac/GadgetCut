@@ -13,6 +13,9 @@ final class ScriptService {
         var draft: ScriptDraft
         var source: Source
         var usage: TokenUsage?
+        /// Problems the deterministic gate found after the last attempt. Empty
+        /// when the draft passed every check.
+        var qualityIssues: [ScriptQuality.Issue] = []
     }
 
     struct TokenUsage: Equatable {
@@ -52,23 +55,66 @@ final class ScriptService {
         let userPayload = try PromptLibrary.userMessage(product: product, language: language)
 
         var lastError: Error = AppError.llmFailed
+        var user = userPayload
+        var spent = TokenUsage(prompt: 0, completion: 0, total: 0)
+        // Kept so a failed repair still ships the first complete draft instead
+        // of throwing away a paid response.
+        var fallbackDraft: (draft: ScriptDraft, issues: [ScriptQuality.Issue])?
         for attempt in 1...2 {
             do {
                 let response = try await request(
                     prompt: prompt,
-                    user: userPayload,
+                    user: user,
                     settings: settings,
                     apiKey: apiKey
                 )
+                if let usage = response.usage {
+                    spent = TokenUsage(
+                        prompt: spent.prompt + usage.prompt,
+                        completion: spent.completion + usage.completion,
+                        total: spent.total + usage.total
+                    )
+                }
                 let draft = try PromptLibrary.decodeDraft(response.content)
+                let issues = ScriptQuality.issues(draft: draft, product: product)
+                // Generic copy is the usual failure of a flash-tier model.
+                // Spend one targeted request on the exact weak scenes instead
+                // of shipping the draft or regenerating everything blindly.
+                if !issues.isEmpty, attempt == 1 {
+                    fallbackDraft = (draft, issues)
+                    DebugLogger.shared.warn("Script", "quality gate · \(issues.count) issue(s), repairing")
+                    for issue in issues.prefix(6) {
+                        DebugLogger.shared.warn("Script", "  scene \(issue.sceneIndex + 1) · \(issue.kind.rawValue) · \(issue.detail)")
+                    }
+                    user = PromptLibrary.repairMessage(
+                        product: product,
+                        draft: draft,
+                        issues: issues,
+                        language: language
+                    )
+                    continue
+                }
+                if !issues.isEmpty {
+                    DebugLogger.shared.warn("Script", "quality issues remain after repair · \(issues.count)")
+                }
                 DebugLogger.shared.info("Script", "attempt \(attempt) ok · \(draft.scenes.count) scenes · tokens \(response.usage?.total ?? 0)")
-                return Result(draft: draft, source: .llm, usage: response.usage)
+                return Result(draft: draft, source: .llm, usage: spent, qualityIssues: issues)
             } catch {
                 // A cancelled sheet must not retry a billable request, and the
                 // caller has to see the cancellation, not a network error.
                 if Task.isCancelled { throw CancellationError() }
                 lastError = error
                 DebugLogger.shared.warn("Script", "attempt \(attempt) failed: \(error.localizedDescription)")
+                // The repair request failed, but the first draft is usable.
+                if let fallbackDraft {
+                    DebugLogger.shared.warn("Script", "repair failed · keeping first draft with \(fallbackDraft.issues.count) issue(s)")
+                    return Result(
+                        draft: fallbackDraft.draft,
+                        source: .llm,
+                        usage: spent,
+                        qualityIssues: fallbackDraft.issues
+                    )
+                }
                 if attempt == 1 {
                     try? await Task.sleep(nanoseconds: 900_000_000)
                 }
@@ -402,6 +448,19 @@ enum PromptLibrary {
         let languageLine = language.resolvedCode == "ko"
             ? "All narration must be natural Korean. Keep product and unit names in their original form."
             : "All narration must be natural English."
+        let qualityBar = """
+
+        ## Quality bar
+        Weak: "뛰어난 성능과 세련된 디자인으로 일상이 더 편리해집니다."
+        Strong: "780그램이라 가방에 넣고 다녀도 어깨가 덜 아파요."
+        - Every feature scene names the user outcome first, then the input fact that proves it.
+        - Each feature scene must reuse at least one concrete detail from features[], description or
+          price (number, material, port, size, rating). Never paraphrase a features[] line verbatim.
+        - Banned filler: 뛰어난, 완벽한, 최고의, 혁신적인, 놀라운, 편리한, 강력한, 필수템, 가성비 최고,
+          amazing, perfect, revolutionary, game changer, must-have, cutting-edge, elevate your.
+        - Do not open two scenes with the same words, and do not close every sentence with the same ending.
+        - Numbers you write must already exist in the input. Do not round, convert or estimate them.
+        """
         let variantLine = """
 
         ## Variant fields (v0.2)
@@ -414,10 +473,48 @@ enum PromptLibrary {
           Use "proof" for a spec, rating or detail beat; its "kind" stays "feature".
         Keep at least one "hook", one "price" and one "cta" scene.
         """
-        return text + variantLine + "\n\n" + languageLine
+        return text + qualityBar + variantLine + "\n\n" + languageLine
     }
 
     static func userMessage(product: Product, language: AppLanguage) throws -> String {
+        jsonString(payload(product: product))
+    }
+
+    /// Second request after the deterministic gate flags weak scenes. It sends
+    /// the exact problems, the product input and the rejected draft so the model
+    /// repairs only what is broken instead of regenerating the whole script.
+    static func repairMessage(
+        product: Product,
+        draft: ScriptDraft,
+        issues: [ScriptQuality.Issue],
+        language: AppLanguage
+    ) -> String {
+        let problems = issues.prefix(8).map { issue in
+            "- scene \(issue.sceneIndex + 1) [\(issue.kind.rawValue)] \(issue.detail)"
+        }
+        let languageLine = language.resolvedCode == "ko"
+            ? "All narration must be natural Korean. Keep product and unit names in their original form."
+            : "All narration must be natural English."
+        return """
+        The draft below failed the quality bar.
+
+        ## Problems
+        \(problems.joined(separator: "\n"))
+
+        Rewrite only the flagged scenes. Keep every other scene, the scene order and the same JSON
+        schema (title, hook, scenes with kind/text/visual/keyword/role, hookVariants, ctaVariants).
+        Keep at least one hook, one price and one cta scene. Return JSON only, no commentary.
+        \(languageLine)
+
+        ## Product input
+        \(jsonString(payload(product: product)))
+
+        ## Rejected draft
+        \(jsonString(draftPayload(draft)))
+        """
+    }
+
+    static func payload(product: Product) -> [String: Any] {
         let source = product.source
         var payload: [String: Any] = [
             "title": source.resolvedTitle,
@@ -431,7 +528,32 @@ enum PromptLibrary {
             "images": product.media.filter { $0.kind == .image }.count,
             "videos": product.media.filter { $0.kind == .video }.count
         ]
-        let data = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        return payload
+    }
+
+    static func draftPayload(_ draft: ScriptDraft) -> [String: Any] {
+        var payload: [String: Any] = [
+            "title": draft.title,
+            "scenes": draft.scenes.map { scene -> [String: Any] in
+                var item: [String: Any] = ["kind": scene.kind.rawValue, "text": scene.text]
+                if let visual = scene.visual { item["visual"] = visual }
+                if let keyword = scene.keyword { item["keyword"] = keyword }
+                if let role = scene.role { item["role"] = role.rawValue }
+                return item
+            }
+        ]
+        if let hook = draft.hook { payload["hook"] = hook }
+        if let description = draft.description { payload["description"] = description }
+        if let hookVariants = draft.hookVariants { payload["hookVariants"] = hookVariants }
+        if let ctaVariants = draft.ctaVariants { payload["ctaVariants"] = ctaVariants }
+        return payload
+    }
+
+    static func jsonString(_ payload: [String: Any]) -> String {
+        guard let data = try? JSONSerialization.data(
+            withJSONObject: payload,
+            options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        ) else { return "{}" }
         return String(data: data, encoding: .utf8) ?? "{}"
     }
 
@@ -587,5 +709,154 @@ enum PromptLibrary {
             }
         }
         return text
+    }
+}
+
+// MARK: - ScriptQuality
+
+/// Deterministic gate for the failures a cheap model makes most often:
+/// adjective soup instead of facts, copy-pasted openings, scenes that ignore
+/// every concrete detail in the input and missing price/CTA beats. It never
+/// rewrites text itself; `ScriptService.generate` turns the issues into one
+/// targeted repair request.
+enum ScriptQuality {
+    enum IssueKind: String {
+        case filler
+        case repeatedOpen
+        case vagueFeature
+        case verbatimFeature
+        case tooLong
+        case missingBeat
+    }
+
+    struct Issue: Equatable {
+        var sceneIndex: Int
+        var kind: IssueKind
+        var detail: String
+    }
+
+    /// Phrases the prompts already ban. Kept bilingual because the same preset
+    /// serves both app languages.
+    static let bannedFillers = [
+        "뛰어난", "완벽한", "최고의", "혁신적인", "놀라운", "편리한", "강력한",
+        "필수템", "가성비 최고", "압도적인", "차원이 다른", "꿈의",
+        "amazing", "perfect", "revolutionary", "game changer", "game-changer",
+        "must-have", "cutting-edge", "elevate your", "seamless", "ultimate",
+        "unleash", "insane", "next level", "effortless"
+    ]
+
+    private static let stopwords: Set<String> = [
+        "the", "and", "with", "for", "this", "that", "from", "your", "you",
+        "are", "was", "has", "have", "its", "our", "their", "into", "than",
+        "then", "when", "where", "which", "while", "will", "can", "all", "use",
+        "using", "more", "very", "just", "also", "but", "not", "one", "two"
+    ]
+
+    static func issues(draft: ScriptDraft, product: Product) -> [Issue] {
+        let source = product.source
+        let price = source.resolvedPrice
+        let factCorpus = ([source.description ?? "", source.resolvedTitle, price] + source.features)
+            .joined(separator: " ")
+        let factTokens = tokens(in: factCorpus)
+        var issues: [Issue] = []
+        var openings: [String: Int] = [:]
+
+        for (index, scene) in draft.scenes.enumerated() {
+            let text = scene.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let lower = text.lowercased()
+
+            if text.count > 80 {
+                issues.append(Issue(
+                    sceneIndex: index,
+                    kind: .tooLong,
+                    detail: "\(text.count) characters. Shorten it under 80 so one subtitle covers the whole line."
+                ))
+            }
+
+            if scene.kind == .hook || scene.kind == .feature || scene.kind == .cta,
+               let filler = bannedFillers.first(where: { lower.contains($0.lowercased()) }) {
+                issues.append(Issue(
+                    sceneIndex: index,
+                    kind: .filler,
+                    detail: "\"\(filler)\" is banned filler. Replace it with a concrete outcome or a number from the input."
+                ))
+            }
+
+            let opening = openingToken(text)
+            if !opening.isEmpty {
+                if let first = openings[opening] {
+                    issues.append(Issue(
+                        sceneIndex: index,
+                        kind: .repeatedOpen,
+                        detail: "Opens with \"\(opening)\", the same as scene \(first + 1). Change the first words."
+                    ))
+                } else {
+                    openings[opening] = index
+                }
+            }
+
+            guard scene.kind == .feature else { continue }
+            if source.features.contains(where: { normalize($0) == normalize(text) }) {
+                issues.append(Issue(
+                    sceneIndex: index,
+                    kind: .verbatimFeature,
+                    detail: "Copies a features[] line word for word. Rewrite it as the user outcome, then the spec that proves it."
+                ))
+            } else if !hasConcreteDetail(text: lower, factTokens: factTokens) {
+                issues.append(Issue(
+                    sceneIndex: index,
+                    kind: .vagueFeature,
+                    detail: "No number and no product-specific detail. Add one fact from features[], description or price."
+                ))
+            }
+        }
+
+        if price != "—", !draft.scenes.contains(where: { $0.kind == .price }) {
+            issues.append(Issue(
+                sceneIndex: 0,
+                kind: .missingBeat,
+                detail: "No price scene although the input has a price. Add one price scene."
+            ))
+        }
+        if !draft.scenes.contains(where: { $0.kind == .cta }) {
+            issues.append(Issue(
+                sceneIndex: max(0, draft.scenes.count - 1),
+                kind: .missingBeat,
+                detail: "No CTA scene. Add one closing call to action."
+            ))
+        }
+        return issues
+    }
+
+    private static func hasConcreteDetail(text: String, factTokens: Set<String>) -> Bool {
+        if text.rangeOfCharacter(from: .decimalDigits) != nil { return true }
+        return factTokens.contains { token in
+            token.count >= 2 && text.contains(token)
+        }
+    }
+
+    private static func tokens(in text: String) -> Set<String> {
+        let parts = text
+            .lowercased()
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            .map(String.init)
+            .filter { $0.count >= 2 && !stopwords.contains($0) }
+        return Set(parts)
+    }
+
+    private static func openingToken(_ text: String) -> String {
+        let words = text
+            .split(whereSeparator: { $0 == " " || $0 == "\n" })
+            .prefix(2)
+            .map { $0.lowercased().trimmingCharacters(in: CharacterSet.alphanumerics.inverted) }
+        guard let first = words.first else { return "" }
+        // Korean sentences often start with a one-syllable pronoun, so compare
+        // the first two words when the first one carries no information.
+        let opening = first.count >= 2 ? first : words.joined(separator: " ")
+        return opening.isEmpty ? "" : opening
+    }
+
+    private static func normalize(_ text: String) -> String {
+        text.lowercased().filter { $0.isLetter || $0.isNumber }
     }
 }
