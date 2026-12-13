@@ -59,6 +59,7 @@ enum SpeechTextNormalizer {
     static func normalize(_ text: String, language: Language, rules: Rules = .default) -> String {
         guard !text.isEmpty else { return text }
         var result = replaceCurrencies(in: text, language: language, rules: rules)
+        result = replaceBrightness(in: result, language: language)
         if rules.readsDimensions {
             result = replaceDimensions(in: result, language: language, parts: 3)
             result = replaceDimensions(in: result, language: language, parts: 2)
@@ -83,6 +84,15 @@ enum SpeechTextNormalizer {
     )
     private static let multiplier = try? NSRegularExpression(
         pattern: #"(\d+(?:\.\d+)?)\s*[×✕]\s*(?![\d.])"#
+    )
+
+    /// Display brightness arrives as `350cd/m²` or `350 cd/m2`. Left alone the
+    /// engine spells the letters ("씨디 엠 제곱") or drops the superscript, so
+    /// the spec stops sounding like a spec. A nit is the same unit and reads
+    /// naturally in both languages.
+    private static let brightness = try? NSRegularExpression(
+        pattern: #"(\d+(?:[.,]\d+)?)\s*c[dl]\s*/\s*m\s*(?:²|2)?"#,
+        options: [.caseInsensitive]
     )
 
     /// Money may be written as a code (`USD 8.11`), a symbol (`$8.11`) or a
@@ -112,6 +122,15 @@ enum SpeechTextNormalizer {
             spoken(amount: groups[1], token: groups[2], language: language, rules: rules)
         }
         return result
+    }
+
+    private static func replaceBrightness(in text: String, language: Language) -> String {
+        replace(in: text, regex: brightness) { groups in
+            switch language {
+            case .korean: return "\(groups[1])니트"
+            case .english: return "\(groups[1]) nits"
+            }
+        }
     }
 
     /// Replaces every match, passing the captured groups (`groups[0]` is the

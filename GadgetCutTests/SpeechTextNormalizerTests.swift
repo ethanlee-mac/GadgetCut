@@ -81,6 +81,21 @@ final class SpeechTextNormalizerTests: XCTestCase {
         )
     }
 
+    func testBrightnessReadsAsNits() {
+        XCTAssertEqual(
+            SpeechTextNormalizer.normalize("350cd/m² 밝기", language: "ko"),
+            "350니트 밝기"
+        )
+        XCTAssertEqual(
+            SpeechTextNormalizer.normalize("350 cd/m2 panel", language: "en"),
+            "350 nits panel"
+        )
+        XCTAssertEqual(
+            SpeechTextNormalizer.normalize("밝기 350cd/m², 2560×1080 해상도", language: "ko"),
+            "밝기 350니트, 가로 2560, 세로 1080 해상도"
+        )
+    }
+
     func testCurrencySymbolPrefix() {
         XCTAssertEqual(
             SpeechTextNormalizer.normalize("$8.11", language: "ko"),
