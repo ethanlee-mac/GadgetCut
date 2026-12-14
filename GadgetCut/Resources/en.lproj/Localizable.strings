@@ -24,6 +24,10 @@
 "menu.generateScript" = "Generate Script";
 "menu.export" = "Export Video";
 "menu.closeProject" = "Close Project";
+"menu.restartSource" = "Restart from Source JSON";
+"project.restartSource.confirmTitle" = "Restart from the source JSON?";
+"project.restartSource.confirmBody" = "Scenes, script, and subtitles are rebuilt from the imported JSON. Media already downloaded is kept and only missing files are downloaded again.";
+"project.restartSource.confirm" = "Restart from Source";
 "menu.debug" = "Debug";
 "menu.showDebug" = "Show Debug Panel";
 "menu.clearLog" = "Clear Log";

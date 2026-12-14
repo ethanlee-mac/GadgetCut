@@ -718,6 +718,11 @@ struct ImportView: View {
                     }
                 }
                 .disabled(!model.canContinue)
+                if model.canRestartFromSource {
+                    AppButton(title: model.t("menu.restartSource"), systemName: "arrow.counterclockwise", kind: .ghost, compact: true, wide: true) {
+                        model.requestRestartFromSource()
+                    }
+                }
                 AppButton(title: model.t("import.button.again"), kind: .ghost, compact: true, wide: true) {
                     model.openJSONPanel()
                 }

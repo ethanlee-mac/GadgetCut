@@ -232,6 +232,31 @@ final class ProjectStoreTests: XCTestCase {
         XCTAssertFalse(json.contains(root.path))
     }
 
+    // MARK: Source JSON
+
+    /// The raw import is what makes "restart from source" possible. It lives
+    /// beside `project.json`, not inside it, and a later save without the raw
+    /// data must not delete the copy already in the package.
+    func testSaveKeepsSourcePickJSONBesideProject() throws {
+        let package = root.appendingPathComponent("Source.gadgetcut", isDirectory: true)
+        let raw = Data(#"{"v":2,"title":"Source"}"#.utf8)
+
+        try store.save(Project(title: "Source", products: [], scenes: []), to: package, sourcePick: raw)
+        XCTAssertEqual(store.sourcePickData(in: package), raw)
+
+        try store.save(try store.load(from: package), to: package)
+        XCTAssertEqual(store.sourcePickData(in: package), raw, "saving again must keep the stored source")
+
+        let json = try String(contentsOf: package.appendingPathComponent("project.json"), encoding: .utf8)
+        XCTAssertFalse(json.contains(#""v":2"#), "the raw JSON must not be embedded in project.json")
+    }
+
+    func testSourcePickIsAbsentForProjectsSavedWithoutIt() throws {
+        let package = root.appendingPathComponent("Legacy.gadgetcut", isDirectory: true)
+        try store.save(Project(title: "Legacy", products: [], scenes: []), to: package)
+        XCTAssertNil(store.sourcePickData(in: package))
+    }
+
     // MARK: Autosave recovery
 
     func testLoadPrefersNewerAutosaveSnapshot() throws {

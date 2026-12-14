@@ -86,6 +86,11 @@ final class AppModel: ObservableObject {
     @Published var exportAspectChoice: ExportAspectChoice = .current
     /// Where the project package lives, once it is saved.
     @Published private(set) var projectURL: URL?
+    /// Verbatim Pick JSON this document was imported from. Nil for roundups
+    /// and for projects saved by builds that did not keep the source.
+    private var sourcePickData: Data?
+    /// Drives the "restart from source" action without exposing the payload.
+    @Published private(set) var hasSourcePick = false
     /// Live save feedback for the compose/finish hints.
     @Published private(set) var saveState: SaveState = .idle
     /// Short confirmation after File > Save; cleared automatically.
@@ -598,14 +603,17 @@ final class AppModel: ObservableObject {
         sourceURL = url
         do {
             let data = try Data(contentsOf: url)
+            sourcePickData = data
             let payload = try PickImportService.decode(data)
             let validation = PickImportService.validate(payload)
             guard validation.blockingError == nil else {
                 report = validation
                 importPhase = .failed(validation.blockingError!)
                 project = nil
+                sourcePickData = nil
                 return
             }
+            hasSourcePick = true
             load(payload: payload)
         } catch let error as AppError {
             failImport(error)
@@ -631,6 +639,8 @@ final class AppModel: ObservableObject {
             }
             sourceName = t("import.source.clipboard")
             sourceURL = nil
+            sourcePickData = text.data(using: .utf8)
+            hasSourcePick = true
             load(payload: payload)
         } catch let error as AppError {
             failImport(error)
@@ -643,6 +653,12 @@ final class AppModel: ObservableObject {
     func importPayload(_ payload: PickPayload, name: String) {
         prepareForNewDocument()
         sourceName = name
+        // No raw text exists for URL extraction; re-encode the validated
+        // payload so "restart from source" still works for these projects.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        sourcePickData = try? encoder.encode(payload)
+        hasSourcePick = sourcePickData != nil
         load(payload: payload)
     }
 
@@ -704,6 +720,8 @@ final class AppModel: ObservableObject {
         rewritingSceneID = nil
         sourceName = nil
         sourceURL = nil
+        sourcePickData = nil
+        hasSourcePick = false
         roundupURLs = []
         selectedSceneID = nil
         selectedMediaID = nil
@@ -1988,7 +2006,7 @@ final class AppModel: ObservableObject {
         }
         saveState = .saving
         do {
-            try projectStore.save(project, to: target)
+            try projectStore.save(project, to: target, sourcePick: sourcePickData)
             projectURL = target
             autosaveStore.setTarget(target.appendingPathComponent("autosave.json"))
             // Keep both copies in step so reopening cannot prefer a stale
@@ -2038,6 +2056,9 @@ final class AppModel: ObservableObject {
             // must not throw away the document this window is showing.
             flushAutosave()
             resetTransientState()
+            let packageRoot = url.hasDirectoryPath ? url : url.deletingLastPathComponent()
+            sourcePickData = projectStore.sourcePickData(in: packageRoot)
+            hasSourcePick = sourcePickData != nil
             project = loaded
             // The saved ratio is part of the document: the live fields already
             // belong to it, so this assignment must not snapshot anything.
@@ -2058,6 +2079,118 @@ final class AppModel: ObservableObject {
             banner = appError
             logger.error("Store", "\(appError.code) \(error.localizedDescription)")
         }
+    }
+
+    // MARK: Restart from source
+
+    /// Enabled when the package still carries the Pick JSON it came from.
+    var canRestartFromSource: Bool {
+        hasSourcePick && project != nil
+    }
+
+    /// Destructive, so it asks once. Menu commands and the import panel both
+    /// route through here.
+    func requestRestartFromSource() {
+        guard canRestartFromSource else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = t("project.restartSource.confirmTitle")
+        alert.informativeText = t("project.restartSource.confirmBody")
+        alert.addButton(withTitle: t("project.restartSource.confirm"))
+        alert.addButton(withTitle: t("common.cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        restartFromSource()
+    }
+
+    /// Rebuilds the document from its import JSON: products, scene list, and
+    /// local draft are new, while media already on disk (package `media/` or
+    /// the download cache) is reused by remote URL. Only files that are gone
+    /// are downloaded again.
+    func restartFromSource() {
+        guard let current = project else { return }
+        let package = projectURL
+        guard let data = sourcePickData ?? package.flatMap({ projectStore.sourcePickData(in: $0) }) else { return }
+        do {
+            let payload = try PickImportService.decode(data)
+            let validation = PickImportService.validate(payload)
+            guard validation.blockingError == nil else {
+                report = validation
+                importPhase = .failed(validation.blockingError!)
+                return
+            }
+
+            let reusable = Self.mediaByRemoteURL(current)
+            var product = PickImportService.makeProduct(from: payload)
+            var reused = 0
+            for index in product.media.indices {
+                guard let remote = product.media[index].remoteURL,
+                      let old = reusable[remote],
+                      let path = old.localPath,
+                      FileManager.default.fileExists(atPath: path) else { continue }
+                product.media[index].localPath = path
+                product.media[index].pixelWidth = old.pixelWidth
+                product.media[index].pixelHeight = old.pixelHeight
+                product.media[index].duration = old.duration
+                product.media[index].status = .ready
+                reused += 1
+            }
+
+            var rebuilt = PickImportService.makeProject(from: product)
+            rebuilt.aspect = current.aspect
+            rebuilt.stylePresetID = current.stylePresetID
+            rebuilt.subtitle = current.subtitle
+            rebuilt.outputFolder = current.outputFolder
+            rebuilt.voiceProfileID = current.voiceProfileID
+            applyIntroOutroDefaults(to: &rebuilt)
+
+            // `resetTransientState` clears the source label; this document keeps
+            // the same origin, so put it back.
+            let previousName = sourceName
+            let previousURL = sourceURL
+            pause()
+            flushAutosave()
+            resetTransientState()
+            sourceName = previousName ?? payload.resolvedTitle
+            sourceURL = previousURL
+            sourcePickData = data
+            hasSourcePick = true
+            project = rebuilt
+            isRestoringAspect = true
+            aspect = rebuilt.aspect
+            isRestoringAspect = false
+            resetAspectTracking()
+            projectURL = package
+            if let package {
+                autosaveStore.setTarget(package.appendingPathComponent("autosave.json"))
+            } else {
+                autosaveStore.resetTarget()
+            }
+            report = validation
+            selectedImportProductID = product.id
+            step = .importStep
+            importPhase = .loading(progress: 0.05, message: t("import.loading.parse"))
+            scriptPhase = .idle
+            scriptSource = nil
+            selectedSceneID = nil
+            selectedMediaID = nil
+            startMediaResolution()
+            logger.info("Import", "restarted from source · \(product.media.count) media · \(reused) reused")
+        } catch let error as AppError {
+            failImport(error)
+        } catch {
+            failImport(AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription))
+        }
+    }
+
+    /// First asset wins when the same remote URL appears twice, so a reused
+    /// path is always one that was already resolved.
+    private static func mediaByRemoteURL(_ project: Project) -> [String: MediaAsset] {
+        var map: [String: MediaAsset] = [:]
+        for media in project.products.flatMap(\.media) {
+            guard let remote = media.remoteURL, map[remote] == nil else { continue }
+            map[remote] = media
+        }
+        return map
     }
 
     // MARK: Ratio content

@@ -78,6 +78,11 @@ struct AppCommands: Commands {
             .keyboardShortcut("e", modifiers: [.command, .shift])
 
             Divider()
+            Button(app.t("menu.restartSource")) {
+                session?.requestRestartFromSource()
+            }
+            .disabled(!(session?.canRestartFromSource ?? false))
+
             Button(app.t("menu.closeProject")) {
                 session?.resetToEmpty()
             }

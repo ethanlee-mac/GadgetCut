@@ -9,6 +9,12 @@ import Foundation
 /// open files directly. `save` copies external media into `media/` and rewrites
 /// those paths to `media/<name>`; `load` turns them back into absolute paths.
 final class ProjectStore {
+    /// The Pick JSON the project was imported from, kept verbatim in the
+    /// package so "restart from source" can rebuild it without the original
+    /// file. It is not part of `project.json`: the raw text can be large and
+    /// autosave rewrites that file often.
+    static let sourcePickFileName = "source.pick.json"
+
     private let fileManager = FileManager.default
     private let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
@@ -22,11 +28,17 @@ final class ProjectStore {
         return decoder
     }()
 
-    func save(_ project: Project, to url: URL) throws {
+    func save(_ project: Project, to url: URL, sourcePick: Data? = nil) throws {
         var copy = project
         try fileManager.createDirectory(at: url, withIntermediateDirectories: true)
         let mediaDir = url.appendingPathComponent("media", isDirectory: true)
         try fileManager.createDirectory(at: mediaDir, withIntermediateDirectories: true)
+        // The raw import is written next to project.json. Existing projects
+        // without one keep working; their restart action stays unavailable
+        // until they are imported again.
+        if let sourcePick {
+            try sourcePick.write(to: url.appendingPathComponent(Self.sourcePickFileName), options: .atomic)
+        }
 
         for productIndex in copy.products.indices {
             for mediaIndex in copy.products[productIndex].media.indices {
@@ -123,6 +135,14 @@ final class ProjectStore {
         project.refreshDerivedCaptions()
         project.syncActiveAspectSnapshot()
         return project
+    }
+
+    /// Raw Pick JSON stored beside `project.json`, if the project was imported
+    /// by a build that keeps it.
+    func sourcePickData(in packageURL: URL) -> Data? {
+        let url = packageURL.appendingPathComponent(Self.sourcePickFileName)
+        guard fileManager.fileExists(atPath: url.path) else { return nil }
+        return try? Data(contentsOf: url)
     }
 
     /// Renames a project without touching its media. The raw JSON is decoded so

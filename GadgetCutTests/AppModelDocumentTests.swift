@@ -131,6 +131,42 @@ final class AppModelDocumentTests: XCTestCase {
         XCTAssertEqual(model.project?.scenes.first?.text, "공유")
     }
 
+    func testRestartFromSourceRebuildsDocumentAndReusesDownloadedMedia() throws {
+        let model = makeModel()
+        let remote = "https://example.com/source-hero.jpg"
+        var payload = TestFixtures.payload
+        payload.images = [remote]
+        payload.videos = []
+        let raw = try JSONEncoder().encode(payload)
+
+        let local = directory.appendingPathComponent("hero.jpg")
+        try Data("hero".utf8).write(to: local)
+        var asset = MediaAsset(remoteURL: remote, kind: .image)
+        asset.localPath = local.path
+        asset.status = .ready
+        let project = Project(
+            title: "Source",
+            products: [Product(source: payload, media: [asset])],
+            scenes: [Scene(kind: .hook, text: "old script", duration: 2)]
+        )
+        let package = directory.appendingPathComponent("Source.gadgetcut", isDirectory: true)
+        try ProjectStore().save(project, to: package, sourcePick: raw)
+
+        model.openProject(from: package)
+        XCTAssertTrue(model.canRestartFromSource)
+        let packagedPath = try XCTUnwrap(model.project?.products.first?.media.first?.localPath)
+
+        model.restartFromSource()
+
+        XCTAssertEqual(model.project?.scenes.count, 0, "the script must start over")
+        XCTAssertEqual(model.step, .importStep)
+        let media = try XCTUnwrap(model.project?.products.first?.media.first)
+        XCTAssertEqual(media.localPath, packagedPath, "media already on disk must not be downloaded again")
+        XCTAssertEqual(media.status, .ready)
+        XCTAssertEqual(model.sourceName, "Source")
+        XCTAssertTrue(model.canRestartFromSource)
+    }
+
     func testResetToEmptyDetachesThePackageAndRestoresLandscape() throws {
         let model = makeModel()
         let url = try makePackage("정리", aspect: .portrait, scenes: [Scene(kind: .hook, text: "t", duration: 2)])

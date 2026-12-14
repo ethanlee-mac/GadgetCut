@@ -24,6 +24,10 @@
 "menu.generateScript" = "대본 생성";
 "menu.export" = "영상 내보내기";
 "menu.closeProject" = "프로젝트 닫기";
+"menu.restartSource" = "소스 JSON에서 다시 시작";
+"project.restartSource.confirmTitle" = "소스 JSON에서 다시 시작할까요?";
+"project.restartSource.confirmBody" = "가져온 JSON으로 장면·대본·자막을 처음부터 다시 만듭니다. 이미 받아둔 미디어는 그대로 쓰고, 없는 파일만 다시 받습니다.";
+"project.restartSource.confirm" = "소스에서 다시 시작";
 "menu.debug" = "디버그";
 "menu.showDebug" = "디버그 패널 열기";
 "menu.clearLog" = "로그 지우기";
