@@ -152,6 +152,9 @@ struct LibraryView: View {
             }
             exportQueueButton
             Spacer()
+            Text("v\(Bundle.main.shortVersion) (\(Bundle.main.buildNumber))")
+                .font(.system(size: 9.5, design: .monospaced))
+                .foregroundStyle(Theme.text3)
             Text(app.t("library.count").replacingOccurrences(of: "{n}", with: "\(entries.count)"))
                 .font(.system(size: 9.5))
                 .foregroundStyle(Theme.text3)

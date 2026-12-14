@@ -191,7 +191,6 @@ final class AppModel: ObservableObject {
         settingsStore.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
-        logger.info("App", "GadgetCut \(Bundle.main.shortVersion) (\(Bundle.main.buildNumber)) launched · lang=\(settingsStore.language.resolvedCode) · path=\(Bundle.main.bundlePath)")
         subtitlePresets = subtitlePresetStore.load()
         logger.info("Preset", "subtitle presets loaded · \(subtitlePresets.count)")
 

@@ -47,6 +47,11 @@ final class AppState: ObservableObject {
         self.exportCoordinator = exportCoordinator ?? ExportCoordinator(tts: tts)
         self.recentExportRetention = recentExportRetention
 
+        // Log the running build as soon as the app starts, before any project
+        // window opens. Without this, a launch that only shows the library
+        // leaves no trace and the user cannot tell which copy is running.
+        logger.info("App", "GadgetCut \(Bundle.main.shortVersion) (\(Bundle.main.buildNumber)) launched · lang=\(settingsStore.language.resolvedCode) · path=\(Bundle.main.bundlePath)")
+
         // Nested observable objects: forward so windows refresh when settings
         // or the export queue change.
         for publisher in [
