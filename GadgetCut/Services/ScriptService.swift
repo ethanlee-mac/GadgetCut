@@ -40,8 +40,11 @@ final class ScriptService {
 
     init() {
         let configuration = URLSessionConfiguration.default
-        configuration.timeoutIntervalForRequest = 60
-        configuration.timeoutIntervalForResource = 90
+        // A ten-scene draft is a long completion. 60 seconds cut off slower
+        // providers mid-generation, so the request gets two minutes before the
+        // failure card offers a retry.
+        configuration.timeoutIntervalForRequest = 120
+        configuration.timeoutIntervalForResource = 240
         session = URLSession(configuration: configuration)
     }
 
@@ -119,8 +122,8 @@ final class ScriptService {
                 // A cancelled sheet must not retry a billable request, and the
                 // caller has to see the cancellation, not a network error.
                 if Task.isCancelled { throw CancellationError() }
-                lastError = error
-                DebugLogger.shared.warn("Script", "attempt \(attempt) failed: \(error.localizedDescription)")
+                lastError = Self.networkFailure(error) ?? error
+                DebugLogger.shared.warn("Script", "attempt \(attempt) failed: \(lastError.localizedDescription)")
                 // The repair request failed, but the first draft is usable.
                 if let fallbackDraft {
                     DebugLogger.shared.warn("Script", "repair failed · keeping first draft with \(fallbackDraft.issues.count) issue(s)")
@@ -132,12 +135,33 @@ final class ScriptService {
                         qualityIssues: fallbackDraft.issues
                     )
                 }
+                // The provider already used the whole timeout. Retrying right
+                // away just doubles the wait, so surface it and let the user
+                // press 다시 생성.
+                if (lastError as? AppError)?.code == "E-MAC-NET-0004" { break }
                 if attempt == 1 {
                     try? await Task.sleep(nanoseconds: 900_000_000)
                 }
             }
         }
+        if let failure = lastError as? AppError { throw failure }
         throw AppError(.net, 2, messageKey: "error.net.script", detail: lastError.localizedDescription)
+    }
+
+    /// Turns transport failures into the message that matches what actually
+    /// happened. Without this a timeout was reported as "the generated script
+    /// was not valid JSON", blaming output that never arrived.
+    static func networkFailure(_ error: Error) -> AppError? {
+        guard let urlError = error as? URLError else { return nil }
+        switch urlError.code {
+        case .timedOut:
+            return AppError(.net, 4, messageKey: "error.net.llmTimeout")
+        case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost,
+             .cannotFindHost, .dnsLookupFailed, .secureConnectionFailed:
+            return AppError(.net, 5, messageKey: "error.net.llmOffline", detail: urlError.localizedDescription)
+        default:
+            return nil
+        }
     }
 
     // MARK: Scene rewrite

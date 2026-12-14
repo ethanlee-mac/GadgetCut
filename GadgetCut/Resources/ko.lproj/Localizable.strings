@@ -859,6 +859,8 @@
 "error.asset.download" = "상품 미디어를 내려받지 못했습니다. 네트워크와 원본 주소를 확인해 주세요.";
 "error.asset.url" = "미디어 URL이 올바른 HTTP/HTTPS 주소가 아닙니다.";
 "error.net.llm" = "대본 생성 프로바이더가 응답하지 않습니다. 엔드포인트·모델·API 키를 확인해 주세요.";
+"error.net.llmTimeout" = "대본 생성 응답이 제한 시간 안에 오지 않았습니다. 모델과 네트워크를 확인하고 다시 생성해 주세요.";
+"error.net.llmOffline" = "대본 생성 서버에 연결하지 못했습니다. 엔드포인트와 네트워크를 확인해 주세요.";
 "error.net.noKey" = "API 키가 없습니다. 설정에서 추가하거나 로컬 초안을 사용하세요.";
 "error.net.badURL" = "프로바이더의 기본 URL이 올바르지 않습니다.";
 "error.net.music" = "무료 음원 검색에 실패했습니다. 잠시 후 다시 시도해 주세요.";

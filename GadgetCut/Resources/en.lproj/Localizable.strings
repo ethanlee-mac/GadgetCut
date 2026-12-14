@@ -859,6 +859,8 @@
 "error.asset.download" = "Failed to download product media. Check the network and the source URL.";
 "error.asset.url" = "The media URL is not a valid HTTP or HTTPS address.";
 "error.net.llm" = "The script provider did not respond. Check the endpoint, the model and the API key.";
+"error.net.llmTimeout" = "The script provider did not answer within the time limit. Check the model and the network, then generate again.";
+"error.net.llmOffline" = "Could not reach the script provider. Check the endpoint and the network.";
 "error.net.noKey" = "No API key is configured. Add one in Settings or use the local draft.";
 "error.net.badURL" = "The provider base URL is not valid.";
 "error.net.music" = "The music search failed. Please try again in a moment.";
