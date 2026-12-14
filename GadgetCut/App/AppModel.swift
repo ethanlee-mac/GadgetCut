@@ -392,8 +392,16 @@ final class AppModel: ObservableObject {
 
     var importProgress: Double {
         switch importPhase {
-        case .loading(let progress, _): return progress
-        default: return 0
+        case .loading(let progress, _):
+            // Media is the long part of an import. While a download batch is
+            // running its measured counters replace the coarse placeholder
+            // step, so the bar moves with real work instead of a timer.
+            if let stats = mediaLibrary.downloadStats, stats.total > 0 {
+                return 0.15 + 0.70 * stats.fraction
+            }
+            return progress
+        default:
+            return 0
         }
     }
 
@@ -755,6 +763,15 @@ final class AppModel: ObservableObject {
         importPhase = .loading(progress: 0.15, message: t("import.loading.media"))
         let allowDownload = settingsStore.settings.autoDownloadMedia
         let skipLowResolution = settingsStore.settings.skipLowResolution
+        // The batch is planned before any file starts, so the panel can show
+        // "images 3/12 · videos 1/2" from the first frame. It covers every
+        // product in a roundup, matching the single import progress bar.
+        let plan = mediaLibrary.downloadPlan(for: project.products.flatMap(\.media))
+        let batch = mediaLibrary.beginBatch(plan: plan)
+        defer {
+            if let batch { mediaLibrary.endBatch(batch) }
+        }
+        logger.info("Import", "media plan · images \(plan.images) · videos \(plan.videos)")
         for (offset, product) in project.products.enumerated() {
             guard generation == importGeneration, !Task.isCancelled else { return }
             if total > 1 {
@@ -790,6 +807,33 @@ final class AppModel: ObservableObject {
         let readyCount = self.project?.products.flatMap(\.media).filter { $0.status == .ready }.count ?? 0
         let mediaCount = self.project?.products.flatMap(\.media).count ?? 0
         logger.info("Import", "media ready · \(readyCount)/\(mediaCount) · lowRes \(self.project?.products.map(\.lowResolutionCount).reduce(0, +) ?? 0)")
+    }
+
+    /// Retries a single failed asset (usually a timed-out video) without
+    /// re-importing the product. It runs through the same batch counters, so
+    /// the panel and the tile percentage report real bytes.
+    func retryMedia(_ assetID: UUID) {
+        guard let project,
+              let product = project.products.first(where: { $0.media.contains { $0.id == assetID } }),
+              let asset = product.media.first(where: { $0.id == assetID }) else { return }
+        guard let remote = asset.remoteURL, asset.status == .failed else { return }
+        let plan = mediaLibrary.downloadPlan(for: [asset])
+        let batch = mediaLibrary.beginBatch(plan: plan)
+        let productID = product.id
+        Task { [weak self] in
+            guard let self else { return }
+            let resolved = await self.mediaLibrary.resolve(asset)
+            if let batch { self.mediaLibrary.endBatch(batch) }
+            guard var live = self.project,
+                  let productIndex = live.products.firstIndex(where: { $0.id == productID }),
+                  let mediaIndex = live.products[productIndex].media.firstIndex(where: { $0.id == assetID }) else { return }
+            var merged = resolved
+            merged.isSelected = live.products[productIndex].media[mediaIndex].isSelected
+            live.products[productIndex].media[mediaIndex] = merged
+            self.project = live
+            self.refreshReportForMedia()
+            self.logger.info("Media", "retry \(remote) → \(merged.status == .ready ? "ready" : "failed")")
+        }
     }
 
     private func refreshReportForMedia() {

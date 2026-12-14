@@ -192,6 +192,12 @@
 "import.loading.checks" = "Running checks";
 "import.loading.probe" = "Probing dimensions";
 "import.loading.sub" = "The source JSON is never modified.";
+"import.download.title" = "Downloading media";
+"import.download.images" = "Images";
+"import.download.videos" = "Videos";
+"import.download.eta" = "About {time} left";
+"import.download.failed" = "{n} failed";
+"import.download.reused" = "{n} reused from cache";
 "import.failed" = "Blocked";
 "import.failed.hint" = "Fix the JSON and import again.";
 "import.ready" = "Ready";
@@ -220,6 +226,8 @@
 "import.media.downloading" = "Downloading media";
 "import.media.selectAll" = "Select all";
 "import.media.failedShort" = "FAIL";
+"import.media.failedLong" = "Download failed";
+"import.media.retry" = "Retry";
 "import.media.wrongShort" = "WRONG?";
 "import.media.all" = "All";
 "import.media.images" = "Images";

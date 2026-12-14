@@ -60,6 +60,119 @@ extension MediaAsset {
     }
 }
 
+// MARK: - Download progress
+
+/// What still has to come over the network for an import. Cached files and
+/// files already inside the package are not counted, so the totals the user
+/// sees describe the real download, not the whole gallery.
+struct MediaDownloadPlan: Equatable {
+    var images = 0
+    var videos = 0
+    /// Files already on disk (package or cache). Shown to explain why the
+    /// download totals can be smaller than the gallery.
+    var reused = 0
+
+    var total: Int { images + videos }
+    var isEmpty: Bool { total == 0 }
+}
+
+/// Live counters for one import batch. Kept as a value type so the view can
+/// read a consistent snapshot and the library can publish it at a throttled
+/// rate instead of once per byte.
+struct MediaDownloadStats: Equatable {
+    var plannedImages: Int
+    var plannedVideos: Int
+    var finishedImages = 0
+    var finishedVideos = 0
+    var failed = 0
+    /// Files the package or the cache already had.
+    var reused = 0
+
+    var currentName = ""
+    var currentFraction: Double = 0
+    /// Bytes already written for finished files plus the current file.
+    var transferredBytes: Int64 = 0
+    var currentBytes: Int64 = 0
+    var currentExpected: Int64 = 0
+    /// Smoothed bytes per second over the last few samples.
+    var bytesPerSecond: Double = 0
+
+    var startedAt: Date
+    private var lastSampleAt: Date?
+    private var lastSampleBytes: Int64 = 0
+
+    var total: Int { plannedImages + plannedVideos }
+    var finished: Int { finishedImages + finishedVideos + failed }
+    var remaining: Int { max(total - finished, 0) }
+    var isActive: Bool { finished < total }
+
+    /// Items are the unit of progress. A file's own byte fraction fills the
+    /// gap while it downloads, so the bar moves instead of sitting still
+    /// between two files.
+    var fraction: Double {
+        guard total > 0 else { return 0 }
+        return min(1, (Double(finished) + currentFraction) / Double(total))
+    }
+
+    func elapsed(at now: Date = Date()) -> TimeInterval {
+        max(0, now.timeIntervalSince(startedAt))
+    }
+
+    /// Item-based estimate. Byte sizes of files that have not started are
+    /// unknown, so an average per finished item is the only honest estimate.
+    func etaSeconds(at now: Date = Date()) -> TimeInterval? {
+        guard finished > 0, total > finished else { return nil }
+        let perItem = elapsed(at: now) / Double(finished)
+        return perItem * Double(total - finished)
+    }
+
+    mutating func beginFile(name: String) {
+        currentName = name
+        currentFraction = 0
+        currentBytes = 0
+        currentExpected = 0
+    }
+
+    mutating func noteProgress(received: Int64, expected: Int64, now: Date) {
+        currentBytes = received
+        currentExpected = expected
+        currentFraction = expected > 0 ? min(1, Double(received) / Double(expected)) : 0
+
+        let overall = transferredBytes + received
+        guard let last = lastSampleAt else {
+            lastSampleAt = now
+            lastSampleBytes = overall
+            return
+        }
+        let interval = now.timeIntervalSince(last)
+        guard interval >= 0.5 else { return }
+        let instant = Double(max(0, overall - lastSampleBytes)) / interval
+        bytesPerSecond = bytesPerSecond > 0 ? bytesPerSecond * 0.6 + instant * 0.4 : instant
+        lastSampleAt = now
+        lastSampleBytes = overall
+    }
+
+    mutating func finishFile(kind: MediaKind, bytes: Int64) {
+        transferredBytes += bytes
+        currentBytes = 0
+        currentExpected = 0
+        currentFraction = 0
+        currentName = ""
+        switch kind {
+        case .image: finishedImages += 1
+        case .video: finishedVideos += 1
+        }
+    }
+
+    mutating func failFile(kind: MediaKind) {
+        failed += 1
+        currentBytes = 0
+        currentExpected = 0
+        currentFraction = 0
+        currentName = ""
+    }
+}
+
 // MARK: - MediaLibrary
 
 /// Resolves Pick media to local files. Remote assets are cached under
@@ -72,15 +185,25 @@ final class MediaLibrary: ObservableObject {
 
     @Published private(set) var progress: [UUID: Double] = [:]
     @Published private(set) var activeDownloads: Int = 0
+    /// Non-nil only while an import batch is downloading. Views use this to
+    /// show real per-kind counts, bytes and an ETA instead of a spinner.
+    @Published private(set) var downloadStats: MediaDownloadStats?
+    private var batchToken: UUID?
 
     private let fileManager = FileManager.default
     private let session: URLSession
     private var imageCache: [String: NSImage] = [:]
+    private var lastTransferNote = Date.distantPast
 
     init() {
         let configuration = URLSessionConfiguration.default
-        configuration.timeoutIntervalForRequest = 30
-        configuration.timeoutIntervalForResource = 120
+        // A 5–15 MB product video over a tethered LTE link can need minutes.
+        // The old 30/120s pair aborted mid-transfer and left the scene without
+        // its clip, so allow a long stall budget but keep the per-request
+        // timeout short enough to retry a dead connection quickly.
+        configuration.timeoutIntervalForRequest = 60
+        configuration.timeoutIntervalForResource = 600
+        configuration.waitsForConnectivity = true
         configuration.httpMaximumConnectionsPerHost = 4
         session = URLSession(configuration: configuration)
     }
@@ -92,6 +215,71 @@ final class MediaLibrary: ObservableObject {
 
     func prepareCache() {
         try? fileManager.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+    }
+
+    // MARK: Batch progress
+
+    /// True when resolving this asset would need the network: no local file,
+    /// no cache hit and a remote URL. Cached gallery items are not re-counted
+    /// in the download totals.
+    func needsDownload(_ asset: MediaAsset) -> Bool {
+        if let localPath = asset.localPath, fileManager.fileExists(atPath: localPath) {
+            return false
+        }
+        guard let remote = asset.remoteURL else { return false }
+        if let cached = cachedURL(for: remote), fileManager.fileExists(atPath: cached.path) {
+            return false
+        }
+        return true
+    }
+
+    func downloadPlan(for assets: [MediaAsset]) -> MediaDownloadPlan {
+        var plan = MediaDownloadPlan()
+        for asset in assets {
+            if needsDownload(asset) {
+                switch asset.kind {
+                case .image: plan.images += 1
+                case .video: plan.videos += 1
+                }
+            } else if asset.remoteURL != nil {
+                plan.reused += 1
+            }
+        }
+        return plan
+    }
+
+    /// Starts publishing counters for one import. Returns nil when everything
+    /// is already on disk, which lets the view skip the download panel.
+    @discardableResult
+    func beginBatch(plan: MediaDownloadPlan, startedAt: Date = Date()) -> UUID? {
+        guard !plan.isEmpty else {
+            downloadStats = nil
+            batchToken = nil
+            return nil
+        }
+        let token = UUID()
+        batchToken = token
+        downloadStats = MediaDownloadStats(
+            plannedImages: plan.images,
+            plannedVideos: plan.videos,
+            reused: plan.reused,
+            startedAt: startedAt
+        )
+        return token
+    }
+
+    /// Clears only if this is still the active batch. A newer import keeps its
+    /// stats when an older task finishes late.
+    func endBatch(_ token: UUID) {
+        guard batchToken == token else { return }
+        batchToken = nil
+        downloadStats = nil
+    }
+
+    private func mutateStats(_ body: (inout MediaDownloadStats) -> Void) {
+        guard var stats = downloadStats else { return }
+        body(&stats)
+        downloadStats = stats
     }
 
     // MARK: Resolve
@@ -125,13 +313,16 @@ final class MediaLibrary: ObservableObject {
         defer { activeDownloads -= 1 }
         result.status = .downloading
         progress[asset.id] = 0
+        mutateStats { $0.beginFile(name: asset.displayName) }
         do {
             let downloaded = try await download(remote: remote, id: asset.id)
-            result.localPath = downloaded.path
+            mutateStats { $0.finishFile(kind: asset.kind, bytes: downloaded.bytes) }
+            result.localPath = downloaded.url.path
             result.status = .ready
             probe(&result)
             DebugLogger.shared.info("Media", "downloaded \(asset.displayName) (\(result.dimensionsText))")
         } catch {
+            mutateStats { $0.failFile(kind: asset.kind) }
             result.status = .failed
             DebugLogger.shared.error("Media", "download failed \(asset.displayName): \(error.localizedDescription)")
         }
@@ -158,42 +349,198 @@ final class MediaLibrary: ObservableObject {
 
     // MARK: Download
 
-    private func download(remote: String, id: UUID) async throws -> URL {
+    /// A failed HTTP response. 408/429/5xx are worth retrying; 404 is not, so
+    /// the caller moves on to the next URL candidate.
+    private struct HTTPStatusError: Error {
+        let code: Int
+        var isTransient: Bool {
+            code == 408 || code == 429 || (500...599).contains(code)
+        }
+    }
+
+    /// Per-task progress delegate. `URLSessionDownloadTask` writes straight to
+    /// disk, so a 10 MB clip costs a handful of callbacks instead of ten
+    /// million byte-by-byte awaits through `AsyncBytes`.
+    private final class TransferDelegate: NSObject, URLSessionTaskDelegate, URLSessionDownloadDelegate {
+        let onProgress: (Int64, Int64) -> Void
+
+        init(onProgress: @escaping (Int64, Int64) -> Void) {
+            self.onProgress = onProgress
+        }
+
+        func urlSession(
+            _ session: URLSession,
+            downloadTask: URLSessionDownloadTask,
+            didWriteData bytesWritten: Int64,
+            totalBytesWritten: Int64,
+            totalBytesExpectedToWrite: Int64
+        ) {
+            onProgress(totalBytesWritten, totalBytesExpectedToWrite)
+        }
+
+        func urlSession(
+            _ session: URLSession,
+            downloadTask: URLSessionDownloadTask,
+            didFinishDownloadingTo location: URL
+        ) {
+            // The completion-handler download owns the temp file; nothing to
+            // do here, but the protocol member must exist.
+        }
+    }
+
+    /// Downloads with retries. AliExpress serves an `-h265-hd` rendition when
+    /// `definition=h265` is on the URL; that rendition occasionally stalls, so
+    /// the h264 and plain URLs are tried before giving up.
+    private func download(remote: String, id: UUID) async throws -> (url: URL, bytes: Int64) {
+        let candidates = Self.downloadCandidates(for: remote)
+        var lastError: Error?
+        for (index, candidate) in candidates.enumerated() {
+            if index > 0 {
+                DebugLogger.shared.info("Media", "fallback \(index + 1)/\(candidates.count) \(candidate)")
+            }
+            var attempt = 0
+            while attempt < 2 {
+                attempt += 1
+                do {
+                    return try await transfer(candidate, original: remote, id: id)
+                } catch {
+                    lastError = error
+                    guard Self.isTransient(error) else { break }
+                    DebugLogger.shared.warn(
+                        "Media",
+                        "retry \(attempt + 1) for \(URL(string: candidate)?.lastPathComponent ?? candidate): \(error.localizedDescription)"
+                    )
+                    if attempt < 2 {
+                        try? await Task.sleep(nanoseconds: UInt64(800_000_000 * attempt))
+                    }
+                }
+            }
+        }
+        throw lastError ?? AppError(.asset, 1, messageKey: "error.asset.url", detail: remote)
+    }
+
+    private static func isTransient(_ error: Error) -> Bool {
+        if let status = error as? HTTPStatusError { return status.isTransient }
+        guard let urlError = error as? URLError else { return false }
+        switch urlError.code {
+        case .timedOut, .networkConnectionLost, .cannotConnectToHost,
+             .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet,
+             .internationalRoamingOff, .callIsActive, .dataNotAllowed:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// URL candidates in the order they are tried. Non-AliExpress URLs are
+    /// used as-is.
+    static func downloadCandidates(for remote: String) -> [String] {
+        guard let components = URLComponents(string: remote),
+              components.host?.contains("aliexpress") == true,
+              components.query?.contains("definition=") == true else {
+            return [remote]
+        }
+        var candidates = [remote]
+        for definition in ["h264"] {
+            var swapped = components
+            swapped.queryItems = (components.queryItems ?? []).map { item in
+                item.name == "definition"
+                    ? URLQueryItem(name: "definition", value: definition)
+                    : item
+            }
+            if let value = swapped.url?.absoluteString, !candidates.contains(value) {
+                candidates.append(value)
+            }
+        }
+        var stripped = components
+        stripped.queryItems = (components.queryItems ?? []).filter { $0.name != "definition" }
+        if let value = stripped.url?.absoluteString, !candidates.contains(value) {
+            candidates.append(value)
+        }
+        return candidates
+    }
+
+    private func transfer(_ remote: String, original: String, id: UUID) async throws -> (url: URL, bytes: Int64) {
         guard let url = URL(string: remote), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
             throw AppError(.asset, 1, messageKey: "error.asset.url", detail: remote)
         }
         var request = URLRequest(url: url)
+        request.timeoutInterval = 60
         request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
         if url.host?.contains("aliexpress") == true {
             request.setValue("https://www.aliexpress.com/", forHTTPHeaderField: "Referer")
         }
 
-        let (bytes, response) = try await session.bytes(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw AppError(.asset, 1, messageKey: "error.asset.download", detail: "HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)")
-        }
-        let expected = http.expectedContentLength
-        var data = Data()
-        data.reserveCapacity(expected > 0 ? Int(expected) : 1_048_576)
-        var lastReported = 0.0
-        for try await byte in bytes {
-            data.append(byte)
-            if expected > 0, data.count % 32_768 == 0 {
-                let value = Double(data.count) / Double(expected)
-                if value - lastReported > 0.05 {
-                    lastReported = value
-                    progress[id] = value
-                }
+        let ext = url.pathExtension.isEmpty ? "bin" : url.pathExtension
+        let destination = cacheDirectory.appendingPathComponent(Self.hash(original) + "." + ext)
+        prepareCache()
+
+        let delegate = TransferDelegate { [weak self] received, expected in
+            Task { @MainActor in
+                self?.noteTransfer(id: id, received: received, expected: expected)
             }
         }
 
-        let ext = url.pathExtension.isEmpty ? "bin" : url.pathExtension
-        let name = Self.hash(remote) + "." + ext
-        let destination = cacheDirectory.appendingPathComponent(name)
-        try data.write(to: destination, options: .atomic)
+        let response = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URLResponse, Error>) in
+            let task = session.downloadTask(with: request) { temp, response, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                guard let temp, let response else {
+                    continuation.resume(throwing: AppError(.asset, 1, messageKey: "error.asset.download", detail: remote))
+                    return
+                }
+                if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                    continuation.resume(throwing: HTTPStatusError(code: http.statusCode))
+                    return
+                }
+                // The temp file is deleted as soon as this handler returns, so
+                // it has to be moved synchronously (no actor hop here).
+                do {
+                    try Self.moveDownloaded(temp, to: destination)
+                    continuation.resume(returning: response)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+            task.delegate = delegate
+            task.resume()
+        }
+
+        let expected = (response as? HTTPURLResponse)?.expectedContentLength ?? 0
+        let bytes = Self.fileSize(at: destination)
+        mutateStats {
+            $0.noteProgress(received: bytes, expected: expected > 0 ? expected : bytes, now: Date())
+        }
         progress[id] = 1
-        return destination
+        return (destination, bytes)
     }
+
+    private nonisolated static func moveDownloaded(_ temp: URL, to destination: URL) throws {
+        let manager = FileManager.default
+        if manager.fileExists(atPath: destination.path) {
+            try manager.removeItem(at: destination)
+        }
+        try manager.moveItem(at: temp, to: destination)
+    }
+
+    private nonisolated static func fileSize(at url: URL) -> Int64 {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        return (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+    }
+
+    /// Progress callback from the download delegate, throttled so SwiftUI is
+    /// not re-rendered for every packet.
+    private func noteTransfer(id: UUID, received: Int64, expected: Int64) {
+        let now = Date()
+        guard now.timeIntervalSince(lastTransferNote) >= 0.2 else { return }
+        lastTransferNote = now
+        mutateStats { $0.noteProgress(received: received, expected: expected, now: now) }
+        guard expected > 0 else { return }
+        progress[id] = min(1, Double(received) / Double(expected))
+    }
+
 
     private func cachedURL(for remote: String) -> URL? {
         guard let url = URL(string: remote) else { return nil }

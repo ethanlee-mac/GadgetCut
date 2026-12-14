@@ -169,7 +169,9 @@ struct ImportView: View {
             case .empty:
                 emptyCenter
             case .loading(let progress, let message):
-                loadingCenter(progress: progress, message: message)
+                // `importProgress` blends measured download counters into the
+                // phase's coarse placeholder, so the bar tracks real work.
+                loadingCenter(progress: model.mediaLibrary.downloadStats == nil ? progress : model.importProgress, message: message)
             case .failed(let error):
                 errorCenter(error)
             case .ready:
@@ -240,7 +242,8 @@ struct ImportView: View {
     }
 
     private func loadingCenter(progress: Double, message: String) -> some View {
-        VStack(spacing: 14) {
+        let thresholds: [Double] = [0.05, 0.10, 0.90, 0.92]
+        return VStack(spacing: 14) {
             HStack(spacing: 10) {
                 Spinner(size: 16)
                 VStack(alignment: .leading, spacing: 2) {
@@ -258,26 +261,153 @@ struct ImportView: View {
             }
             ThinProgress(value: progress)
             VStack(alignment: .leading, spacing: 7) {
-                loadingStep(model.t("import.loading.schema"), state: progress > 0.05 ? .done : .now)
-                loadingStep(model.t("import.loading.product"), state: progress > 0.1 ? .done : .now)
-                loadingStep(model.t("import.loading.media"), state: progress > 0.2 ? .done : .now)
-                loadingStep(model.t("import.loading.probe"), state: progress > 0.9 ? .done : .now)
+                loadingStep(model.t("import.loading.schema"), state: stepState(0, thresholds, progress))
+                loadingStep(model.t("import.loading.product"), state: stepState(1, thresholds, progress))
+                loadingStep(model.t("import.loading.media"), state: stepState(2, thresholds, progress))
+                loadingStep(model.t("import.loading.probe"), state: stepState(3, thresholds, progress))
             }
             .padding(.top, 2)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                ForEach(0..<8, id: \.self) { _ in
-                    RoundedRectangle(cornerRadius: 7)
-                        .fill(Color.white.opacity(0.04))
-                        .aspectRatio(16 / 10, contentMode: .fit)
-                }
+            if let stats = model.mediaLibrary.downloadStats, stats.total > 0 {
+                downloadPanel(stats)
             }
-            .padding(.top, 8)
         }
         .padding(18)
         .frame(maxWidth: 560)
         .background(RoundedRectangle(cornerRadius: 14).fill(Theme.elevated))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.stroke, lineWidth: 1))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func stepState(_ index: Int, _ thresholds: [Double], _ progress: Double) -> StepState {
+        if progress >= thresholds[index] { return .done }
+        let pending = thresholds.firstIndex { progress < $0 } ?? thresholds.count
+        return index == pending ? .now : .waiting
+    }
+
+    // MARK: Download panel
+
+    /// Real counters while media is coming down: per-kind counts, the current
+    /// file, transferred bytes, speed and an ETA. Everything is measured, so
+    /// the panel never shows invented percentages.
+    private func downloadPanel(_ stats: MediaDownloadStats) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text(model.t("import.download.title"))
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(Theme.text2)
+                    Spacer()
+                    Text("\(stats.finished)/\(stats.total)")
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundStyle(Theme.text2)
+                }
+                if stats.plannedImages > 0 {
+                    downloadRow(
+                        title: model.t("import.download.images"),
+                        systemName: "photo",
+                        done: stats.finishedImages,
+                        total: stats.plannedImages
+                    )
+                }
+                if stats.plannedVideos > 0 {
+                    downloadRow(
+                        title: model.t("import.download.videos"),
+                        systemName: "film",
+                        done: stats.finishedVideos,
+                        total: stats.plannedVideos
+                    )
+                }
+                HStack(spacing: 10) {
+                    if stats.bytesPerSecond > 0 {
+                        Text("\(byteText(Int64(stats.bytesPerSecond)))/s")
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundStyle(Theme.text3)
+                    }
+                    if let eta = stats.etaSeconds(at: context.date) {
+                        Text(model.t("import.download.eta")
+                            .replacingOccurrences(of: "{time}", with: durationText(eta)))
+                            .font(.system(size: 9))
+                            .foregroundStyle(Theme.text3)
+                    }
+                    Spacer()
+                    if stats.failed > 0 {
+                        Text(model.t("import.download.failed")
+                            .replacingOccurrences(of: "{n}", with: "\(stats.failed)"))
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Theme.danger)
+                    }
+                    if stats.reused > 0 {
+                        Text(model.t("import.download.reused")
+                            .replacingOccurrences(of: "{n}", with: "\(stats.reused)"))
+                            .font(.system(size: 9))
+                            .foregroundStyle(Theme.text3)
+                    }
+                }
+                if !stats.currentName.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(stats.currentName)
+                                .font(.system(size: 9, design: .monospaced))
+                                .foregroundStyle(Theme.text2)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer()
+                            if stats.currentExpected > 0 {
+                                Text("\(byteText(stats.currentBytes)) / \(byteText(stats.currentExpected))")
+                                    .font(.system(size: 8.5, design: .monospaced))
+                                    .foregroundStyle(Theme.text3)
+                            }
+                        }
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.white.opacity(0.06))
+                                Capsule()
+                                    .fill(Theme.cyan.opacity(0.8))
+                                    .frame(width: max(2, geo.size.width * stats.currentFraction))
+                            }
+                        }
+                        .frame(height: 2)
+                    }
+                }
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 9).fill(Theme.bg.opacity(0.5)))
+            .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.stroke, lineWidth: 1))
+        }
+    }
+
+    private func downloadRow(title: String, systemName: String, done: Int, total: Int) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: systemName)
+                .font(.system(size: 9))
+                .foregroundStyle(Theme.text3)
+                .frame(width: 12)
+            Text(title)
+                .font(.system(size: 9.5))
+                .foregroundStyle(Theme.text2)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.06))
+                    Capsule()
+                        .fill(done == total ? Theme.success.opacity(0.8) : Theme.accent.opacity(0.8))
+                        .frame(width: max(2, geo.size.width * Double(done) / Double(max(total, 1))))
+                }
+            }
+            .frame(height: 3)
+            Text("\(done)/\(total)")
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundStyle(done == total ? Theme.success : Theme.text3)
+                .frame(width: 40, alignment: .trailing)
+        }
+    }
+
+    private func byteText(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    private func durationText(_ seconds: TimeInterval) -> String {
+        Duration.seconds(max(0, Int(seconds.rounded())))
+            .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
     }
 
     private enum StepState { case done, now, waiting }
@@ -536,7 +666,14 @@ struct ImportView: View {
                 )
                 .frame(width: 150)
                 Spacer()
-                if product.media.contains(where: { $0.status == .pending }) {
+                if let stats = model.mediaLibrary.downloadStats, stats.total > 0 {
+                    HStack(spacing: 4) {
+                        Spinner(size: 9)
+                        Text("\(model.t("import.media.downloading")) · \(stats.finished)/\(stats.total)")
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundStyle(Theme.text3)
+                    }
+                } else if product.media.contains(where: { $0.status == .pending }) {
                     HStack(spacing: 4) {
                         Spinner(size: 9)
                         Text(model.t("import.media.downloading"))
@@ -593,14 +730,28 @@ struct ImportView: View {
                     .clipped()
                     .opacity(isWrong ? 0.55 : 1)
 
+                    if asset.status == .downloading {
+                        let value = model.mediaLibrary.progress[asset.id] ?? 0
+                        ZStack {
+                            Color.black.opacity(0.55)
+                            VStack(spacing: 5) {
+                                Text("\(Int(value * 100))%")
+                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(.white)
+                                ThinProgress(value: value, color: Theme.cyan, height: 2.5)
+                                    .frame(width: 46)
+                            }
+                        }
+                    }
+
                     HStack {
                         Spacer()
-                        if asset.kind == .video {
+                        if asset.status == .failed {
+                            Badge(text: model.t("import.media.failedShort"), color: Theme.danger)
+                        } else if asset.kind == .video {
                             Badge(text: "MP4", color: Theme.cyan, filled: false)
                         } else if isWrong {
                             Badge(text: model.t("import.media.wrongShort"), color: Theme.danger)
-                        } else if asset.status == .failed {
-                            Badge(text: model.t("import.media.failedShort"), color: Theme.danger)
                         } else if asset.isLowResolution {
                             Badge(text: "LOW", color: Theme.warning)
                         }
@@ -657,6 +808,24 @@ struct ImportView: View {
             )
         }
         .buttonStyle(.plain)
+        .overlay {
+            // A failed download is actionable: the tile says what happened and
+            // retries just this file over the same measured download path.
+            if asset.status == .failed, asset.remoteURL != nil {
+                VStack(spacing: 5) {
+                    Text(model.t("import.media.failedLong"))
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                    AppButton(title: model.t("import.media.retry"), systemName: "arrow.clockwise", compact: true) {
+                        model.retryMedia(asset.id)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 7)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.62)))
+            }
+        }
         .overlay(alignment: .topLeading) {
             Button {
                 model.toggleMedia(asset.id)
