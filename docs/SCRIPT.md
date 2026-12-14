@@ -5,10 +5,10 @@
 
 ## 1. 생성 흐름
 
-1. **입력 정리** — Pick JSON에서 `title`, `price`, `marketplace`, `features`, `description`, `rating`, 미디어 개수를 JSON으로 묶어 LLM에 보낸다. 대본은 **`features`와 `description`을 근거로** 만들어진다. 값이 비어 있으면 그 장면에서 그 사실을 언급하지 않는다.
+1. **입력 정리** — Pick JSON에서 `title`, `price`, `marketplace`, `features`, `description`, `aiSummary`, `rating`, 미디어 개수를 JSON으로 묶어 LLM에 보낸다. 대본은 **`aiSummary`의 사실 불릿 → `description` → `features` 순서**로 근거를 고른다. 마케팅 문구·가격·프로모션은 재료에서 제외한다. 값이 비어 있으면 그 장면에서 그 사실을 언급하지 않는다.
 2. **프리셋 프롬프트** — `price-punch`(가격충격형, 기본), `informative`(클린테크), `short-punch`(짧은 펀치). 각 md 파일이 시스템 프롬프트의 정본이고, 앱이 언어 지시·품질 기준·variant 필드 지시를 뒤에 붙인다.
 3. **출력 계약** — `title`, `hook`, `scenes[kind/text/visual/keyword/role]`, `hookVariants`(3개), `ctaVariants`(2개). `kind`는 hook·feature·price·cta 중 하나이고 최소 hook 1개가 필수다.
-4. **결정론 검증** — JSON 파싱, 장면 3~12개, 빈 문장 금지, hook 존재, variant 정리(80자·중복 제거).
+4. **결정론 검증** — JSON 파싱, 장면 3~12개, 빈 문장 금지, hook 존재, variant 정리(대본 140자·중복 제거).
 5. **품질 게이트** — 아래 규칙으로 문제 장면을 찾는다. 문제가 있으면 **전체 재생성이 아니라 문제 장면만 고치는 교정 요청을 1회** 보낸다. 교정 후에도 남으면 로그에 경고만 남기고 대본을 사용한다(무한 재시도 금지).
 6. **로컬 폴백** — API 키가 없거나 2회 요청이 실패하면 `NarrationText.lines(features:description:limit:)`로 최대 4줄을 만든다. 문법은 단순하지만 네트워크 없이 항상 동작한다.
 
@@ -20,11 +20,24 @@
 | `repeatedOpen` | 같은 첫 단어 | 앞 장면과 첫 단어(또는 첫 두 단어)가 같음 |
 | `vagueFeature` | 근거 없는 feature | 숫자도 없고 `features`·`description`·가격의 고유 토큰과 겹치지 않음 |
 | `verbatimFeature` | 스펙 줄 복사 | `features[]` 한 줄을 그대로 옮김 |
-| `tooLong` | 자막 초과 | 80자 초과(한 호흡·한 자막 기준) |
+| `tooLong` | 대본 초과 | 140자 초과(한 호흡 말하기 기준) |
+| `captionTooLong` | 자막 초과 | 80자 초과(화면 1~2줄 기준) |
 | `missingBeat` | 구성 누락 | 가격이 있는데 price 장면 없음, cta 장면 없음 |
 | `priceHype` | 가격 흥정 늬앙스 | `이 가격에`, `가격 대비`, `가성비`, `for this price` 같은 딜 프레이밍, 또는 price 장면 밖에서 가격 숫자 반복 |
 
 **가격은 사실이지 세일즈 포인트가 아니다.** price 장면에서 한 번만 담백하게 말하고, hook·feature·cta에서는 가격을 다시 꺼내지 않는다. "이 가격에 이만한 제품 없죠" 같은 문장은 `priceHype`으로 잡는다.
+
+### 대본과 자막은 별개다
+
+| 용도 | 필드 | 예산 | 규칙 |
+| --- | --- | --- | --- |
+| TTS·음성 미리보기 | `Scene.text` | 140자 | 자연스러운 1~2문장. 조사·연결어 생략 금지 |
+| 화면 캡션·SRT·번인 자막 | `Scene.subtitle` | 80자 | 대본에서 파생한 앞부분. 절 경계에서 자름 |
+
+- LLM은 **대본만** 쓴다. 자막은 항상 로컬에서 결정적으로 파생하므로 API 비용·실패 지점이 늘지 않는다.
+- 사용자가 대본을 고치면 자막을 다시 파생하고, 자막만 따로 고칠 수도 있다(`AppModel.updateSceneSubtitle`).
+- 파생 규칙 정본은 `NarrationText.caption(for:limit:)`다. 숫자와 단위는 절대 분리하지 않는다(`350니트`).
+- 구 프로젝트 파일은 `subtitle`이 없어 `nil`이고, 그때는 대본을 그대로 자막으로 쓴다.
 
 게이트는 **형식과 근거 유무**를 본다. 사실 관계(스펙이 실제로 맞는지)는 검사하지 않으므로, 입력 JSON의 `features`·`description`이 부실하면 대본도 부실해진다.
 

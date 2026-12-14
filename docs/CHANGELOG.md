@@ -1,5 +1,18 @@
 # CHANGELOG — GadgetCut
 
+## 2026-12-14 — v0.4.0 AI 요약 재료와 대본/자막 분리
+
+### 추가
+- **AI 요약(`aiSummary`) 입력**: AliExpress "AI 상품 요약"을 Pick JSON에서 받아 대본 재료로 쓴다. `aiSummary`/`ai_summary`/`summary` 키, 배열 또는 줄바꿈 문자열을 모두 허용하고 원소는 200자로 자른다. 요약 문장을 그대로 읽지 않고 **숫자+단위가 있는 사실 불릿만** 장면 비트 후보로 쓰며, 가격·프로모션·최상급 표현은 거른다. 요약이 없거나 전부 마케팅 문구면 기존 `features`·`description` 경로로 폴백한다. 프롬프트에서는 `<product_data>`로 격리해 인젝션을 막는다.
+- **대본과 자막 분리**: `Scene.subtitle`을 추가해 TTS는 대본(`text`, 140자)을, 화면 캡션·SRT·번인 자막은 자막(`subtitle`, 80자)을 쓴다. LLM 계약은 대본만 유지하고 자막은 항상 `NarrationText.caption(for:)`로 로컬 파생한다. 구성 화면에서 자막만 따로 편집할 수 있고, 대본을 고치면 자막도 다시 파생된다. 구 프로젝트(`subtitle` 없음)는 대본을 그대로 자막으로 쓴다.
+
+### 수정
+- **구매 링크 우선순위**: Export 설명의 구매 링크가 `affiliateUrl` → `originalUrl` → `url` 순서가 됐다. 어필리에이트 링크가 있으면 원본 마켓 링크 대신 그 링크를 쓰고 제휴 고지를 덧붙인다. `~/Downloads/picjson.json`(QCY MeloBuds Pro, `affiliateUrl` `s.click.aliexpress.com`)으로 확인했다.
+- **자막 길이 게이트 분리**: `tooLong`은 대본 140자, `captionTooLong`은 자막 80자로 나눴다. hook/CTA 변주 프롬프트와 길이 제한도 140자로 맞췄다.
+
+### 검증
+- 전체 테스트 368개 통과·2 스킵·0 실패. 신규: 구매 링크 우선순위·원본 폴백, AI 요약 디코드 3형태·필터·복사 방지, 자막 파생(절 경계·수치 보존·빈 대본), 구 프로젝트 하위 호환.
+
 ## 2026-12-13 — v0.3.2 낭독 정규화와 RTF 측정 정직성
 
 ### 수정

@@ -64,7 +64,7 @@ enum PickImportService {
             checks.append(ImportCheck(severity: .warning, titleKey: "import.check.imagesMissing", detail: "Video-only pick: subtitle cards will use a neutral background"))
         }
 
-        if payload.description?.isEmpty ?? true {
+        if (payload.description?.isEmpty ?? true) && payload.aiSummary.isEmpty {
             checks.append(ImportCheck(severity: .warning, titleKey: "import.check.description", detail: "description is empty — the script will rely on features"))
         }
 

@@ -23,6 +23,55 @@ final class PickImportTests: XCTestCase {
         XCTAssertEqual(payload.resolvedPrice, "USD 46.10")
         XCTAssertEqual(payload.images.count, 2)
         XCTAssertEqual(payload.videos.count, 1)
+        XCTAssertTrue(payload.aiSummary.isEmpty)
+    }
+
+    func testDecodesAiSummaryArrayAndStripsListMarkers() throws {
+        let json = validJSON.replacingOccurrences(
+            of: "\"description\": \"A test product.\"",
+            with: """
+            "description": "A test product.",
+            "aiSummary": ["- 46dB hybrid ANC", "2) 34시간 재생", "- 46dB hybrid ANC"]
+            """
+        )
+        let payload = try PickImportService.decode(text: json)
+        XCTAssertEqual(payload.aiSummary, ["46dB hybrid ANC", "34시간 재생"])
+    }
+
+    func testDecodesAiSummarySnakeCaseString() throws {
+        let json = validJSON.replacingOccurrences(
+            of: "\"description\": \"A test product.\"",
+            with: """
+            "description": "A test product.",
+            "ai_summary": "Bluetooth 5.3 with LDAC\\n6 microphones for calls"
+            """
+        )
+        let payload = try PickImportService.decode(text: json)
+        XCTAssertEqual(payload.aiSummary, ["Bluetooth 5.3 with LDAC", "6 microphones for calls"])
+    }
+
+    func testDecodesSummaryFallbackKey() throws {
+        let json = validJSON.replacingOccurrences(
+            of: "\"description\": \"A test product.\"",
+            with: """
+            "description": "A test product.",
+            "summary": ["Up to 34 hours of playback"]
+            """
+        )
+        let payload = try PickImportService.decode(text: json)
+        XCTAssertEqual(payload.aiSummary, ["Up to 34 hours of playback"])
+    }
+
+    func testAiSummaryRoundTripsThroughEncode() throws {
+        let payload = PickPayload(
+            v: 2,
+            title: "Test",
+            images: ["https://example.com/a.jpg"],
+            aiSummary: ["46dB ANC"]
+        )
+        let data = try JSONEncoder().encode(payload)
+        let decoded = try JSONDecoder().decode(PickPayload.self, from: data)
+        XCTAssertEqual(decoded.aiSummary, ["46dB ANC"])
     }
 
     func testProductLinkPrefersOriginalUrl() throws {

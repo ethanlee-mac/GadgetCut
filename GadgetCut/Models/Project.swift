@@ -309,6 +309,10 @@ struct PickPayload: Codable, Equatable {
     var features: [String]
     var videos: [String]
     var description: String?
+    /// Marketplace-generated summary bullets (AliExpress "AI 상품 요약").
+    /// Kept raw on purpose: the narration layer filters price/promo lines and
+    /// re-words them, so the original text stays available for inspection.
+    var aiSummary: [String]
     var hasVideoTag: Bool?
     var rating: String?
     var error: String?
@@ -316,6 +320,7 @@ struct PickPayload: Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case v, url, originalUrl, affiliateUrl, marketplace, title, brand
         case priceText, price, currency, images, features, videos, description
+        case aiSummary, aiSummarySnake = "ai_summary", summary
         case hasVideoTag, rating, error
     }
 
@@ -338,14 +343,63 @@ struct PickPayload: Codable, Equatable {
         features = (try? container.decodeIfPresent([String].self, forKey: .features)) ?? []
         videos = (try? container.decodeIfPresent([String].self, forKey: .videos)) ?? []
         description = try? container.decodeIfPresent(String.self, forKey: .description)
+        aiSummary = PickPayload.decodeSummary(from: container)
         hasVideoTag = try? container.decodeIfPresent(Bool.self, forKey: .hasVideoTag)
         rating = try? container.decodeIfPresent(String.self, forKey: .rating)
         error = try? container.decodeIfPresent(String.self, forKey: .error)
     }
 
+    /// The producer is not settled yet, so accept `aiSummary`, `ai_summary`
+    /// and `summary`, as either an array of strings or one newline-separated
+    /// string. Missing or unreadable input yields an empty array (v2 payloads
+    /// keep importing exactly as before).
+    private static func decodeSummary(from container: KeyedDecodingContainer<CodingKeys>) -> [String] {
+        let keys: [CodingKeys] = [.aiSummary, .aiSummarySnake, .summary]
+        for key in keys {
+            if let list = try? container.decodeIfPresent([String].self, forKey: key) {
+                let normalized = normalizeSummary(list)
+                if !normalized.isEmpty { return normalized }
+            }
+            if let text = try? container.decodeIfPresent(String.self, forKey: key) {
+                let normalized = normalizeSummary(text.components(separatedBy: .newlines))
+                if !normalized.isEmpty { return normalized }
+            }
+        }
+        return []
+    }
+
+    /// Trims list markers, drops blanks, de-duplicates and caps each bullet at
+    /// 200 characters. Content filtering (price, promo, hype) belongs to the
+    /// narration layer.
+    static func normalizeSummary(_ raw: [String]) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for item in raw {
+            let lines = item
+                .replacingOccurrences(of: "\r\n", with: "\n")
+                .split(separator: "\n", omittingEmptySubsequences: true)
+            for line in lines {
+                let trimmed = String(line)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .replacingOccurrences(
+                        of: #"^\s*(?:[-•*–]\s+|\d{1,2}[.)]\s+)"#,
+                        with: "",
+                        options: .regularExpression
+                    )
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                let capped = String(trimmed.prefix(200))
+                guard seen.insert(capped.lowercased()).inserted else { continue }
+                result.append(capped)
+            }
+        }
+        return result
+    }
+
     init(v: Int? = 2, url: String? = nil, marketplace: String? = nil, title: String?, brand: String? = nil,
          priceText: String? = nil, currency: String? = nil, images: [String] = [], features: [String] = [],
-         videos: [String] = [], description: String? = nil, hasVideoTag: Bool? = nil, rating: String? = nil) {
+         videos: [String] = [], description: String? = nil, aiSummary: [String] = [],
+         hasVideoTag: Bool? = nil, rating: String? = nil) {
         self.v = v
         self.url = url
         self.marketplace = marketplace
@@ -357,6 +411,7 @@ struct PickPayload: Codable, Equatable {
         self.features = features
         self.videos = videos
         self.description = description
+        self.aiSummary = aiSummary
         self.hasVideoTag = hasVideoTag
         self.rating = rating
     }
@@ -386,6 +441,7 @@ struct PickPayload: Codable, Equatable {
         try container.encode(features, forKey: .features)
         try container.encode(videos, forKey: .videos)
         try container.encodeIfPresent(description, forKey: .description)
+        if !aiSummary.isEmpty { try container.encode(aiSummary, forKey: .aiSummary) }
         try container.encodeIfPresent(hasVideoTag, forKey: .hasVideoTag)
         try container.encodeIfPresent(rating, forKey: .rating)
         try container.encodeIfPresent(error, forKey: .error)
@@ -632,7 +688,12 @@ struct Scene: Identifiable, Codable, Equatable {
     var id = UUID()
     var productID: UUID?
     var kind: SceneKind
+    /// Spoken narration. This is what TTS reads; it may run to ~140
+    /// characters so the sentence stays natural.
     var text: String
+    /// Screen caption. Optional so older projects decode; when nil the caption
+    /// is the narration itself (old scenes were capped at 80 characters).
+    var subtitle: String? = nil
     var keyword: String?
     var mediaID: UUID?
     /// Offset into a video source in seconds. Optional so older project files
@@ -669,6 +730,13 @@ struct Scene: Identifiable, Codable, Equatable {
     }
 
     var mediaStartValue: Double { max(0, mediaStart ?? 0) }
+
+    /// Caption actually drawn on screen and written to the SRT. Falls back to
+    /// the narration for scenes saved before captions were stored separately.
+    var captionText: String {
+        let caption = subtitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return caption.isEmpty ? text : caption
+    }
 
     var imageScaleValue: Double {
         min(max(imageScale ?? 1.0, 0.60), 1.25)
@@ -1010,8 +1078,12 @@ struct Project: Identifiable, Codable, Equatable {
     func applyingVariant(hookIndex: Int, ctaIndex: Int) -> Project {
         var copy = self
         guard var set = copy.variants else { return copy }
-        let hook = set.hooks.indices.contains(hookIndex) ? String(set.hooks[hookIndex].prefix(80)) : nil
-        let cta = set.ctas.indices.contains(ctaIndex) ? String(set.ctas[ctaIndex].prefix(80)) : nil
+        let hook = set.hooks.indices.contains(hookIndex)
+            ? NarrationText.cap(set.hooks[hookIndex], limit: NarrationText.scriptLimit)
+            : nil
+        let cta = set.ctas.indices.contains(ctaIndex)
+            ? NarrationText.cap(set.ctas[ctaIndex], limit: NarrationText.scriptLimit)
+            : nil
         Self.applyVariantText(hook: hook, cta: cta, to: &copy.scenes)
         // A ratio with its own snapshot has its own hook/CTA scenes. The
         // variant batch must swap those too, or 9:16 would export the
@@ -1034,11 +1106,13 @@ struct Project: Identifiable, Codable, Equatable {
         if let hook,
            let index = scenes.firstIndex(where: { $0.effectiveRole == .hook }) {
             scenes[index].text = hook
+            scenes[index].subtitle = NarrationText.caption(for: hook)
             scenes[index].duration = scenes[index].estimatedDuration
         }
         if let cta,
            let index = scenes.firstIndex(where: { $0.effectiveRole == .cta }) {
             scenes[index].text = cta
+            scenes[index].subtitle = NarrationText.caption(for: cta)
             scenes[index].duration = scenes[index].estimatedDuration
         }
     }
@@ -1064,14 +1138,18 @@ struct Project: Identifiable, Codable, Equatable {
         if let hookIndex, set.hooks.indices.contains(hookIndex) {
             set.selectedHook = hookIndex
             if let sceneIndex = scenes.firstIndex(where: { $0.effectiveRole == .hook }) {
-                scenes[sceneIndex].text = String(set.hooks[hookIndex].prefix(80))
+                let text = String(set.hooks[hookIndex].prefix(NarrationText.scriptLimit))
+                scenes[sceneIndex].text = text
+                scenes[sceneIndex].subtitle = NarrationText.caption(for: text)
                 scenes[sceneIndex].duration = scenes[sceneIndex].estimatedDuration
             }
         }
         if let ctaIndex, set.ctas.indices.contains(ctaIndex) {
             set.selectedCTA = ctaIndex
             if let sceneIndex = scenes.firstIndex(where: { $0.effectiveRole == .cta }) {
-                scenes[sceneIndex].text = String(set.ctas[ctaIndex].prefix(80))
+                let text = String(set.ctas[ctaIndex].prefix(NarrationText.scriptLimit))
+                scenes[sceneIndex].text = text
+                scenes[sceneIndex].subtitle = NarrationText.caption(for: text)
                 scenes[sceneIndex].duration = scenes[sceneIndex].estimatedDuration
             }
         }
@@ -1088,6 +1166,9 @@ struct Project: Identifiable, Codable, Equatable {
 struct ScriptSceneDraft: Codable, Equatable {
     var kind: SceneKind
     var text: String
+    /// Derived caption. Not part of the LLM contract; filled locally after
+    /// decoding so the spoken text can stay long.
+    var subtitle: String? = nil
     var visual: String?
     var keyword: String?
     /// Shopping-template beat; `proof` maps to a feature-kind scene.

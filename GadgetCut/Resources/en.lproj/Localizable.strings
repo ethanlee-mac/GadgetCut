@@ -301,6 +301,8 @@
 "compose.regenerate.help" = "Rewrites only this scene with the configured LLM, or with a local alternative when no key is set. The other scenes stay as they are.";
 "compose.keyword.hint" = "Highlighted inside the caption";
 "compose.lineBreak.hint" = "Press Return to break the subtitle line";
+"compose.caption.label" = "Caption";
+"compose.caption.hint" = "Short on-screen line · leave empty to derive it from the script";
 "compose.title.label" = "Video title";
 "compose.title.placeholder" = "Title for YouTube";
 "compose.title.help" = "Used for the video header, intro card, export filename and YouTube description.";

@@ -230,7 +230,7 @@ final class ScriptTests: XCTestCase {
     // MARK: Shopping template variants
 
     func testDecodeDraftKeepsRolesAndSanitizesVariants() throws {
-        let longHook = String(repeating: "a", count: 95)
+        let longHook = String(repeating: "a", count: 150)
         let json = """
         {
           "title": "x",
@@ -249,7 +249,7 @@ final class ScriptTests: XCTestCase {
         XCTAssertEqual(draft.scenes[2].role, .proof)
         XCTAssertEqual(draft.hookVariants?.count, 3, "duplicate hooks are dropped")
         XCTAssertEqual(draft.hookVariants?.first, "First hook")
-        XCTAssertEqual(draft.hookVariants?[1].count, 80)
+        XCTAssertEqual(draft.hookVariants?[1].count, NarrationText.scriptLimit)
         XCTAssertEqual(draft.ctaVariants, ["Link below"], "empty CTA list falls back to the CTA scene")
     }
 

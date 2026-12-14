@@ -594,7 +594,7 @@ struct ComposeView: View {
                 Text(model.t("compose.scene.label").replacingOccurrences(of: "{n}", with: String(format: "%02d", (model.selectedSceneIndex ?? 0) + 1)))
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                Text("\(scene.text.count) / 80")
+                Text("\(scene.text.count) / \(NarrationText.scriptLimit)")
                     .font(.system(size: 8.5, design: .monospaced))
                     .foregroundStyle(Theme.text3)
                 Spacer()
@@ -626,11 +626,38 @@ struct ComposeView: View {
                     get: { scene.text },
                     set: { model.updateSceneText(scene.id, text: $0) }
                 ),
-                maxLength: 80
+                maxLength: NarrationText.scriptLimit
             )
             .padding(.horizontal, 7)
             .frame(height: 52)
             .background(RoundedRectangle(cornerRadius: 6).fill(Theme.bg.opacity(0.55)))
+
+            HStack(spacing: 6) {
+                Text(model.t("compose.caption.label"))
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(Theme.text3)
+                Text("\(scene.captionText.count) / \(NarrationText.captionLimit)")
+                    .font(.system(size: 8.5, design: .monospaced))
+                    .foregroundStyle(Theme.text3)
+                Spacer()
+                Text(model.t("compose.caption.hint"))
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(Theme.text3)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 5)
+
+            SceneTextEditor(
+                text: Binding(
+                    get: { scene.captionText },
+                    set: { model.updateSceneSubtitle(scene.id, subtitle: $0) }
+                ),
+                maxLength: NarrationText.captionLimit
+            )
+            .padding(.horizontal, 7)
+            .frame(height: 34)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.bg.opacity(0.4)))
 
             HStack(spacing: 4) {
                 Image(systemName: "return")

@@ -6,17 +6,27 @@ import Foundation
 /// script. Marketplaces often return spec dumps ("인증서CE 인증서고농도…") in
 /// `features`; when a description exists its prose is a safer narration source.
 enum NarrationText {
+    /// Spoken-script budget. Long enough for a natural sentence, so the voice
+    /// never sounds clipped. This is what TTS reads.
+    static let scriptLimit = 140
+    /// Screen-caption budget. A caption has to fit in one or two lines on a
+    /// phone, so it is derived from the script rather than written separately.
+    static let captionLimit = 80
+
     /// Returns up to `limit` lines, preferring the first sentence of each
     /// description paragraph, then the remaining description sentences, then
-    /// cleaned feature bullets. Order is preserved so the first paragraphs
-    /// (usually the main selling points) stay first. Lines are shortened to
-    /// `maxLength` at a clause or word boundary because a scene sentence is
-    /// also a subtitle.
+    /// cleaned feature bullets. When the marketplace supplies an AI summary
+    /// (`aiSummary`), its measured bullets are tried first: they are already
+    /// shaped as benefit + number, which is exactly what a feature scene needs.
+    /// Order is preserved so the first paragraphs (usually the main selling
+    /// points) stay first. Lines are shortened to `maxLength` at a clause or
+    /// word boundary because a scene sentence is also a subtitle.
     static func lines(
         features: [String],
         description: String?,
+        summary: [String] = [],
         limit: Int = 3,
-        maxLength: Int = 80
+        maxLength: Int = NarrationText.scriptLimit
     ) -> [String] {
         guard limit > 0 else { return [] }
         let paragraphs = (description ?? "")
@@ -26,6 +36,7 @@ enum NarrationText {
             .filter { !$0.isEmpty }
 
         var ordered: [String] = []
+        ordered.append(contentsOf: summaryBullets(summary))
         ordered.append(contentsOf: paragraphs.compactMap { sentences(in: $0).first })
         ordered.append(contentsOf: paragraphs.flatMap { sentences(in: $0) })
         ordered.append(contentsOf: features.flatMap { sentences(in: $0) })
@@ -41,6 +52,51 @@ enum NarrationText {
             if result.count == limit { break }
         }
         return result
+    }
+
+    /// Marketplace summaries are seller-facing marketing copy. Keep only lines
+    /// that read as product facts: price, promotion and superlative bullets are
+    /// dropped rather than softened, because the price has its own scene and
+    /// hype words trip the script quality gate. Bullets that name a number and
+    /// a unit move first; they are the strongest feature/proof beats.
+    private static func summaryBullets(_ raw: [String]) -> [String] {
+        var seen = Set<String>()
+        let kept = raw
+            .map { clean($0) }
+            .filter { !$0.isEmpty && isSummaryFact($0) }
+            .filter { seen.insert($0.lowercased()).inserted }
+        let measured = kept.filter { hasMeasuredSpec($0) }
+        let rest = kept.filter { !hasMeasuredSpec($0) }
+        return measured + rest
+    }
+
+    private static func isSummaryFact(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        let banned = [
+            "할인", "쿠폰", "특가", "세일", "무료 배송", "무료배송", "프로모션", "이벤트",
+            "sale", "% off", "discount", "coupon", "free shipping", "limited time", "deal",
+            "완벽", "최고", "혁신", "압도", "best", "perfect", "ultimate", "revolutionary",
+            "game changer", "must-have"
+        ]
+        guard !banned.contains(where: { lower.contains($0) }) else { return false }
+        let pricePatterns = [
+            #"(?:₩|\$|usd|krw|eur)\s*\d"#,
+            #"\d[\d,.]*\s*(?:원|위안|달러)"#
+        ]
+        for pattern in pricePatterns where lower.range(
+            of: pattern,
+            options: [.regularExpression, .caseInsensitive]
+        ) != nil {
+            return false
+        }
+        return true
+    }
+
+    /// A number glued to a unit ("46dB", "34시간", "5.3 Bluetooth" no). Single
+    /// letter units need a boundary, otherwise every English "g" would count.
+    private static func hasMeasuredSpec(_ text: String) -> Bool {
+        let pattern = #"\d[\d.,]*\s*(?:인치|시간|분|mah|ghz|mhz|hz|db|nits?|fps|gb|tb|mb|ml|kg|cm|mm|g|l|w|k|p|h|min)\b"#
+        return text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     /// The first comma-separated title segment, capped at a narration-friendly
@@ -81,13 +137,67 @@ enum NarrationText {
 
     private static let specUnits = [
         "인치", "cm", "mm", "mAh", "Hz", "GHz", "W", "GB", "TB", "MB",
-        "ml", "kg", "g", "L", "p", "K", "°"
+        "ml", "kg", "g", "L", "p", "K", "°", "시간", "dB", "nit", "fps"
     ]
 
     /// Caps arbitrary narration text (used by the per-scene rewrite) at the
-    /// same 80-character subtitle budget, keeping word and clause boundaries.
-    static func cap(_ text: String, limit: Int = 80) -> String {
+    /// spoken-script budget, keeping word and clause boundaries.
+    static func cap(_ text: String, limit: Int = NarrationText.scriptLimit) -> String {
         shorten(clean(text), maxLength: limit)
+    }
+
+    /// Derives the screen caption from the spoken script. The script is what
+    /// the voice says (up to ~140 characters); the caption is what fits on
+    /// screen in one or two lines. Leading clauses are kept while they fit, a
+    /// clause carrying a number is preferred when the opening is generic, and
+    /// a number is never cut from its unit ("350니트" stays whole).
+    static func caption(for script: String, limit: Int = NarrationText.captionLimit) -> String {
+        let text = clean(script)
+        guard !text.isEmpty else { return "" }
+        guard text.count > limit else { return text }
+
+        let clauses = clauseSegments(text)
+        var picked = ""
+        for clause in clauses {
+            let candidate = picked.isEmpty ? clause : picked + " " + clause
+            guard candidate.count <= limit else { break }
+            picked = candidate
+        }
+        if picked.isEmpty { picked = shorten(text, maxLength: limit) }
+
+        // "이 제품은 정말 좋습니다" is a weak caption when the next clause has
+        // the spec the viewer should read.
+        if picked.rangeOfCharacter(from: .decimalDigits) == nil,
+           let first = clauses.first,
+           let detail = clauses.first(where: {
+               $0 != first
+                   && $0.rangeOfCharacter(from: .decimalDigits) != nil
+                   && $0.count <= limit
+           }) {
+            let combined = first + " " + detail
+            picked = combined.count <= limit ? combined : detail
+        }
+
+        return picked.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:·—-"))
+    }
+
+    private static let clauseMarks: Set<Character> = [
+        ",", ".", "!", "?", "·", "—", ";", "\n"
+    ]
+
+    private static func clauseSegments(_ text: String) -> [String] {
+        var result: [String] = []
+        var current = ""
+        for character in text {
+            current.append(character)
+            guard clauseMarks.contains(character) else { continue }
+            let clause = current.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clause.isEmpty { result.append(clause) }
+            current = ""
+        }
+        let rest = current.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !rest.isEmpty { result.append(rest) }
+        return result.isEmpty ? [text] : result
     }
 
     /// Picks a short, non-numeric token to highlight in the rewritten sentence.

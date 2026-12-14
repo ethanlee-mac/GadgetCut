@@ -5,6 +5,7 @@ final class ScriptQualityTests: XCTestCase {
     private func product(
         features: [String] = ["780g 무게", "USB-C 65W 충전", "IPX7 방수"],
         description: String? = "가방에 들어가는 크기와 65W 충전을 갖춘 보조배터리입니다.",
+        aiSummary: [String] = [],
         price: String = "$49.99",
         title: String = "PocketVolt 65W"
     ) -> Product {
@@ -15,7 +16,8 @@ final class ScriptQualityTests: XCTestCase {
             priceText: price,
             images: [],
             features: features,
-            description: description
+            description: description,
+            aiSummary: aiSummary
         )
         return Product(source: payload, media: [])
     }
@@ -49,6 +51,42 @@ final class ScriptQualityTests: XCTestCase {
         ])
 
         XCTAssertEqual(ScriptQuality.issues(draft: draft, product: product()), [])
+    }
+
+    func testAiSummaryFactTokenSatisfiesConcreteDetail() {
+        let draft = draft([
+            scene(.hook, "PocketVolt 65W를 꺼내 봤어요", .hook),
+            scene(.feature, "LDAC 코덱이라 무선에서도 소리가 촘촘해요", .feature),
+            scene(.price, "PocketVolt, $49.99", .price),
+            scene(.cta, "설명란 링크에서 확인하세요", .cta)
+        ])
+        let withSummary = ScriptQuality.issues(
+            draft: draft,
+            product: product(features: [], description: nil, aiSummary: ["LDAC 코덱 지원"])
+        )
+        let withoutSummary = ScriptQuality.issues(
+            draft: draft,
+            product: product(features: [], description: nil)
+        )
+
+        XCTAssertFalse(withSummary.contains { $0.kind == .vagueFeature })
+        XCTAssertTrue(withoutSummary.contains { $0.kind == .vagueFeature })
+    }
+
+    func testVerbatimAiSummaryBulletIsFlagged() {
+        let summary = ["초장기 34시간 재생으로 하루 종일 사용"]
+        let draft = draft([
+            scene(.hook, "PocketVolt 65W를 꺼내 봤어요", .hook),
+            scene(.feature, summary[0], .feature),
+            scene(.price, "PocketVolt, $49.99", .price),
+            scene(.cta, "설명란 링크에서 확인하세요", .cta)
+        ])
+
+        let issues = ScriptQuality.issues(
+            draft: draft,
+            product: product(features: [], description: nil, aiSummary: summary)
+        )
+        XCTAssertTrue(issues.contains { $0.sceneIndex == 1 && $0.kind == .verbatimFeature })
     }
 
     func testFillerAdjectivesAreFlagged() {
@@ -88,7 +126,7 @@ final class ScriptQualityTests: XCTestCase {
     }
 
     func testRepeatedOpeningAndLongLineAreFlagged() {
-        let long = String(repeating: "가", count: 81)
+        let long = String(repeating: "가", count: 141)
         let draft = draft([
             scene(.hook, "이 제품 65W 충전", .hook),
             scene(.feature, "이 제품 780g 무게", .feature),

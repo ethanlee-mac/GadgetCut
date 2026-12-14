@@ -35,9 +35,9 @@ struct PreviewCanvas: View {
     /// Must match `FrameComposer.drawSubtitle`: the overlay is the drag target,
     /// so it has to show the same word chunk as the composed frame beneath it.
     private var captionText: String {
-        guard project.subtitle.wordByWord else { return scene.text }
+        guard project.subtitle.wordByWord else { return scene.captionText }
         return CaptionChunker.caption(
-            text: scene.text,
+            text: scene.captionText,
             progress: localProgress,
             wordsPerChunk: project.subtitle.wordsPerCaption
         )

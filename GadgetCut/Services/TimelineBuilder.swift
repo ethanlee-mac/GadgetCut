@@ -48,11 +48,12 @@ enum SceneFactory {
             if item.visual?.lowercased().contains("broll") == true || item.visual?.lowercased().contains("video") == true {
                 mediaID = videos.first?.id ?? mediaID
             }
-            let text = String(item.text.prefix(80))
+            let text = NarrationText.cap(item.text, limit: 140)
             var scene = Scene(
                 productID: product.id,
                 kind: item.role == .proof ? .feature : item.kind,
                 text: text,
+                subtitle: NarrationText.caption(for: text),
                 keyword: item.keyword,
                 mediaID: mediaID,
                 duration: 4.0

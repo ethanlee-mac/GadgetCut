@@ -30,6 +30,32 @@ final class NarrationTextTests: XCTestCase {
         XCTAssertEqual(lines, features)
     }
 
+    func testAiSummaryMeasuredBulletsLeadFeatureLines() {
+        let summary = [
+            "가격 대비 최고의 선택, 지금 할인 중",
+            "초장기 34시간 재생으로 하루 종일 사용",
+            "- 46dB 하이브리드 ANC",
+            "편안한 착용감"
+        ]
+        let lines = NarrationText.lines(
+            features: ["old feature"],
+            description: "Old description.",
+            summary: summary,
+            limit: 3
+        )
+
+        XCTAssertTrue(lines[0].contains("34시간"), "measured bullet should lead: \(lines)")
+        XCTAssertTrue(lines.contains { $0.contains("46dB") })
+        XCTAssertFalse(lines.joined().contains("할인"))
+        XCTAssertFalse(lines.joined().contains("최고"))
+    }
+
+    func testAiSummaryPriceBulletIsDropped() {
+        let summary = ["지금 US $263.74에 판매 중", "블루투스 5.3 & LDAC 지원"]
+        let lines = NarrationText.lines(features: [], description: nil, summary: summary, limit: 3)
+        XCTAssertEqual(lines, ["블루투스 5.3 & LDAC 지원"])
+    }
+
     func testSentenceSplitterKeepsDecimalVersionsIntact() {
         let lines = NarrationText.lines(
             features: [],
@@ -43,8 +69,11 @@ final class NarrationTextTests: XCTestCase {
         let lines = NarrationText.lines(features: [], description: productDescription, limit: 1)
         let line = lines[0]
 
-        XCTAssertLessThanOrEqual(line.count, 80)
-        XCTAssertTrue(line.hasSuffix("지원하며"), "should end on the clause, not mid-word: \(line)")
+        XCTAssertLessThanOrEqual(line.count, NarrationText.scriptLimit)
+        XCTAssertTrue(
+            line.hasSuffix("가능합니다."),
+            "the 140-character budget keeps the first sentence whole: \(line)"
+        )
     }
 
     func testShortTitleKeepsOnlyTheFirstSegment() {
@@ -270,5 +299,49 @@ final class NarrationTextTests: XCTestCase {
     func testDecodeRewriteRejectsEmptyOrTooShortText() {
         XCTAssertThrowsError(try PromptLibrary.decodeRewrite(#"{"text":"short"}"#))
         XCTAssertThrowsError(try PromptLibrary.decodeRewrite("not json"))
+    }
+
+    // MARK: Script vs caption
+
+    func testCaptionIsShorterThanScriptAndFitsLimits() {
+        let script = "이 보조배터리는 140W 출력을 지원해서 노트북도 빠르게 충전할 수 있고, 가방에 들어가는 크기라서 여행갈 때 가볍게 들고 다닐 수 있으며, 남는 전력은 표시창에서 바로 확인할 수 있습니다."
+        let caption = NarrationText.caption(for: script)
+
+        XCTAssertLessThanOrEqual(caption.count, NarrationText.captionLimit)
+        XCTAssertLessThan(caption.count, script.count)
+        XCTAssertFalse(caption.isEmpty)
+        XCTAssertFalse(caption.hasSuffix(" "), "no trailing space: \(caption)")
+        XCTAssertTrue(script.hasPrefix(caption), "caption is a leading fragment of the script: \(caption)")
+    }
+
+    func testCaptionPrefersClauseBoundary() {
+        let script = "가로 11센티미터, 세로 11센티미터, 높이 5센티미터로 책상 위에 놓기 좋고, 무게는 480그램이라 들고 다니기에도 부담이 없으며, 마감도 단단해서 오래 쓸 수 있습니다."
+        let caption = NarrationText.caption(for: script)
+
+        XCTAssertLessThanOrEqual(caption.count, NarrationText.captionLimit)
+        XCTAssertLessThan(caption.count, script.count)
+        XCTAssertTrue(script.hasPrefix(caption), "caption should end on a clause boundary: \(caption)")
+    }
+
+    func testCaptionKeepsNumbersAndUnits() {
+        let script = "밝기는 최대 400니트이고 14.5인치 화면을 갖췄으며, 100% sRGB 색역을 지원해서 사진 편집용 보조 모니터로 쓰기 좋습니다."
+        let caption = NarrationText.caption(for: script)
+        XCTAssertLessThanOrEqual(caption.count, NarrationText.captionLimit)
+        XCTAssertTrue(caption.contains("400니트"), caption)
+        XCTAssertFalse(caption.hasSuffix("니"), "must not cut a unit apart: \(caption)")
+    }
+
+    func testCaptionOfEmptyScriptIsEmpty() {
+        XCTAssertEqual(NarrationText.caption(for: ""), "")
+        XCTAssertEqual(NarrationText.caption(for: "   "), "")
+    }
+
+    func testSceneCaptionFallsBackToNarrationForOlderProjects() {
+        var scene = Scene(kind: .feature, text: "140W 출력으로 노트북을 충전합니다", duration: 3)
+        XCTAssertNil(scene.subtitle)
+        XCTAssertEqual(scene.captionText, scene.text)
+
+        scene.subtitle = "140W 충전"
+        XCTAssertEqual(scene.captionText, "140W 충전")
     }
 }

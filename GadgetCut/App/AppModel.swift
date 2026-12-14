@@ -1059,6 +1059,7 @@ final class AppModel: ObservableObject {
               let liveIndex = live.scenes.firstIndex(where: { $0.id == id }),
               live.scenes[liveIndex].text == sentText else { return }
         live.scenes[liveIndex].text = result.rewrite.text
+        live.scenes[liveIndex].subtitle = result.rewrite.subtitle
         live.scenes[liveIndex].keyword = result.rewrite.keyword
         live.scenes[liveIndex].duration = live.scenes[liveIndex].estimatedDuration
         live.touch()
@@ -1109,11 +1110,29 @@ final class AppModel: ObservableObject {
 
     func updateSceneText(_ id: UUID, text: String) {
         guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
-        project.scenes[index].text = String(text.prefix(80))
+        let previous = project.scenes[index]
+        let capped = String(text.prefix(NarrationText.scriptLimit))
+        project.scenes[index].text = capped
+        // The caption follows the script unless it was typed by hand.
+        let autoCaption = previous.subtitle == nil
+            || previous.subtitle == NarrationText.caption(for: previous.text)
+        if autoCaption {
+            project.scenes[index].subtitle = NarrationText.caption(for: capped)
+        }
         if project.scenes[index].duration <= 0 {
             project.scenes[index].duration = project.scenes[index].estimatedDuration
         }
         project.syncVariantText(for: id)
+        project.touch()
+        self.project = project
+    }
+
+    func updateSceneSubtitle(_ id: UUID, subtitle: String) {
+        guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = subtitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        project.scenes[index].subtitle = trimmed.isEmpty
+            ? NarrationText.caption(for: project.scenes[index].text)
+            : String(trimmed.prefix(NarrationText.captionLimit))
         project.touch()
         self.project = project
     }
@@ -1149,7 +1168,10 @@ final class AppModel: ObservableObject {
                 if live.scenes[index].originalText == nil {
                     live.scenes[index].originalText = live.scenes[index].text
                 }
-                live.scenes[index].text = String(text.prefix(80))
+                live.scenes[index].text = String(text.prefix(NarrationText.scriptLimit))
+                live.scenes[index].subtitle = NarrationText.caption(
+                    for: live.scenes[index].text
+                )
                 live.scenes[index].duration = live.scenes[index].estimatedDuration
             }
             live.translationTarget = target.rawValue
@@ -1169,6 +1191,7 @@ final class AppModel: ObservableObject {
         guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
         guard let original = project.scenes[index].originalText else { return }
         project.scenes[index].text = original
+        project.scenes[index].subtitle = NarrationText.caption(for: original)
         project.scenes[index].originalText = nil
         project.scenes[index].duration = project.scenes[index].estimatedDuration
         if !project.scenes.contains(where: { $0.originalText != nil }) {
@@ -1184,6 +1207,7 @@ final class AppModel: ObservableObject {
         for index in project.scenes.indices {
             guard let original = project.scenes[index].originalText else { continue }
             project.scenes[index].text = original
+            project.scenes[index].subtitle = NarrationText.caption(for: original)
             project.scenes[index].originalText = nil
             project.scenes[index].duration = project.scenes[index].estimatedDuration
         }

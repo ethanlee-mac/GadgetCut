@@ -18,7 +18,7 @@ enum ExportExtras {
     static func srt(timeline: Timeline) -> String {
         var cues: [(start: Double, end: Double, text: String)] = []
         for timed in timeline.scenes where timed.scene.kind != .intro && timed.scene.kind != .outro {
-            let text = timed.scene.text
+            let text = timed.scene.captionText
                 .replacingOccurrences(of: "\r\n", with: "\n")
                 .split(separator: "\n", omittingEmptySubsequences: true)
                 .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -237,9 +237,12 @@ enum ExportExtras {
         return String(format: "%d:%02d", minutes, secs)
     }
 
+    /// Purchase link written into the description. An affiliate link is the
+    /// intended destination when the Pick provides one; otherwise the original
+    /// marketplace URL is used, then the canonical short `url`.
     static func purchaseLink(source: PickPayload?) -> String? {
         guard let source else { return nil }
-        let candidates = [source.originalUrl, source.affiliateUrl, source.url]
+        let candidates = [source.affiliateUrl, source.originalUrl, source.url]
         return candidates
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty }
             .first

@@ -628,7 +628,7 @@ final class FrameComposer {
         ), xRadius: 3 * scale, yRadius: 3 * scale).fill()
 
         drawFittedText(
-            scene.text,
+            scene.captionText,
             in: CGRect(
                 x: blockX,
                 y: underlineY + 22 * scale,
@@ -675,7 +675,7 @@ final class FrameComposer {
         ), xRadius: 4 * scale, yRadius: 4 * scale).fill()
 
         drawFittedText(
-            scene.text,
+            scene.captionText,
             in: CGRect(
                 x: banner.minX + 30 * scale,
                 y: banner.minY + 16 * scale,
@@ -1167,12 +1167,12 @@ final class FrameComposer {
         let text: String
         if project.subtitle.wordByWord {
             text = CaptionChunker.caption(
-                text: scene.text,
+                text: scene.captionText,
                 progress: progress,
                 wordsPerChunk: project.subtitle.wordsPerCaption
             )
         } else {
-            text = scene.text
+            text = scene.captionText
         }
         guard let output = SubtitleRenderer.shared.render(
             text: text,
@@ -1227,7 +1227,7 @@ final class FrameComposer {
         let start: Double
         if project.subtitle.wordByWord {
             start = CaptionChunker.chunkStart(
-                text: scene.text,
+                text: scene.captionText,
                 progress: progress,
                 wordsPerChunk: project.subtitle.wordsPerCaption
             )
