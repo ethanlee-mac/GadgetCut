@@ -1261,7 +1261,10 @@ struct ComposeView: View {
            index > 0 {
             pool.insert(pool.remove(at: index), at: 0)
         }
-        let media = Array(pool.prefix(12))
+        // Every source must be reachable. The old 12-item cap silently hid
+        // newly added media at the end of a large gallery; the inspector
+        // scrolls, so the full list is fine here.
+        let media = pool
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 SectionLabel(text: model.t("compose.inspector.media"))
