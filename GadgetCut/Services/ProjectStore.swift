@@ -117,7 +117,10 @@ final class ProjectStore {
             project.aspectContents = contents
         }
         // The live fields hold the active ratio's newest edit; a snapshot
-        // written by an earlier switch may lag behind them.
+        // written by an earlier switch may lag behind them. Captions are
+        // re-derived first so a project saved by an older build shows the
+        // current caption rules instead of the narration copied verbatim.
+        project.refreshDerivedCaptions()
         project.syncActiveAspectSnapshot()
         return project
     }

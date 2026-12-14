@@ -287,6 +287,56 @@ final class ProjectStoreTests: XCTestCase {
         XCTAssertEqual(loaded.scenes.map(\.text), ["autosaved edit"])
     }
 
+    // MARK: Derived caption migration
+
+    /// Older builds stored the narration in `subtitle` too, so a project
+    /// opened after the caption split looked unchanged. Loading must re-derive
+    /// those captions locally without regenerating the script.
+    func testLoadRedrawsCaptionsSavedByAnOlderBuild() throws {
+        let narration = "QCY MeloBuds Pro ANC 블루투스 이어폰 46dB 하이브리드 ANC"
+        var project = Project(
+            title: "Legacy captions",
+            products: [],
+            scenes: [
+                Scene(kind: .hook, text: narration, subtitle: narration, duration: 2),
+                Scene(kind: .feature, text: "34시간 재생과 빠른 충전을 지원합니다.", subtitle: nil, duration: 3),
+                Scene(kind: .cta, text: "아래 링크에서 확인하세요.", subtitle: "내가 고친 자막", duration: 2)
+            ]
+        )
+        let package = root.appendingPathComponent("Legacy captions.gadgetcut", isDirectory: true)
+        try store.save(project, to: package)
+
+        let loaded = try store.load(from: package)
+
+        XCTAssertEqual(loaded.scenes.count, 3)
+        XCTAssertNotEqual(loaded.scenes[0].subtitle, loaded.scenes[0].text)
+        XCTAssertFalse(loaded.scenes[0].subtitle?.isEmpty ?? true)
+        XCTAssertNotEqual(loaded.scenes[1].subtitle, loaded.scenes[1].text)
+        XCTAssertEqual(loaded.scenes[2].subtitle, "내가 고친 자막", "a hand-edited caption must be kept")
+    }
+
+    func testLoadRedrawsCaptionsInAspectSnapshots() throws {
+        let narration = "80ms 저지연 게이밍 모드를 지원합니다."
+        var project = Project(
+            title: "Snapshot captions",
+            products: [],
+            scenes: [Scene(kind: .hook, text: "wide", duration: 2)]
+        )
+        project.aspect = .landscape
+        project.aspectContents = [
+            Aspect.portrait.rawValue: AspectContent(
+                scenes: [Scene(kind: .hook, text: narration, subtitle: narration, duration: 2)]
+            )
+        ]
+        let package = root.appendingPathComponent("Snapshot captions.gadgetcut", isDirectory: true)
+        try store.save(project, to: package)
+
+        let loaded = try store.load(from: package)
+        let portrait = try XCTUnwrap(loaded.aspectContents?[Aspect.portrait.rawValue])
+        XCTAssertEqual(portrait.scenes.count, 1)
+        XCTAssertNotEqual(portrait.scenes[0].subtitle, portrait.scenes[0].text)
+    }
+
     // MARK: Helpers
 
     private func write(_ name: String, _ contents: String) throws -> URL {

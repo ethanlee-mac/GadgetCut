@@ -1156,6 +1156,33 @@ struct Project: Identifiable, Codable, Equatable {
         variants = set
     }
 
+    /// Re-derives stored captions with the current caption rules. Projects
+    /// saved by an older build kept the narration as the caption, so opening
+    /// one looked unchanged even though the caption logic had moved on. This
+    /// is a local string operation: no script regeneration, no network. A
+    /// caption the user changed by hand (anything other than the narration or
+    /// empty) is left alone.
+    mutating func refreshDerivedCaptions() {
+        func refresh(_ scenes: inout [Scene]) {
+            for index in scenes.indices {
+                let current = scenes[index].subtitle?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                guard current.isEmpty || current == scenes[index].text else { continue }
+                let derived = NarrationText.caption(for: scenes[index].text)
+                if !derived.isEmpty { scenes[index].subtitle = derived }
+            }
+        }
+        refresh(&scenes)
+        if var contents = aspectContents {
+            for key in Array(contents.keys) {
+                guard var content = contents[key] else { continue }
+                refresh(&content.scenes)
+                contents[key] = content
+            }
+            aspectContents = contents
+        }
+    }
+
     mutating func touch() {
         updatedAt = Date()
     }
