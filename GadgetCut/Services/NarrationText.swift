@@ -63,28 +63,44 @@ enum NarrationText {
         var spec: String
         var topic: String
         var line: String
+
+        /// A beat without a number plus unit still earns a scene (water
+        /// resistance, colours, app support). Those scenes speak the topic
+        /// instead of a spec.
+        var measured: Bool { !spec.isEmpty }
     }
 
-    /// Builds the beat plan from marketplace AI summaries. Only bullets that
-    /// carry a number plus a unit survive: they are what a feature scene can
-    /// prove. Seller hype, price and promotion bullets are dropped first.
+    /// How many summary facts may become scenes. Eight beats plus the fixed
+    /// hook, price and CTA scenes stay inside the 12-scene gate, and a real
+    /// seven-line summary gets one scene per line instead of losing the last.
+    static let beatLimit = 8
+
+    /// Builds the beat plan from marketplace AI summaries. Every factual
+    /// bullet survives: measured bullets (number + unit) lead, because a
+    /// feature scene can prove them, and plain facts follow as topic beats.
+    /// Seller hype, price and promotion bullets are dropped first.
     static func summaryBeats(_ raw: [String], limit: Int = 5) -> [SummaryBeat] {
         guard limit > 0 else { return [] }
         var beats: [SummaryBeat] = []
-        var seenSpecs = Set<String>()
+        var seen = Set<String>()
         for bullet in raw {
             guard beats.count < limit else { break }
             let cleaned = collapseSpaces(stripForeignScript(clean(bullet)))
             guard !cleaned.isEmpty, isSummaryFact(cleaned) else { continue }
-            guard let spec = specToken(in: cleaned) else { continue }
-            guard seenSpecs.insert(spec.lowercased()).inserted else { continue }
+            let spec = specToken(in: cleaned) ?? ""
+            let topic = spec.isEmpty
+                ? phraseTopic(in: cleaned)
+                : beatTopic(in: cleaned, spec: spec)
+            // A measured beat works with the spec alone; a plain fact needs its
+            // topic, otherwise there is nothing to say.
+            guard !spec.isEmpty || !topic.isEmpty else { continue }
+            let key = spec.isEmpty ? "topic:\(normalized(topic))" : "spec:\(spec.lowercased())"
+            guard seen.insert(key).inserted else { continue }
             let line = beatLine(in: cleaned, spec: spec)
             guard !line.isEmpty,
                   line.rangeOfCharacter(from: .letters) != nil,
                   !line.lowercased().contains("http") else { continue }
-            beats.append(
-                SummaryBeat(spec: spec, topic: beatTopic(in: cleaned, spec: spec), line: line)
-            )
+            beats.append(SummaryBeat(spec: spec, topic: topic, line: line))
         }
         return beats
     }
@@ -107,47 +123,208 @@ enum NarrationText {
         shorten(text, maxLength: 110)
     }
 
-    /// Up to four words after the spec, reduced to a noun phrase: trailing
-    /// predicates ("지원합니다", "재생됩니다") and the particle glued to the last
-    /// word are dropped so the phrase reads as a headline, not as seller copy.
+    /// The noun phrase a measured beat speaks after its spec. It comes from the
+    /// words right after the spec ("46dB **하이브리드 ANC**") and stops at the
+    /// first unit word, modifier or predicate. A fixed three-word cut used to
+    /// produce "하이브리드 ANC 기능으로 외부" and "재생 시간 충전 케이스";
+    /// stopping at "기능으로"/"시간" keeps the phrase the product name instead.
+    /// When the spec closes the bullet, the words just before it name it.
     private static func beatTopic(in text: String, spec: String) -> String {
         guard let range = text.range(of: spec, options: [.caseInsensitive]) else { return "" }
-        var words = text[range.upperBound...]
+        let after = words(in: text[range.upperBound...])
+        var picked = topicWords(from: after)
+        if picked.isEmpty {
+            let before = words(in: text[..<range.lowerBound])
+            picked = Array(topicWords(from: before.reversed()).reversed())
+        }
+        guard !picked.isEmpty else { return "" }
+        return String(picked.joined(separator: " ").prefix(48))
+    }
+
+    /// Nouns closest to the spec, skipping fillers ("최대", "약") and stopping
+    /// at the point the bullet turns into body copy. A predicate keeps its stem
+    /// ("재생됩니다" → "재생") because short bullets have no other noun.
+    private static func topicWords(from words: [String]) -> [String] {
+        var picked: [String] = []
+        for word in words {
+            guard !beatFillers.contains(word), !beatFillers.contains(word.lowercased()) else { continue }
+            if let stem = predicateStem(word) {
+                if stem.count >= 2 { picked.append(stem) }
+                break
+            }
+            let bare = stripBeatParticle(word)
+            let lower = bare.lowercased()
+            guard !beatUnitWords.contains(lower),
+                  !beatTrailingModifiers.contains(lower) else { break }
+            picked.append(bare)
+            if picked.count == 2 { break }
+        }
+        return picked
+    }
+
+    /// "재생됩니다" → "재생", "지원합니다" → "지원". Dropping the whole word used
+    /// to leave "34시간" with no topic at all.
+    private static func predicateStem(_ word: String) -> String? {
+        let bare = stripBeatParticle(word)
+        let lower = bare.lowercased()
+        guard isTopicBoundary(bare) else { return nil }
+        for ending in spokenEndings.sorted(by: { $0.count > $1.count }) where lower.hasSuffix(ending) {
+            return String(bare.dropLast(ending.count))
+        }
+        if lower.hasSuffix("다") { return String(bare.dropLast()) }
+        return ""
+    }
+
+    private static func words(in text: Substring) -> [String] {
+        text
             .trimmingCharacters(in: CharacterSet(charactersIn: " ,.·:;!?()[]{}&"))
             .split(separator: " ", omittingEmptySubsequences: true)
             .map(String.init)
-        while let last = words.last, isBeatPredicate(last) || beatFillers.contains(last) {
+    }
+
+    /// Noun-phrase topic for a bullet without a measured spec. Marketplace
+    /// bullets are "<heading> <body>": the heading ends where the first
+    /// predicate starts, and the heading is often repeated at the start of the
+    /// body ("방수 및 내구성 설계 방수 기능을…"), so the repeat is cut too.
+    private static func phraseTopic(in text: String) -> String {
+        var words = text
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ,.·:;!?()[]{}&"))
+            .split(separator: " ", omittingEmptySubsequences: true)
+            .map(String.init)
+            .filter { word in
+                !beatFillers.contains(word)
+                    && word != "&"
+                    && word.rangeOfCharacter(from: .letters.union(.decimalDigits)) != nil
+            }
+        if let boundary = words.firstIndex(where: isTopicBoundary) {
+            words = Array(words[..<boundary])
+        }
+        if let repeated = words.indices.dropFirst(2).first(where: { index in
+            words[..<index].contains {
+                $0.caseInsensitiveCompare(words[index]) == .orderedSame
+            }
+        }) {
+            words = Array(words[..<repeated])
+        }
+        guard !words.isEmpty else { return "" }
+        if words.count > 5 { words = Array(words.prefix(5)) }
+        while let last = words.last, beatTrailingModifiers.contains(last.lowercased()) {
             words.removeLast()
         }
         guard !words.isEmpty else { return "" }
         words[words.count - 1] = stripBeatParticle(words[words.count - 1])
-        let joined = words.prefix(4).joined(separator: " ")
-        return String(joined.prefix(48))
+        let joined = words.joined(separator: " ")
+        return String(joined.prefix(48)).trimmingCharacters(in: .whitespaces)
     }
 
-    /// Spoken narration for one summary beat. The spec leads so the viewer
-    /// hears the measured fact in every case. A bullet that already opens with
-    /// the spec would otherwise be read back word for word, so that one uses
-    /// the noun-phrase topic; the rest keep their clause after a comma.
-    static func spokenBeat(_ beat: SummaryBeat) -> String {
-        let bullet = beat.line
-        let spec = beat.spec
-        let startsWithSpec = bullet.lowercased().hasPrefix(spec.lowercased())
-        if startsWithSpec, !beat.topic.isEmpty {
-            return "\(spec) \(beat.topic)"
+    private static let beatTrailingModifiers: Set<String> = ["및", "등", "전용", "and", "with", "for"]
+
+    /// Unit-only words never name a topic: "34시간 **재생 시간**" would repeat
+    /// the unit, and the next word ("충전") belongs to another claim.
+    private static let beatUnitWords: Set<String> = [
+        "시간", "분", "초", "인치", "hour", "hours", "min", "mins",
+        "mm", "cm", "db", "mah", "gb", "tb", "mb", "ml", "kg", "g",
+        "w", "hz", "ms", "fps", "nits", "kbps", "mbps"
+    ]
+
+    /// A word that turns the heading into a sentence. Anything from here on is
+    /// body copy, not the noun phrase a scene should name.
+    private static func isTopicBoundary(_ word: String) -> Bool {
+        let lower = word.lowercased()
+        let korean = [
+            "합니다", "됩니다", "입니다", "습니다", "하며", "이며", "해서", "해요", "해",
+            "하고", "지만", "도록", "면서", "지만", "세요", "했다", "된다"
+        ]
+        if lower.hasSuffix("다") || lower.hasSuffix("요") { return true }
+        if korean.contains(where: { lower.hasSuffix($0) }) { return true }
+        let english: Set<String> = [
+            "is", "are", "was", "were", "has", "have", "had", "can", "will",
+            "keeps", "keep", "comes", "come", "works", "work", "supports",
+            "support", "lets", "let", "gives", "give", "makes", "make",
+            "includes", "include", "offers", "offer", "provides", "provide",
+            "delivers", "deliver", "features", "feature", "fits", "fit",
+            "stays", "stay", "helps", "help", "means", "mean", "lasts", "last",
+            "runs", "run"
+        ]
+        return english.contains(lower)
+    }
+
+    /// Spoken narration for one summary beat. Measured beats lead with the spec
+    /// and then name the topic in a local frame — never the marketplace tail,
+    /// which used to be read back word for word ("34시간, 재생 시간 충전 케이스
+    /// 포함 시 최대 34시간 재생이…"). Unmeasured beats speak the topic with the
+    /// same local approach. `index` is the beat's position in the plan; passing
+    /// it rotates the plain-fact endings so two neighbouring beats never close
+    /// with the same words.
+    static func spokenBeat(_ beat: SummaryBeat, index: Int? = nil) -> String {
+        guard beat.measured else {
+            guard !beat.topic.isEmpty else { return beat.line }
+            return unmeasuredSpokenLine(beat.topic, index: index)
         }
-        guard let range = bullet.range(of: spec, options: [.caseInsensitive]) else {
-            return beat.topic.isEmpty ? spec : "\(spec) \(beat.topic)"
+        let phrase = beat.topic.isEmpty ? beat.spec : "\(beat.spec) \(beat.topic)"
+        return measuredSpokenLine(phrase, seed: phrase, korean: containsHangul(beat.line))
+    }
+
+    /// Deterministic frames so adjacent measured beats never open with the
+    /// same words (the quality gate flags a repeated opening). The phrase is
+    /// spec + noun topic, both already as the seller wrote them.
+    private static func measuredSpokenLine(_ phrase: String, seed: String, korean: Bool) -> String {
+        let koreanFrames = [
+            "핵심은 \(phrase)입니다",
+            "숫자로 보면 \(phrase)입니다",
+            "여기서 눈에 띄는 건 \(phrase)입니다",
+            "스펙으로 보면 \(phrase)입니다",
+            "눈에 띄는 숫자는 \(phrase)입니다"
+        ]
+        let englishFrames = [
+            "The headline is \(phrase)",
+            "The number to know is \(phrase)",
+            "What stands out is \(phrase)",
+            "On paper it is \(phrase)",
+            "The spec that matters is \(phrase)"
+        ]
+        let frames = korean ? koreanFrames : englishFrames
+        let value = seed.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+        return frames[value % frames.count]
+    }
+
+    /// Deterministic local endings: a run of three unmeasured beats must not
+    /// close every sentence the same way, and the same input must always
+    /// produce the same script (no `hashValue`, which changes per process).
+    /// With a beat index the rotation is positional, so neighbouring plain
+    /// facts always get different endings.
+    private static func unmeasuredSpokenLine(_ topic: String, index: Int?) -> String {
+        let korean = [
+            "\(topic)까지 갖췄습니다",
+            "\(topic)도 빠지지 않습니다",
+            "\(topic)까지 챙겼습니다"
+        ]
+        let english = [
+            "\(topic) is part of the package",
+            "\(topic) comes with it",
+            "\(topic) is covered too"
+        ]
+        let options = containsHangul(topic) ? korean : english
+        if let index {
+            return options[index % options.count]
         }
-        let tail = bullet[range.upperBound...]
-            .trimmingCharacters(in: CharacterSet(charactersIn: " ,.·:;!?()[]{}&"))
-        return tail.isEmpty ? spec : "\(spec), \(tail)"
+        let seed = topic.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+        return options[seed % options.count]
+    }
+
+    private static func containsHangul(_ text: String) -> Bool {
+        text.unicodeScalars.contains { (0xAC00...0xD7A3).contains($0.value) }
     }
 
     /// Screen caption for one summary beat. Narration keeps the clause; the
     /// caption is the stat headline, composed in the opposite order when the
     /// bullet already opens with the spec, so the two never read as one line.
+    /// Unmeasured beats caption the topic alone.
     static func beatCaption(_ beat: SummaryBeat) -> String {
+        guard beat.measured else {
+            let topic = beat.topic.trimmingCharacters(in: .whitespacesAndNewlines)
+            return topic.isEmpty ? String(beat.line.prefix(captionLimit)) : String(topic.prefix(captionLimit))
+        }
         guard !beat.topic.isEmpty else { return beat.spec }
         if beat.line.lowercased().hasPrefix(beat.spec.lowercased()) {
             return String("\(beat.topic) · \(beat.spec)".prefix(captionLimit))
@@ -163,7 +340,10 @@ enum NarrationText {
     }
 
     private static func stripBeatParticle(_ word: String) -> String {
-        for suffix in ["으로", "에서", "에게", "을", "를", "은", "는", "이", "가", "의", "도", "만", "와", "과"] {
+        // "하이브리드 ANC로 차단" is a particle, not part of the noun. Two-letter
+        // nouns that really end in 로 ("도로", "회로") are protected by the
+        // length check below.
+        for suffix in ["으로", "로", "에서", "에게", "을", "를", "은", "는", "이", "가", "의", "도", "만", "와", "과"] {
             if word.hasSuffix(suffix), word.count > suffix.count + 1 {
                 return String(word.dropLast(suffix.count))
             }

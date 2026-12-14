@@ -1014,7 +1014,7 @@ final class AppModel: ObservableObject {
             productName: product.source.resolvedTitle,
             productIndex: index,
             productCount: count,
-            summaryBeats: NarrationText.summaryBeats(product.source.aiSummary, limit: 6).map(\.line),
+            summaryBeats: NarrationText.summaryBeats(product.source.aiSummary, limit: NarrationText.beatLimit).map(\.line),
             modelName: model,
             expectedSeconds: timing.seconds,
             hasMeasuredTiming: timing.measured,
@@ -1036,7 +1036,7 @@ final class AppModel: ObservableObject {
         var usage: ScriptService.TokenUsage?
         for (index, product) in products.enumerated() {
             guard generation == scriptGeneration, !Task.isCancelled else { return }
-            let beats = NarrationText.summaryBeats(product.source.aiSummary, limit: 6).map(\.line)
+            let beats = NarrationText.summaryBeats(product.source.aiSummary, limit: NarrationText.beatLimit).map(\.line)
             if index == 0 {
                 scriptProgress = makeScriptProgress(
                     for: product,
