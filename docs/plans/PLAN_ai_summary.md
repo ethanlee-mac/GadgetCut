@@ -62,18 +62,20 @@ AI 요약은 이미 **혜택 → 근거 숫자** 형태로 정리되어 있고, 
 - `PickPayload`: `aiSummary: [String]` + 관대한 디코드/인코드.
 - `NarrationText.lines`: `summary:` 파라미터 추가(기본 `[]`), 우선순위 summary → description → features.
 - `ScriptService.localDraft/localRewrite`: 요약 불릿을 feature/proof 비트로.
-- `PromptLibrary.payload`: `aiSummary` 포함, `<product_data>` 격리 문구.
-- `ScriptQuality`: factCorpus에 요약 포함, 요약 문장 그대로 복사 검사.
-- 테스트: 디코드 3형태, 가격/프로모션 필터, 요약 기반 초안, 인젝션 문장 무시.
+- `PromptLibrary.payload`: `aiSummary` + `beats[]`(spec/topic/line) 포함, `<product_data>` 격리 문구.
+- `ScriptQuality`: factCorpus에 요약 포함, 요약 문장 그대로 복사 검사, `summaryCoverage`(사용/필요/누락)와 `.missingSummary` 게이트.
 
 ## 영향 3줄
 
-- 참조 지점: `PickPayload`(Models/Project.swift), `NarrationText.lines`, `ScriptService.localDraft`/`PromptLibrary.payload`, `ScriptQuality.factCorpus`.
+- 참조 지점: `PickPayload`(Models/Project.swift), `NarrationText.lines`/`summaryBeats`, `ScriptService.localDraft`/`PromptLibrary.payload`, `ScriptQuality.factCorpus`/`summaryCoverage`.
 - 정본: 이 문서 + `docs/SCRIPT.md`(대본 규칙), `docs/analysis/PICK_2026-12-13_LESOWN.md`(P2 근거).
 - 예외: 요약이 없거나 전부 마케팅 문장이면 기존 features 경로로 폴백한다. 새 모델·API 호출은 없다.
 
 ## [NEXT]
 
 1. [x] `PickPayload.aiSummary` 관대한 디코드 + `NarrationText.lines(summary:)` + 로컬 초안 매핑 + 프롬프트 격리 + 회귀 테스트.
-2. [ ] 실측: `~/Downloads/picjson.json`(QCY MeloBuds Pro, aiSummary 5줄)로 대본 생성 → 숫자 스펙 장면·마케팅 문구 미복사 확인.
-3. [ ] LLM 경로(로컬 8795)에서 `<product_data>` 격리와 요약 번역 품질 확인.
+2. [x] 비트시트 주입: `NarrationText.summaryBeats`가 숫자+단위 불릿만 `beats[]`로 만들고, 생성 후 `summaryCoverage` 미달이면 1회 repair.
+3. [x] 실측 입력 `~/Downloads/picjson.json`에서 비트 46dB·34시간·12mm 추출, "초장续航" → "초장" 정제 확인.
+4. [ ] 실기: 같은 JSON으로 앱에서 생성해 대본 3장면 이상에 요약 고유 스펙(46dB, 12mm)이 실제로 나오는지 사용자 확인.
+5. [ ] LLM 경로(로컬 8795)에서 `<product_data>` 격리와 요약 번역 품질 확인.
+

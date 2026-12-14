@@ -174,6 +174,54 @@ final class ScriptQualityTests: XCTestCase {
         XCTAssertFalse(issues.contains { $0.kind == .priceHype })
     }
 
+    func testSummaryBeatsKeepMeasuredSpecsAndDropForeignScript() {
+        let beats = NarrationText.summaryBeats([
+            "최대 46dB 하이브리드 ANC로 소음을 차단합니다",
+            "초장续航 34시간 재생 시간",
+            "색상과 패키지 옵션을 고르세요"
+        ], limit: 5)
+
+        XCTAssertEqual(beats.map(\.spec), ["46dB", "34시간"])
+        XCTAssertTrue(beats.allSatisfy { !$0.line.contains("续航") })
+        XCTAssertFalse(beats.contains { $0.spec == "색상과" })
+    }
+
+    func testBeatsAreSentToThePromptPayload() {
+        let payload = PromptLibrary.payload(product: product(
+            features: [],
+            description: nil,
+            aiSummary: ["최대 46dB ANC", "34시간 재생"]
+        ))
+
+        let beats = payload["beats"] as? [[String: String]]
+        XCTAssertEqual(beats?.compactMap { $0["spec"] }, ["46dB", "34시간"])
+    }
+
+    func testDraftThatSkipsSummarySpecsIsFlagged() {
+        let summary = ["최대 46dB 하이브리드 ANC", "34시간 재생", "무선 충전 지원"]
+        let skipped = draft([
+            scene(.hook, "QCY MeloBuds Pro를 꺼내 봤어요", .hook),
+            scene(.feature, "34시간 재생이라 하루가 짧게 느껴져요", .feature),
+            scene(.price, "QCY MeloBuds Pro, $49.99", .price),
+            scene(.cta, "설명란 링크에서 확인하세요", .cta)
+        ])
+        let covered = draft([
+            scene(.hook, "QCY MeloBuds Pro를 꺼내 봤어요", .hook),
+            scene(.feature, "46dB ANC라 지하철 소음이 사라져요", .proof),
+            scene(.feature, "34시간 재생이라 하루가 짧게 느껴져요", .feature),
+            scene(.price, "QCY MeloBuds Pro, $49.99", .price),
+            scene(.cta, "설명란 링크에서 확인하세요", .cta)
+        ])
+        let input = product(features: [], description: nil, aiSummary: summary)
+
+        let skippedIssues = ScriptQuality.issues(draft: skipped, product: input)
+        let coveredIssues = ScriptQuality.issues(draft: covered, product: input)
+
+        XCTAssertTrue(skippedIssues.contains { $0.kind == .missingSummary })
+        XCTAssertFalse(coveredIssues.contains { $0.kind == .missingSummary })
+        XCTAssertEqual(ScriptQuality.summaryCoverage(draft: covered, product: input).used, 2)
+    }
+
     func testRepairMessageCarriesIssueAndProductFacts() {
         let rejected = draft([
             scene(.hook, "$49.99 for PocketVolt", .hook),

@@ -54,6 +54,94 @@ enum NarrationText {
         return result
     }
 
+    /// One factual beat lifted from `aiSummary`. `spec` is the measured token
+    /// the viewer will hear ("46dB"), `topic` is the short noun phrase next to
+    /// it, and `line` is a speakable fallback sentence that keeps the spec.
+    /// The LLM prompt gets the same list so scene order follows the summary
+    /// instead of accidentally re-telling `features`.
+    struct SummaryBeat: Equatable {
+        var spec: String
+        var topic: String
+        var line: String
+    }
+
+    /// Builds the beat plan from marketplace AI summaries. Only bullets that
+    /// carry a number plus a unit survive: they are what a feature scene can
+    /// prove. Seller hype, price and promotion bullets are dropped first.
+    static func summaryBeats(_ raw: [String], limit: Int = 5) -> [SummaryBeat] {
+        guard limit > 0 else { return [] }
+        var beats: [SummaryBeat] = []
+        var seenSpecs = Set<String>()
+        for bullet in raw {
+            guard beats.count < limit else { break }
+            let cleaned = collapseSpaces(stripForeignScript(clean(bullet)))
+            guard !cleaned.isEmpty, isSummaryFact(cleaned) else { continue }
+            guard let spec = specToken(in: cleaned) else { continue }
+            guard seenSpecs.insert(spec.lowercased()).inserted else { continue }
+            let line = beatLine(in: cleaned, spec: spec)
+            guard !line.isEmpty,
+                  line.rangeOfCharacter(from: .letters) != nil,
+                  !line.lowercased().contains("http") else { continue }
+            beats.append(
+                SummaryBeat(spec: spec, topic: beatTopic(in: cleaned, spec: spec), line: line)
+            )
+        }
+        return beats
+    }
+
+    /// The measured token with its unit and no spaces ("46dB", "34시간").
+    static func specToken(in text: String) -> String? {
+        guard let range = text.range(
+            of: measuredSpecPattern,
+            options: [.regularExpression, .caseInsensitive]
+        ) else { return nil }
+        return String(text[range]).replacingOccurrences(of: " ", with: "")
+    }
+
+    private static let measuredSpecPattern = #"\d[\d.,]*\s*(?:인치|시간|분|mah|ghz|mhz|hz|db|nits?|fps|gb|tb|mb|ml|kg|cm|mm|g|l|w|k|p|h|min)\b"#
+
+    /// The cleaned summary bullet, capped so one beat never becomes a
+    /// paragraph. It is prompt material, not narration: the model rewrites it
+    /// into a spoken line.
+    private static func beatLine(in text: String, spec: String) -> String {
+        shorten(text, maxLength: 110)
+    }
+
+    /// Up to four words after the spec, which name what the number measures.
+    private static func beatTopic(in text: String, spec: String) -> String {
+        guard let range = text.range(of: spec, options: [.caseInsensitive]) else { return "" }
+        let tail = text[range.upperBound...]
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ,.·:;!?()[]{}&"))
+        let words = tail.split(separator: " ", omittingEmptySubsequences: true).prefix(4)
+        return String(words.joined(separator: " ").prefix(48))
+    }
+
+    /// Marketplace summaries occasionally carry Chinese or Japanese headings
+    /// ("초장续航 34시간"). They are unreadable to TTS, so drop those scalars and
+    /// keep Hangul, Latin and numbers.
+    private static func stripForeignScript(_ text: String) -> String {
+        let filtered = text.unicodeScalars.filter { scalar in
+            switch scalar.value {
+            case 0x3040...0x30FF, 0x3400...0x4DBF, 0x4E00...0x9FFF,
+                 0xF900...0xFAFF, 0x20000...0x2FA1F:
+                return false
+            default:
+                return true
+            }
+        }
+        return String(String.UnicodeScalarView(filtered))
+    }
+
+    private static func collapseSpaces(_ text: String) -> String {
+        text.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" })
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func normalized(_ text: String) -> String {
+        text.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
     /// Marketplace summaries are seller-facing marketing copy. Keep only lines
     /// that read as product facts: price, promotion and superlative bullets are
     /// dropped rather than softened, because the price has its own scene and
@@ -62,7 +150,7 @@ enum NarrationText {
     private static func summaryBullets(_ raw: [String]) -> [String] {
         var seen = Set<String>()
         let kept = raw
-            .map { clean($0) }
+            .map { collapseSpaces(stripForeignScript(clean($0))) }
             .filter { !$0.isEmpty && isSummaryFact($0) }
             .filter { seen.insert($0.lowercased()).inserted }
         let measured = kept.filter { hasMeasuredSpec($0) }

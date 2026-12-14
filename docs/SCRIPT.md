@@ -5,7 +5,7 @@
 
 ## 1. 생성 흐름
 
-1. **입력 정리** — Pick JSON에서 `title`, `price`, `marketplace`, `features`, `description`, `aiSummary`, `rating`, 미디어 개수를 JSON으로 묶어 LLM에 보낸다. 대본은 **`aiSummary`의 사실 불릿 → `description` → `features` 순서**로 근거를 고른다. 마케팅 문구·가격·프로모션은 재료에서 제외한다. 값이 비어 있으면 그 장면에서 그 사실을 언급하지 않는다.
+1. **입력 정리** — Pick JSON에서 `title`, `price`, `marketplace`, `features`, `description`, `aiSummary`, `rating`, 미디어 개수를 JSON으로 묶어 LLM에 보낸다. 대본은 **`aiSummary`의 사실 불릿 → `description` → `features` 순서**로 근거를 고른다. 마케팅 문구·가격·프로모션은 재료에서 제외한다. 값이 비어 있으면 그 장면에서 그 사실을 언급하지 않는다. `aiSummary`의 숫자+단위 불릿은 `beats[]`(spec/topic/line)로 미리 뽑아 프롬프트에 넣고, 생성 후 `summaryCoverage`로 `min(3, 비트 수)`개 스펙이 실제 대본에 나왔는지 검사한다. 미달이면 1회 repair를 요청하며, 이 게이트는 사용자에게 보이는 실패가 아니라 조용한 재시도다.
 2. **프리셋 프롬프트** — `price-punch`(가격충격형, 기본), `informative`(클린테크), `short-punch`(짧은 펀치). 각 md 파일이 시스템 프롬프트의 정본이고, 앱이 언어 지시·품질 기준·variant 필드 지시를 뒤에 붙인다.
 3. **출력 계약** — `title`, `hook`, `scenes[kind/text/visual/keyword/role]`, `hookVariants`(3개), `ctaVariants`(2개). `kind`는 hook·feature·price·cta 중 하나이고 최소 hook 1개가 필수다.
 4. **결정론 검증** — JSON 파싱, 장면 3~12개, 빈 문장 금지, hook 존재, variant 정리(대본 140자·중복 제거).
