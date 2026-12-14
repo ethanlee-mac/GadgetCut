@@ -61,6 +61,8 @@ final class AppModel: ObservableObject {
     @Published var sourceURL: URL?
     @Published var importPhase: ImportPhase = .empty
     @Published var scriptPhase: ScriptPhase = .idle
+    /// Live pipeline stage for the generating screen. Nil outside a run.
+    @Published private(set) var scriptProgress: ScriptProgress?
     @Published var scriptSource: ScriptSource?
     @Published var selectedSceneID: UUID?
     @Published var selectedMediaID: UUID?
@@ -580,6 +582,7 @@ final class AppModel: ObservableObject {
         selectedImportProductID = products.first?.id
         importPhase = .loading(progress: 0.05, message: t("import.loading.parse"))
         scriptPhase = .idle
+        scriptProgress = nil
         scriptSource = nil
         step = .importStep
         logger.info("Import", "roundup assembled · \(products.count) products · \(newProject.scenes.count) scenes")
@@ -690,6 +693,7 @@ final class AppModel: ObservableObject {
         sourceName = sourceName ?? payload.resolvedTitle
         importPhase = .loading(progress: 0.05, message: t("import.loading.parse"))
         scriptPhase = .idle
+        scriptProgress = nil
         scriptSource = nil
         step = .importStep
 
@@ -714,6 +718,7 @@ final class AppModel: ObservableObject {
     private func resetTransientState() {
         report = nil
         scriptPhase = .idle
+        scriptProgress = nil
         scriptSource = nil
         translationPhase = .idle
         lastTokenUsage = nil
@@ -907,6 +912,8 @@ final class AppModel: ObservableObject {
             return
         }
         guard let product = current.product else { return }
+        let startedAt = Date()
+        scriptProgress = makeScriptProgress(for: product, index: 0, count: 1, useAI: useAI, startedAt: startedAt)
         do {
             let result: ScriptService.Result
             if useAI {
@@ -914,7 +921,15 @@ final class AppModel: ObservableObject {
                     product: product,
                     settings: settingsStore.settings,
                     apiKey: settingsStore.apiKey,
-                    language: settingsStore.language
+                    language: settingsStore.language,
+                    onStage: { [weak self] stage in
+                        guard let self, self.scriptGeneration == generation else { return }
+                        self.scriptProgress?.stage = stage
+                    }
+                )
+                ScriptTimingStore.record(
+                    seconds: Date().timeIntervalSince(startedAt),
+                    for: settingsStore.settings.llmModel
                 )
             } else {
                 result = ScriptService.Result(
@@ -927,15 +942,41 @@ final class AppModel: ObservableObject {
             apply(draft: result.draft, source: result.source, usage: result.usage)
         } catch let error as AppError {
             guard generation == scriptGeneration else { return }
+            scriptProgress = nil
             scriptPhase = .failed(error)
             banner = error
             logger.error("Script", "\(error.code) \(error.detail)")
         } catch {
             guard generation == scriptGeneration else { return }
+            scriptProgress = nil
             let appError = AppError(.net, 1, messageKey: "error.net.llm", detail: error.localizedDescription)
             scriptPhase = .failed(appError)
             banner = appError
         }
+    }
+
+    /// Snapshot for the generating screen: real pipeline stages, the facts the
+    /// draft is built from and a per-model time estimate.
+    private func makeScriptProgress(
+        for product: Product,
+        index: Int,
+        count: Int,
+        useAI: Bool,
+        startedAt: Date = Date()
+    ) -> ScriptProgress {
+        let model = settingsStore.settings.llmModel
+        let timing = ScriptTimingStore.expectedSeconds(for: model)
+        return ScriptProgress(
+            productName: product.source.resolvedTitle,
+            productIndex: index,
+            productCount: count,
+            summaryBeats: NarrationText.summaryBeats(product.source.aiSummary, limit: 6).map(\.line),
+            modelName: model,
+            expectedSeconds: timing.seconds,
+            hasMeasuredTiming: timing.measured,
+            usedAI: useAI,
+            startedAt: startedAt
+        )
     }
 
     func useLocalDraft() async {
@@ -951,14 +992,40 @@ final class AppModel: ObservableObject {
         var usage: ScriptService.TokenUsage?
         for (index, product) in products.enumerated() {
             guard generation == scriptGeneration, !Task.isCancelled else { return }
+            let beats = NarrationText.summaryBeats(product.source.aiSummary, limit: 6).map(\.line)
+            if index == 0 {
+                scriptProgress = makeScriptProgress(
+                    for: product,
+                    index: index,
+                    count: products.count,
+                    useAI: useAI
+                )
+            } else {
+                scriptProgress?.nextProduct(
+                    name: product.source.resolvedTitle,
+                    index: index,
+                    beats: beats
+                )
+            }
             if useAI {
+                let startedAt = Date()
                 do {
                     let result = try await scriptService.generate(
                         product: product,
                         settings: settingsStore.settings,
                         apiKey: settingsStore.apiKey,
-                        language: settingsStore.language
+                        language: settingsStore.language,
+                        onStage: { [weak self] stage in
+                            guard let self, self.scriptGeneration == generation else { return }
+                            self.scriptProgress?.stage = stage
+                        }
                     )
+                    if result.source == .llm {
+                        ScriptTimingStore.record(
+                            seconds: Date().timeIntervalSince(startedAt),
+                            for: settingsStore.settings.llmModel
+                        )
+                    }
                     drafts.append(result.draft)
                     usedLLM = true
                     usage = Self.add(usage, result.usage)
@@ -981,6 +1048,7 @@ final class AppModel: ObservableObject {
         live.touch()
         self.project = live
         selectedSceneID = scenes.first?.id
+        scriptProgress = nil
         scriptPhase = .idle
         scriptSource = usedLLM ? .llm : .local
         lastTokenUsage = usage
@@ -1026,6 +1094,7 @@ final class AppModel: ObservableObject {
         project.touch()
         self.project = project
         selectedSceneID = newScenes.first?.id
+        scriptProgress = nil
         scriptPhase = .idle
         scriptSource = source == .llm ? .llm : .local
         lastTokenUsage = usage
@@ -2170,6 +2239,7 @@ final class AppModel: ObservableObject {
             step = .importStep
             importPhase = .loading(progress: 0.05, message: t("import.loading.parse"))
             scriptPhase = .idle
+            scriptProgress = nil
             scriptSource = nil
             selectedSceneID = nil
             selectedMediaID = nil

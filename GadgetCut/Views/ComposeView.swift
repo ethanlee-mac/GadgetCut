@@ -268,42 +268,210 @@ struct ComposeView: View {
     }
 
     private var generationCenter: some View {
-        VStack(spacing: 10) {
+        let progress = model.scriptProgress
+        return VStack(spacing: 11) {
             HStack(spacing: 10) {
                 Spinner(size: 16)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.t("compose.generating.title"))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.text)
-                    Text(model.t("compose.generating.sub"))
+                    Text(progress?.productLabel ?? model.t("compose.generating.sub"))
                         .font(.system(size: 10))
                         .foregroundStyle(Theme.text3)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
                 Spacer()
-                Text(model.settingsStore.settings.llmModel.isEmpty ? "—" : model.settingsStore.settings.llmModel)
+                Text(modelBadge(progress))
                     .font(.system(size: 8.5, design: .monospaced))
                     .foregroundStyle(Theme.text3)
+                    .lineLimit(1)
             }
-            ThinProgress(value: 0.42)
-            VStack(alignment: .leading, spacing: 7) {
-                genStep(model.t("compose.generating.step1"), state: .done)
-                genStep(model.t("compose.generating.step2"), state: .done)
-                genStep(model.t("compose.generating.step3"), state: .now)
-                genStep(model.t("compose.generating.step4"), state: .waiting)
-                genStep(model.t("compose.generating.step5"), state: .waiting)
+            if let progress {
+                TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                    VStack(spacing: 6) {
+                        HStack(spacing: 8) {
+                            Text(stageSummary(progress))
+                            Spacer()
+                            Text(timingText(progress, at: context.date))
+                        }
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundStyle(Theme.text2)
+                        ThinProgress(value: progress.fraction(at: context.date))
+                    }
+                }
+                stageChecklist(progress)
+                summaryBeatsView(progress)
+                Text(model.t(progress.hasMeasuredTiming
+                             ? "compose.generating.eta.measured"
+                             : "compose.generating.eta.first"))
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(Theme.text3)
+            } else {
+                ThinProgress(value: 0.05)
             }
             Text(model.t("compose.generating.note"))
                 .font(.system(size: 9))
                 .foregroundStyle(Theme.text3)
         }
         .padding(16)
-        .frame(maxWidth: 480)
+        .frame(maxWidth: 520)
         .background(RoundedRectangle(cornerRadius: 14).fill(Theme.elevated))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.stroke, lineWidth: 1))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private enum GenStepState { case done, now, waiting }
+    private func modelBadge(_ progress: ScriptProgress?) -> String {
+        if let progress, !progress.usedAI {
+            return model.t("compose.generating.local")
+        }
+        let name = progress?.modelName ?? model.settingsStore.settings.llmModel
+        return name.isEmpty ? "—" : name
+    }
+
+    /// Text for the current real pipeline stage, not a decorative fixed step.
+    private func stageSummary(_ progress: ScriptProgress) -> String {
+        switch progress.stage {
+        case .preparing:
+            return model.t("compose.generating.stage.prepare")
+        case .requesting(let attempt):
+            return String(
+                format: model.t(attempt > 1
+                                ? "compose.generating.stage.request.retry"
+                                : "compose.generating.stage.request.attempt"),
+                attempt
+            )
+        case .reviewing:
+            return model.t("compose.generating.stage.review")
+        case .repairing(let issues):
+            return String(format: model.t("compose.generating.stage.repair.active"), issues)
+        case .building:
+            return model.t("compose.generating.stage.build")
+        case .finished(let count):
+            return String(format: model.t("compose.generating.stage.finished"), count)
+        }
+    }
+
+    private func timingText(_ progress: ScriptProgress, at now: Date) -> String {
+        let elapsed = ScriptProgress.durationText(progress.elapsed(at: now))
+        let remaining = progress.expectedSeconds - progress.elapsed(at: now)
+        if remaining > 1 {
+            return String(
+                format: model.t("compose.generating.timing"),
+                elapsed,
+                ScriptProgress.durationText(remaining)
+            )
+        }
+        return String(format: model.t("compose.generating.timing.over"), elapsed)
+    }
+
+    private func stageChecklist(_ progress: ScriptProgress) -> some View {
+        let current = stageIndex(progress.stage)
+        return VStack(alignment: .leading, spacing: 6) {
+            genStep(model.t("compose.generating.stage.prepare"), state: stepState(0, current: current))
+            genStep(requestStepText(progress), state: stepState(1, current: current))
+            genStep(model.t("compose.generating.stage.review"), state: stepState(2, current: current))
+            genStep(repairStepText(progress), state: repairState(progress, current: current))
+            genStep(model.t("compose.generating.stage.build"), state: stepState(4, current: current))
+        }
+    }
+
+    private static let repairStepIndex = 3
+
+    /// The repair request only happens when the quality gate finds weak lines.
+    /// Saying "done" when it never ran would be a lie, so a passed review shows
+    /// it as skipped.
+    private func repairState(_ progress: ScriptProgress, current: Int) -> GenStepState {
+        if current == Self.repairStepIndex { return .now }
+        if current > Self.repairStepIndex {
+            return progress.didRepair ? .done : .skipped
+        }
+        return .waiting
+    }
+
+    private func repairStepText(_ progress: ScriptProgress) -> String {
+        if case .repairing(let issues) = progress.stage {
+            return String(format: model.t("compose.generating.stage.repair.active"), issues)
+        }
+        if stageIndex(progress.stage) > Self.repairStepIndex, !progress.didRepair {
+            return model.t("compose.generating.stage.repair.skipped")
+        }
+        return model.t("compose.generating.stage.repair")
+    }
+
+    private func stageIndex(_ stage: ScriptProgress.Stage) -> Int {
+        switch stage {
+        case .preparing: return 0
+        case .requesting: return 1
+        case .reviewing: return 2
+        case .repairing: return 3
+        case .building: return 4
+        case .finished: return 5
+        }
+    }
+
+    private func stepState(_ index: Int, current: Int) -> GenStepState {
+        if index < current { return .done }
+        if index == current { return .now }
+        return .waiting
+    }
+
+    private func requestStepText(_ progress: ScriptProgress) -> String {
+        if case .requesting(let attempt) = progress.stage, attempt > 1 {
+            return String(format: model.t("compose.generating.stage.request.retry"), attempt)
+        }
+        return model.t("compose.generating.stage.request")
+    }
+
+    private func summaryBeatsView(_ progress: ScriptProgress) -> some View {
+        let shown = Array(progress.summaryBeats.prefix(4))
+        let expectedScenes = progress.summaryBeats.count + 3
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(model.t("compose.generating.beats.title"))
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(Theme.text2)
+                Spacer()
+                if !progress.summaryBeats.isEmpty {
+                    Text(String(format: model.t("compose.generating.beats.scenes"), expectedScenes))
+                        .font(.system(size: 8.5, design: .monospaced))
+                        .foregroundStyle(Theme.text3)
+                }
+            }
+            if shown.isEmpty {
+                Text(model.t("compose.generating.beats.empty"))
+                    .font(.system(size: 9))
+                    .foregroundStyle(Theme.text3)
+            } else {
+                ForEach(Array(shown.enumerated()), id: \.offset) { _, beat in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "checkmark.circle")
+                            .font(.system(size: 8))
+                            .foregroundStyle(Theme.accent)
+                        Text(beat)
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(Theme.text2)
+                            .lineLimit(1)
+                    }
+                }
+                if progress.summaryBeats.count > shown.count {
+                    Text(String(
+                        format: model.t("compose.generating.beats.more"),
+                        progress.summaryBeats.count - shown.count
+                    ))
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(Theme.text3)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(9)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Theme.bg))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.stroke, lineWidth: 1))
+    }
+
+    private enum GenStepState { case done, now, waiting, skipped }
 
     private func genStep(_ text: String, state: GenStepState) -> some View {
         HStack(spacing: 7) {
@@ -312,13 +480,16 @@ struct ComposeView: View {
                 case .done: Image(systemName: "checkmark").foregroundStyle(Theme.success)
                 case .now: Spinner(size: 10)
                 case .waiting: Image(systemName: "clock").foregroundStyle(Theme.text3)
+                case .skipped: Image(systemName: "minus").foregroundStyle(Theme.text3)
                 }
             }
             .font(.system(size: 10))
             .frame(width: 12)
             Text(text)
                 .font(.system(size: 10))
-                .foregroundStyle(state == .waiting ? Theme.text3 : (state == .now ? Theme.text : Theme.text2))
+                .foregroundStyle(state == .waiting || state == .skipped
+                                 ? Theme.text3
+                                 : (state == .now ? Theme.text : Theme.text2))
         }
     }
 

@@ -47,13 +47,20 @@ final class ScriptService {
 
     // MARK: Generate
 
-    func generate(product: Product, settings: AppSettings, apiKey: String, language: AppLanguage) async throws -> Result {
+    func generate(
+        product: Product,
+        settings: AppSettings,
+        apiKey: String,
+        language: AppLanguage,
+        onStage: ((ScriptProgress.Stage) -> Void)? = nil
+    ) async throws -> Result {
         DebugLogger.shared.info("Script", "generate start · preset=\(settings.stylePresetID) · model=\(settings.llmModel)")
         guard !apiKey.trimmingCharacters(in: .whitespaces).isEmpty else {
             throw AppError(.net, 3, messageKey: "error.net.noKey", detail: "No API key configured")
         }
         let prompt = try PromptLibrary.prompt(presetID: settings.stylePresetID, language: language)
         let userPayload = try PromptLibrary.userMessage(product: product, language: language)
+        onStage?(.preparing)
 
         var lastError: Error = AppError.llmFailed
         var user = userPayload
@@ -63,6 +70,7 @@ final class ScriptService {
         var fallbackDraft: (draft: ScriptDraft, issues: [ScriptQuality.Issue])?
         for attempt in 1...2 {
             do {
+                onStage?(.requesting(attempt: attempt))
                 let response = try await request(
                     prompt: prompt,
                     user: user,
@@ -76,6 +84,7 @@ final class ScriptService {
                         total: spent.total + usage.total
                     )
                 }
+                onStage?(.reviewing)
                 let draft = try PromptLibrary.decodeDraft(response.content)
                 let issues = ScriptQuality.issues(draft: draft, product: product)
                 let coverage = ScriptQuality.summaryCoverage(draft: draft, product: product)
@@ -87,6 +96,7 @@ final class ScriptService {
                 // of shipping the draft or regenerating everything blindly.
                 if !issues.isEmpty, attempt == 1 {
                     fallbackDraft = (draft, issues)
+                    onStage?(.repairing(issues: issues.count))
                     DebugLogger.shared.warn("Script", "quality gate · \(issues.count) issue(s), repairing")
                     for issue in issues.prefix(6) {
                         DebugLogger.shared.warn("Script", "  scene \(issue.sceneIndex + 1) · \(issue.kind.rawValue) · \(issue.detail)")
@@ -103,6 +113,7 @@ final class ScriptService {
                     DebugLogger.shared.warn("Script", "quality issues remain after repair · \(issues.count)")
                 }
                 DebugLogger.shared.info("Script", "attempt \(attempt) ok · \(draft.scenes.count) scenes · tokens \(response.usage?.total ?? 0)")
+                onStage?(.building)
                 return Result(draft: draft, source: .llm, usage: spent, qualityIssues: issues)
             } catch {
                 // A cancelled sheet must not retry a billable request, and the
@@ -113,6 +124,7 @@ final class ScriptService {
                 // The repair request failed, but the first draft is usable.
                 if let fallbackDraft {
                     DebugLogger.shared.warn("Script", "repair failed · keeping first draft with \(fallbackDraft.issues.count) issue(s)")
+                    onStage?(.building)
                     return Result(
                         draft: fallbackDraft.draft,
                         source: .llm,
