@@ -374,11 +374,11 @@ final class ScriptService {
         let headline = NarrationText.headlineSpec(title) ?? shortTitle
 
         let ko = language.resolvedCode == "ko"
-        func scene(_ kind: SceneKind, _ text: String, _ keyword: String?, _ visual: String, _ role: SceneRole? = nil) -> ScriptSceneDraft {
+        func scene(_ kind: SceneKind, _ text: String, _ keyword: String?, _ visual: String, _ role: SceneRole? = nil, subtitle: String? = nil) -> ScriptSceneDraft {
             ScriptSceneDraft(
                 kind: kind,
                 text: text,
-                subtitle: NarrationText.caption(for: text),
+                subtitle: subtitle ?? NarrationText.caption(for: text),
                 visual: visual,
                 keyword: keyword,
                 role: role
@@ -421,26 +421,45 @@ final class ScriptService {
             .hook
         ))
         let visuals = ["closeup", "detail"]
-        if let feature = featureLines.first {
+        // One scene per measured summary beat: the beats are the reason the
+        // film should get longer, so six of them cannot collapse into two
+        // scenes. Without a summary the old feature → proof shape stays.
+        let beats = NarrationText.summaryBeats(source.aiSummary, limit: 6)
+        if !beats.isEmpty {
+            for (index, beat) in beats.enumerated() {
+                // Marketplace copy cannot be spoken as-is: the gate flags any
+                // bullet read back word for word. `spokenBeat` leads with the
+                // measured spec and keeps the clause as a headline.
+                let text = NarrationText.cap(NarrationText.spokenBeat(beat), limit: NarrationText.scriptLimit)
+                scenes.append(scene(
+                    .feature,
+                    text,
+                    NarrationText.firstKeyword(text),
+                    visuals[index % visuals.count],
+                    index >= 3 ? .proof : .feature,
+                    subtitle: NarrationText.beatCaption(beat)
+                ))
+            }
+        } else if let feature = featureLines.first {
             scenes.append(scene(.feature, feature, firstKeyword(feature), visuals[0], .feature))
-        }
-        // Proof beat: second spec line, rating or a description line. It keeps
-        // the five-beat shape without repeating the feature sentence.
-        if featureLines.count > 1 {
-            let proof = featureLines[1]
-            scenes.append(scene(.feature, proof, firstKeyword(proof), "detail", .proof))
-        } else if let rating = source.rating, !rating.isEmpty {
-            let proof = ko
-                ? "평점 \(rating), 숫자가 말해 주죠"
-                : "Rated \(rating) by buyers"
-            scenes.append(scene(.feature, proof, nil, "detail", .proof))
-        } else if let description = source.description,
-                  let line = description
-                    .split(whereSeparator: { ".!?\n".contains($0) })
-                    .map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
-                    .first(where: { !$0.isEmpty }) {
-            let proof = NarrationText.cap(line, limit: NarrationText.scriptLimit)
-            scenes.append(scene(.feature, proof, firstKeyword(proof), "detail", .proof))
+            // Proof beat: second spec line, rating or a description line. It
+            // keeps the five-beat shape without repeating the feature sentence.
+            if featureLines.count > 1 {
+                let proof = featureLines[1]
+                scenes.append(scene(.feature, proof, firstKeyword(proof), "detail", .proof))
+            } else if let rating = source.rating, !rating.isEmpty {
+                let proof = ko
+                    ? "평점 \(rating), 숫자가 말해 주죠"
+                    : "Rated \(rating) by buyers"
+                scenes.append(scene(.feature, proof, nil, "detail", .proof))
+            } else if let description = source.description,
+                      let line = description
+                        .split(whereSeparator: { ".!?\n".contains($0) })
+                        .map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+                        .first(where: { !$0.isEmpty }) {
+                let proof = NarrationText.cap(line, limit: NarrationText.scriptLimit)
+                scenes.append(scene(.feature, proof, firstKeyword(proof), "detail", .proof))
+            }
         }
         if ko {
             scenes.append(scene(.price, "가격은 \(price)입니다", price, "price", .price))
@@ -500,6 +519,9 @@ enum PromptLibrary {
           spread across the middle of the script; do not stack two beats in one scene and do not
           silently drop them. When beats[] is present, at least three of its specs must appear in
           the narration, spoken exactly as written (46dB stays 46dB).
+        - Scene count follows beats[]: N beats mean N feature/proof scenes (up to 6), with one beat
+          per scene. A 7-line aiSummary therefore yields about 9 scenes — hook, one scene per
+          measured beat, price, cta — instead of the same five-beat film with more words per scene.
         - Banned filler: 뛰어난, 완벽한, 최고의, 혁신적인, 놀라운, 편리한, 강력한, 필수템, 가성비 최고,
           amazing, perfect, revolutionary, game changer, must-have, cutting-edge, elevate your.
         - Do not open two scenes with the same words, and do not close every sentence with the same ending.
@@ -954,6 +976,16 @@ enum ScriptQuality {
                 detail: "Only \(coverage.used) of \(coverage.total) measured aiSummary specs are used (need \(coverage.required)): \(coverage.missing.joined(separator: ", ")). Give each spec its own feature or proof scene and say it exactly as written."
             ))
         }
+        // Beats also set the length: N measured beats are N feature/proof
+        // scenes. Without this the summary only rewrote the same five beats and
+        // the film came out the same length as before.
+        if coverage.requiredScenes > 0, coverage.sceneSpread < coverage.requiredScenes {
+            issues.append(Issue(
+                sceneIndex: 0,
+                kind: .missingSummary,
+                detail: "Only \(coverage.sceneSpread) scenes carry the \(coverage.total) aiSummary beats (need \(coverage.requiredScenes)). Give every beat its own scene instead of stacking two beats in one scene or folding them into the hook."
+            ))
+        }
         return issues
     }
 
@@ -962,6 +994,11 @@ enum ScriptQuality {
         var required: Int
         var used: Int
         var missing: [String]
+        /// Distinct scenes that carry at least one measured beat.
+        var sceneSpread: Int = 0
+        /// Scenes the beat plan asks for. Zero when the summary is too short to
+        /// justify more scenes than the base shape.
+        var requiredScenes: Int = 0
     }
 
     /// How much of the measured aiSummary plan reached the narration. Specs are
@@ -972,11 +1009,17 @@ enum ScriptQuality {
         guard !beats.isEmpty else {
             return SummaryCoverage(total: 0, required: 0, used: 0, missing: [])
         }
-        let haystack = normalize(draft.scenes.map(\.text).joined(separator: " "))
         var used = 0
         var missing: [String] = []
+        var hitScenes = Set<Int>()
         for beat in beats {
-            if haystack.contains(normalize(beat.spec)) {
+            let spec = normalize(beat.spec)
+            var matched = false
+            for (index, scene) in draft.scenes.enumerated() where normalize(scene.text).contains(spec) {
+                matched = true
+                hitScenes.insert(index)
+            }
+            if matched {
                 used += 1
             } else {
                 missing.append(beat.spec)
@@ -986,7 +1029,9 @@ enum ScriptQuality {
             total: beats.count,
             required: min(3, beats.count),
             used: used,
-            missing: missing
+            missing: missing,
+            sceneSpread: hitScenes.count,
+            requiredScenes: beats.count >= 4 ? min(beats.count, 5) : 0
         )
     }
 

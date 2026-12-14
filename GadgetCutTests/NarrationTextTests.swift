@@ -311,7 +311,28 @@ final class NarrationTextTests: XCTestCase {
         XCTAssertLessThan(caption.count, script.count)
         XCTAssertFalse(caption.isEmpty)
         XCTAssertFalse(caption.hasSuffix(" "), "no trailing space: \(caption)")
-        XCTAssertTrue(script.hasPrefix(caption), "caption is a leading fragment of the script: \(caption)")
+    }
+
+    func testCaptionIsNotTheSpokenSentence() {
+        // A caption is a label under the frame, not the narration typed out
+        // again. This was the user-visible bug: script and caption were the
+        // same string on every scene.
+        let script = "지하철 소음이 46dB만큼 줄어듭니다."
+        let caption = NarrationText.caption(for: script)
+
+        XCTAssertNotEqual(caption, script)
+        XCTAssertFalse(caption.hasSuffix("."), caption)
+        XCTAssertTrue(caption.contains("46dB"), caption)
+        XCTAssertTrue(caption.contains("지하철"), "keep what the number measures: \(caption)")
+        XCTAssertLessThan(caption.count, script.count)
+    }
+
+    func testCaptionDropsTheSpokenEndingButKeepsThePrice() {
+        XCTAssertEqual(NarrationText.caption(for: "가격은 30.42달러입니다."), "가격 30.42달러")
+        XCTAssertEqual(
+            NarrationText.caption(for: "한 번 충전으로 34시간 재생됩니다."),
+            "한 번 충전 34시간"
+        )
     }
 
     func testCaptionPrefersClauseBoundary() {
@@ -320,7 +341,7 @@ final class NarrationTextTests: XCTestCase {
 
         XCTAssertLessThanOrEqual(caption.count, NarrationText.captionLimit)
         XCTAssertLessThan(caption.count, script.count)
-        XCTAssertTrue(script.hasPrefix(caption), "caption should end on a clause boundary: \(caption)")
+        XCTAssertTrue(caption.contains("11"), "keep a measured number: \(caption)")
     }
 
     func testCaptionKeepsNumbersAndUnits() {
@@ -329,6 +350,13 @@ final class NarrationTextTests: XCTestCase {
         XCTAssertLessThanOrEqual(caption.count, NarrationText.captionLimit)
         XCTAssertTrue(caption.contains("400니트"), caption)
         XCTAssertFalse(caption.hasSuffix("니"), "must not cut a unit apart: \(caption)")
+    }
+
+    func testEnglishCaptionStaysASentenceFragment() {
+        let script = "The QCY MeloBuds Pro cuts subway noise by 46dB."
+        let caption = NarrationText.caption(for: script)
+        XCTAssertLessThanOrEqual(caption.count, NarrationText.captionLimit)
+        XCTAssertFalse(caption.isEmpty)
     }
 
     func testCaptionOfEmptyScriptIsEmpty() {

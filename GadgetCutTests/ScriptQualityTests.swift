@@ -222,6 +222,58 @@ final class ScriptQualityTests: XCTestCase {
         XCTAssertEqual(ScriptQuality.summaryCoverage(draft: covered, product: input).used, 2)
     }
 
+    @MainActor
+    func testLocalDraftGivesEverySummaryBeatItsOwnScene() {
+        // The user complaint: a 7-line aiSummary produced the same five-beat
+        // film. Each measured beat must now become its own feature/proof scene,
+        // and the summary bullet must not be spoken verbatim.
+        let summary = [
+            "최대 46dB 하이브리드 ANC로 소음을 차단합니다",
+            "한 번 충전으로 34시간 재생됩니다",
+            "12mm 드라이버와 LDAC 코덱을 지원합니다",
+            "10분 충전으로 2시간 더 재생됩니다",
+            "80ms 저지연 게임 모드를 지원합니다"
+        ]
+        let input = product(features: [], description: nil, aiSummary: summary)
+        let draft = ScriptService().localDraft(product: input, language: .ko)
+        let coverage = ScriptQuality.summaryCoverage(draft: draft, product: input)
+        let issues = ScriptQuality.issues(draft: draft, product: input)
+
+        XCTAssertEqual(coverage.total, 5)
+        XCTAssertEqual(coverage.used, coverage.total, "every measured beat must be spoken: \(draft.scenes.map(\.text))")
+        XCTAssertEqual(coverage.sceneSpread, coverage.total, "one scene per beat: \(draft.scenes.map(\.text))")
+        XCTAssertEqual(draft.scenes.count, 5 + 3, "hook + one scene per beat + price + cta")
+        XCTAssertFalse(issues.contains { $0.kind == .missingSummary }, "\(issues)")
+        XCTAssertFalse(issues.contains { $0.kind == .verbatimFeature }, "\(issues)")
+
+        for scene in draft.scenes where scene.kind == .feature {
+            XCTAssertNotEqual(scene.subtitle, scene.text, "caption must not be the spoken line: \(scene.text)")
+        }
+    }
+
+    func testSummaryBeatLinesLeadWithTheSpecAndCaptionsDiffer() {
+        let beats = NarrationText.summaryBeats([
+            "80ms 저지연 게임 모드를 지원합니다",
+            "최대 46dB 하이브리드 ANC로 소음을 차단합니다",
+            "한 번 충전으로 34시간 재생됩니다"
+        ], limit: 5)
+
+        // Milliseconds are a measured spec too; they used to be dropped here.
+        XCTAssertEqual(beats.map(\.spec), ["80ms", "46dB", "34시간"])
+        XCTAssertEqual(NarrationText.spokenBeat(beats[0]), "80ms 저지연 게임 모드")
+        XCTAssertEqual(NarrationText.beatCaption(beats[0]), "저지연 게임 모드 · 80ms")
+        XCTAssertEqual(NarrationText.spokenBeat(beats[1]), "46dB, 하이브리드 ANC로 소음을 차단합니다")
+
+        for beat in beats {
+            let spoken = NarrationText.spokenBeat(beat)
+            let caption = NarrationText.beatCaption(beat)
+            XCTAssertNotEqual(spoken, caption, "caption repeats the narration: \(spoken)")
+            XCTAssertTrue(spoken.contains(beat.spec), "spec missing from narration: \(spoken)")
+            XCTAssertTrue(caption.contains(beat.spec), "spec missing from caption: \(caption)")
+            XCTAssertLessThanOrEqual(caption.count, NarrationText.captionLimit)
+        }
+    }
+
     func testRepairMessageCarriesIssueAndProductFacts() {
         let rejected = draft([
             scene(.hook, "$49.99 for PocketVolt", .hook),

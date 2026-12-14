@@ -98,7 +98,7 @@ enum NarrationText {
         return String(text[range]).replacingOccurrences(of: " ", with: "")
     }
 
-    private static let measuredSpecPattern = #"\d[\d.,]*\s*(?:인치|시간|분|mah|ghz|mhz|hz|db|nits?|fps|gb|tb|mb|ml|kg|cm|mm|g|l|w|k|p|h|min)\b"#
+    private static let measuredSpecPattern = #"\d[\d.,]*\s*(?:인치|시간|분|ms|mah|ghz|mhz|hz|db|nits?|fps|gb|tb|mb|ml|kg|cm|mm|g|l|w|k|p|h|min)\b"#
 
     /// The cleaned summary bullet, capped so one beat never becomes a
     /// paragraph. It is prompt material, not narration: the model rewrites it
@@ -107,13 +107,68 @@ enum NarrationText {
         shorten(text, maxLength: 110)
     }
 
-    /// Up to four words after the spec, which name what the number measures.
+    /// Up to four words after the spec, reduced to a noun phrase: trailing
+    /// predicates ("지원합니다", "재생됩니다") and the particle glued to the last
+    /// word are dropped so the phrase reads as a headline, not as seller copy.
     private static func beatTopic(in text: String, spec: String) -> String {
         guard let range = text.range(of: spec, options: [.caseInsensitive]) else { return "" }
-        let tail = text[range.upperBound...]
+        var words = text[range.upperBound...]
             .trimmingCharacters(in: CharacterSet(charactersIn: " ,.·:;!?()[]{}&"))
-        let words = tail.split(separator: " ", omittingEmptySubsequences: true).prefix(4)
-        return String(words.joined(separator: " ").prefix(48))
+            .split(separator: " ", omittingEmptySubsequences: true)
+            .map(String.init)
+        while let last = words.last, isBeatPredicate(last) || beatFillers.contains(last) {
+            words.removeLast()
+        }
+        guard !words.isEmpty else { return "" }
+        words[words.count - 1] = stripBeatParticle(words[words.count - 1])
+        let joined = words.prefix(4).joined(separator: " ")
+        return String(joined.prefix(48))
+    }
+
+    /// Spoken narration for one summary beat. The spec leads so the viewer
+    /// hears the measured fact in every case. A bullet that already opens with
+    /// the spec would otherwise be read back word for word, so that one uses
+    /// the noun-phrase topic; the rest keep their clause after a comma.
+    static func spokenBeat(_ beat: SummaryBeat) -> String {
+        let bullet = beat.line
+        let spec = beat.spec
+        let startsWithSpec = bullet.lowercased().hasPrefix(spec.lowercased())
+        if startsWithSpec, !beat.topic.isEmpty {
+            return "\(spec) \(beat.topic)"
+        }
+        guard let range = bullet.range(of: spec, options: [.caseInsensitive]) else {
+            return beat.topic.isEmpty ? spec : "\(spec) \(beat.topic)"
+        }
+        let tail = bullet[range.upperBound...]
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ,.·:;!?()[]{}&"))
+        return tail.isEmpty ? spec : "\(spec), \(tail)"
+    }
+
+    /// Screen caption for one summary beat. Narration keeps the clause; the
+    /// caption is the stat headline, composed in the opposite order when the
+    /// bullet already opens with the spec, so the two never read as one line.
+    static func beatCaption(_ beat: SummaryBeat) -> String {
+        guard !beat.topic.isEmpty else { return beat.spec }
+        if beat.line.lowercased().hasPrefix(beat.spec.lowercased()) {
+            return String("\(beat.topic) · \(beat.spec)".prefix(captionLimit))
+        }
+        return String("\(beat.spec) \(beat.topic)".prefix(captionLimit))
+    }
+
+    private static let beatFillers: Set<String> = ["더", "약", "최대", "최소", "단"]
+
+    private static func isBeatPredicate(_ word: String) -> Bool {
+        let lower = word.lowercased()
+        return lower.hasSuffix("다") || spokenEndings.contains { lower.hasSuffix($0) }
+    }
+
+    private static func stripBeatParticle(_ word: String) -> String {
+        for suffix in ["으로", "에서", "에게", "을", "를", "은", "는", "이", "가", "의", "도", "만", "와", "과"] {
+            if word.hasSuffix(suffix), word.count > suffix.count + 1 {
+                return String(word.dropLast(suffix.count))
+            }
+        }
+        return word
     }
 
     /// Marketplace summaries occasionally carry Chinese or Japanese headings
@@ -183,8 +238,7 @@ enum NarrationText {
     /// A number glued to a unit ("46dB", "34시간", "5.3 Bluetooth" no). Single
     /// letter units need a boundary, otherwise every English "g" would count.
     private static func hasMeasuredSpec(_ text: String) -> Bool {
-        let pattern = #"\d[\d.,]*\s*(?:인치|시간|분|mah|ghz|mhz|hz|db|nits?|fps|gb|tb|mb|ml|kg|cm|mm|g|l|w|k|p|h|min)\b"#
-        return text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        text.range(of: measuredSpecPattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     /// The first comma-separated title segment, capped at a narration-friendly
@@ -242,6 +296,13 @@ enum NarrationText {
     static func caption(for script: String, limit: Int = NarrationText.captionLimit) -> String {
         let text = clean(script)
         guard !text.isEmpty else { return "" }
+        // A caption sits under the frame for a few seconds, so it is never the
+        // spoken sentence copied verbatim: the verb ending goes and the clause
+        // carrying the number stays. That also keeps script and caption from
+        // reading as the same line.
+        if let headline = hangulHeadline(from: text), headline != text, headline.count <= limit {
+            return headline
+        }
         guard text.count > limit else { return text }
 
         let clauses = clauseSegments(text)
@@ -273,12 +334,123 @@ enum NarrationText {
         ",", ".", "!", "?", "·", "—", ";", "\n"
     ]
 
+    /// Sentence endings that turn a caption into a spoken line. They are
+    /// dropped when they sit alone in a token ("줄어듭니다") and trimmed off a
+    /// token that also carries the number ("30.42달러입니다" → "30.42달러").
+    private static let spokenEndings = [
+        "습니다", "합니다", "됩니다", "입니다", "해요", "돼요", "예요", "에요", "이고", "이며", "지만"
+    ]
+
+    /// Endings that follow a number ("30.42달러입니다", "400니트이고"). Only the
+    /// ending goes; the digits and their unit stay.
+    private static let numberEndings = [
+        "입니다", "이에요", "예요", "이고", "이며", "이지만", "이라서", "이다"
+    ]
+
+    /// Adverbs that only exist to fill the spoken beat ("바로", "정말"). They
+    /// read as noise in a caption that is already short.
+    private static let fillerAdverbs: Set<String> = ["바로", "지금", "정말", "매우", "아주", "꽤", "좀"]
+
+    /// Builds the on-screen form of a Korean narration line: the measured
+    /// clause without its sentence ending or particle tails.
+    /// ("지하철 소음이 46dB만큼 줄어듭니다." → "지하철 소음 46dB")
+    ///
+    /// Returns nil for non-Korean text and for lines that would collapse to a
+    /// single character, so the caller keeps the plain clause behaviour.
+    private static func hangulHeadline(from text: String, maxTokens: Int = 5) -> String? {
+        guard text.unicodeScalars.contains(where: { (0xAC00...0xD7A3).contains($0.value) }) else {
+            return nil
+        }
+        let clauses = clauseSegments(text)
+        let clause = clauses.first(where: { $0.rangeOfCharacter(from: .decimalDigits) != nil })
+            ?? clauses.first
+            ?? text
+        var tokens = clause
+            .split(whereSeparator: { $0 == " " })
+            .map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: ".,!?·—;:\"'()[]")) }
+            .filter { !$0.isEmpty }
+        guard tokens.count > 1 else { return nil }
+
+        // A number keeps its digits; only the spoken ending is trimmed.
+        for _ in 0..<2 {
+            guard let last = tokens.last,
+                  last.rangeOfCharacter(from: .decimalDigits) != nil,
+                  let ending = numberEndings.first(where: { last.hasSuffix($0) }),
+                  last.count > ending.count else { break }
+            tokens[tokens.count - 1] = String(last.dropLast(ending.count))
+        }
+        // Then peel the verb and filler adverbs off the end.
+        for _ in 0..<2 {
+            guard let last = tokens.last, tokens.count > 1 else { break }
+            guard last.rangeOfCharacter(from: .decimalDigits) == nil else { break }
+            if spokenEnding(last) || fillerAdverbs.contains(last) {
+                tokens.removeLast()
+            } else {
+                break
+            }
+        }
+        // Keep the number and what it measures, not the whole opening.
+        if let index = specTokenIndex(tokens) {
+            tokens = Array(tokens[max(0, index - 3)...])
+        }
+        let stripped = tokens.map(stripParticleTail).filter { !$0.isEmpty }
+        guard !stripped.isEmpty else { return nil }
+        let joined = stripped.prefix(maxTokens)
+            .joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ,;:·—-"))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return joined.count >= 2 ? joined : nil
+    }
+
+    private static func spokenEnding(_ token: String) -> Bool {
+        if token.count > 1, token.hasSuffix("다") { return true }
+        return spokenEndings.contains(where: { token.hasSuffix($0) })
+    }
+
+    /// Index of the token that carries a measured spec ("46dB만큼", "34시간").
+    /// Falls back to the first token with a number.
+    private static func specTokenIndex(_ tokens: [String]) -> Int? {
+        let measured = tokens.firstIndex { token in
+            guard token.rangeOfCharacter(from: .decimalDigits) != nil else { return false }
+            return specUnits.contains { unit in
+                unit.count > 1 ? token.contains(unit) : token.hasSuffix(unit)
+            }
+        }
+        if let measured { return measured }
+        return tokens.firstIndex { $0.rangeOfCharacter(from: .decimalDigits) != nil }
+    }
+
+    /// Removes the subject/object tail so the caption reads as a label
+    /// ("가격은" → "가격", "46dB만큼" → "46dB"). Never shortens a token below
+    /// two characters, so short nouns stay intact.
+    private static func stripParticleTail(_ token: String) -> String {
+        let longParticles = ["에서", "으로", "만큼", "부터", "까지", "처럼", "보다", "에게", "에도", "에는"]
+        if let particle = longParticles.first(where: { token.hasSuffix($0) }),
+           token.count - particle.count >= 2 {
+            return String(token.dropLast(particle.count))
+        }
+        guard token.rangeOfCharacter(from: .decimalDigits) == nil else { return token }
+        let particles: [Character] = ["이", "가", "은", "는", "을", "를", "의", "와", "과", "로", "에"]
+        if let last = token.last, particles.contains(last), token.count >= 3 {
+            return String(token.dropLast())
+        }
+        return token
+    }
+
     private static func clauseSegments(_ text: String) -> [String] {
         var result: [String] = []
         var current = ""
-        for character in text {
+        let characters = Array(text)
+        for (index, character) in characters.enumerated() {
             current.append(character)
             guard clauseMarks.contains(character) else { continue }
+            // A decimal point or a thousands separator belongs to the number,
+            // not to the clause: "30.42달러" and "1,000mAh" stay whole.
+            if character == "." || character == ",",
+               index > 0, index + 1 < characters.count,
+               characters[index - 1].isNumber, characters[index + 1].isNumber {
+                continue
+            }
             let clause = current.trimmingCharacters(in: .whitespacesAndNewlines)
             if !clause.isEmpty { result.append(clause) }
             current = ""

@@ -42,9 +42,10 @@ enum SceneFactory {
     static func scenes(from draft: ScriptDraft, product: Product) -> [Scene] {
         let images = product.media.filter { $0.kind == .image }
         let videos = product.media.filter { $0.kind == .video }
+        let picks = mediaPicks(images: images, sceneCount: draft.scenes.count)
         var scenes: [Scene] = []
         for (index, item) in draft.scenes.enumerated() {
-            var mediaID = images.isEmpty ? nil : images[index % images.count].id
+            var mediaID = picks[index]
             if item.visual?.lowercased().contains("broll") == true || item.visual?.lowercased().contains("video") == true {
                 mediaID = videos.first?.id ?? mediaID
             }
@@ -75,6 +76,28 @@ enum SceneFactory {
         }
         BrollPlanner.apply(to: &scenes, product: product)
         return scenes
+    }
+
+    /// Spreads the gallery across the scenes instead of walking it from the
+    /// top. The old `index % images.count` only ever showed the first few
+    /// photos of a large gallery (22 images → 5 used) and repeated one photo
+    /// as soon as a product had fewer images than scenes. Stepping through the
+    /// whole gallery gives every scene its own frame, and an image is never
+    /// reused while the gallery still has an unused one.
+    static func mediaPicks(images: [MediaAsset], sceneCount: Int) -> [UUID?] {
+        guard sceneCount > 0 else { return [] }
+        guard !images.isEmpty else { return Array(repeating: nil, count: sceneCount) }
+        if images.count < sceneCount {
+            // Fewer photos than beats: repeats are unavoidable, so at least
+            // space them out evenly.
+            return (0..<sceneCount).map { images[$0 % images.count].id }
+        }
+        guard sceneCount > 1 else { return [images[0].id] }
+        let last = images.count - 1
+        let step = Double(last) / Double(sceneCount - 1)
+        return (0..<sceneCount).map { index in
+            images[min(last, Int((Double(index) * step).rounded()))].id
+        }
     }
 
     /// Transition rhythm. Cards fade, feature beats alternate a soft dissolve
