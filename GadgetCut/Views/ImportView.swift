@@ -640,6 +640,8 @@ struct ImportView: View {
     @State private var mediaFilter: MediaFilter = .all
     /// Card tap opens the full-size preview; the check badge keeps toggling use.
     @State private var previewTarget: MediaPreviewTarget?
+    /// Highlight follows the pointer while files or a picture hover the grid.
+    @State private var isMediaDropTarget = false
 
     private enum MediaFilter: String, CaseIterable {
         case all, images, videos
@@ -684,24 +686,136 @@ struct ImportView: View {
                 AppButton(title: model.t("import.media.selectAll"), kind: .ghost, compact: true) {
                     model.selectAllMedia()
                 }
+                AppButton(title: model.t("import.media.add"), systemName: "plus", kind: .ghost, compact: true) {
+                    model.pickMediaFiles(for: product.id)
+                }
+                .help(model.t("import.media.addHelp"))
             }
             .padding(.horizontal, 18)
             .padding(.bottom, 8)
             .padding(.top, 2)
 
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
-                    ForEach(filtered) { asset in
-                        mediaCard(asset)
+                if filtered.isEmpty {
+                    mediaEmptyState
+                } else {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+                        ForEach(filtered) { asset in
+                            mediaCard(asset)
+                        }
                     }
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 12)
                 }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 12)
+            }
+        }
+        .onDrop(
+            of: [UTType.fileURL, UTType.url, UTType.image],
+            isTargeted: $isMediaDropTarget
+        ) { providers in
+            receiveMediaDrop(providers, product: product)
+            return true
+        }
+        .overlay {
+            if isMediaDropTarget {
+                mediaDropOverlay
             }
         }
         .sheet(item: $previewTarget) { target in
             MediaPreviewSheet(model: model, assetID: target.id)
         }
+    }
+
+    /// Keeps the drop area visible before anything has been added, so the grid
+    /// does not collapse to nothing on a product with an empty gallery.
+    private var mediaEmptyState: some View {
+        VStack(spacing: 5) {
+            Image(systemName: "photo.on.rectangle.angled")
+                .font(.system(size: 20))
+                .foregroundStyle(Theme.text3)
+            Text(model.t("import.media.empty"))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Theme.text2)
+            Text(model.t("import.media.emptyHint"))
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.text3)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 104)
+        .padding(.horizontal, 18)
+        .padding(.bottom, 12)
+    }
+
+    /// The listing body often has a better shot than the gallery. Dropping it
+    /// here adds it to this product instead of leaving the user with no way in.
+    private var mediaDropOverlay: some View {
+        RoundedRectangle(cornerRadius: 10)
+            .fill(Theme.cyan.opacity(0.10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(Theme.cyan.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            )
+            .overlay(alignment: .center) {
+                VStack(spacing: 5) {
+                    Image(systemName: "square.and.arrow.down.on.square")
+                        .font(.system(size: 22))
+                    Text(model.t("import.media.drop"))
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(model.t("import.media.dropHint"))
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text2)
+                }
+                .foregroundStyle(Theme.text)
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 12)
+            .allowsHitTesting(false)
+    }
+
+    /// Files win over links and links over bitmaps: a Finder drop is the exact
+    /// file, a page drop of an image address gives the full-resolution
+    /// original, and a bitmap is the fallback when the site offers nothing else.
+    private func receiveMediaDrop(_ providers: [NSItemProvider], product: Product) {
+        Task {
+            var additions: [MediaAddition] = []
+            for provider in providers {
+                if let url = await droppedURL(provider, type: .fileURL), url.isFileURL {
+                    additions.append(.file(url))
+                } else if let url = await droppedURL(provider, type: .url),
+                          let scheme = url.scheme?.lowercased(),
+                          scheme == "http" || scheme == "https" {
+                    additions.append(.remote(url))
+                } else if let data = await droppedImageData(provider) {
+                    additions.append(.image(data))
+                }
+            }
+            guard !additions.isEmpty else { return }
+            model.addMedia(additions, to: product.id)
+        }
+    }
+
+    private func droppedURL(_ provider: NSItemProvider, type: UTType) async -> URL? {
+        guard provider.hasItemConformingToTypeIdentifier(type.identifier) else { return nil }
+        guard let item = try? await provider.loadItem(forTypeIdentifier: type.identifier, options: nil) else { return nil }
+        if let url = item as? URL { return url }
+        if let url = item as? NSURL { return url as URL }
+        if let data = item as? Data { return URL(dataRepresentation: data, relativeTo: nil) }
+        if let text = item as? String { return URL(string: text) }
+        return nil
+    }
+
+    private func droppedImageData(_ provider: NSItemProvider) async -> Data? {
+        guard provider.canLoadObject(ofClass: NSImage.self) else { return nil }
+        let image: NSImage? = await withCheckedContinuation { continuation in
+            _ = provider.loadObject(ofClass: NSImage.self) { object, _ in
+                continuation.resume(returning: object as? NSImage)
+            }
+        }
+        guard let image,
+              let tiff = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff),
+              let png = bitmap.representation(using: .png, properties: [:]) else { return nil }
+        return png
     }
 
     private func mediaCard(_ asset: MediaAsset) -> some View {

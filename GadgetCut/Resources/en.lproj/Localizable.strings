@@ -225,6 +225,12 @@
 "import.media.items" = "items";
 "import.media.downloading" = "Downloading media";
 "import.media.selectAll" = "Select all";
+"import.media.add" = "Add files";
+"import.media.addHelp" = "Add image and video files yourself. You can also drag them into this window.";
+"import.media.drop" = "Drop to add";
+"import.media.dropHint" = "Image or video files, or an image from a browser";
+"import.media.empty" = "No media yet";
+"import.media.emptyHint" = "Add files or drag images and videos here";
 "import.media.failedShort" = "FAIL";
 "import.media.failedLong" = "Download failed";
 "import.media.retry" = "Retry";
@@ -858,6 +864,7 @@
 "error.input.roundupLimit" = "Top N supports 2 to 10 JSON files.";
 "error.asset.download" = "Failed to download product media. Check the network and the source URL.";
 "error.asset.url" = "The media URL is not a valid HTTP or HTTPS address.";
+"error.asset.manual" = "That file cannot be used. Add an image or video file, or drag the picture itself from the page.";
 "error.net.llm" = "The script provider did not respond. Check the endpoint, the model and the API key.";
 "error.net.llmTimeout" = "The script provider did not answer within the time limit. Check the model and the network, then generate again.";
 "error.net.llmOffline" = "Could not reach the script provider. Check the endpoint and the network.";

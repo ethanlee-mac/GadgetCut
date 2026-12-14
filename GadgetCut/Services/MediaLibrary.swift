@@ -17,6 +17,17 @@ extension MediaKind {
     }
 }
 
+// MARK: - User additions
+
+/// What the 수집 screen hands to `AppModel.addMedia`: a file the user picked or
+/// dropped, a bitmap dragged out of a browser, or a picture link dragged out of
+/// a page (some sites only offer the URL).
+enum MediaAddition {
+    case file(URL)
+    case image(Data)
+    case remote(URL)
+}
+
 /// Shared local-file probe used by import and the intro/outro picker.
 enum MediaProbe {
     static func apply(to asset: inout MediaAsset) {
@@ -191,11 +202,55 @@ final class MediaLibrary: ObservableObject {
     private var batchToken: UUID?
 
     private let fileManager = FileManager.default
+
+    // MARK: User additions
+
+    /// True when a dropped path is something the timeline can play: a still or
+    /// a movie, judged by UTType rather than by extension.
+    static func isSupportedFile(_ url: URL) -> Bool {
+        guard let type = UTType(filenameExtension: url.pathExtension) else { return false }
+        return type.conforms(to: .image) || type.conforms(to: .movie)
+    }
+
+    /// Copies a file the user dropped or picked into the shared media cache.
+    /// The project keeps the copy, so moving the source later cannot break the
+    /// import or the export, and a repeated drop reuses the same bytes.
+    func importFile(at url: URL) throws -> MediaAsset {
+        prepareCache()
+        let ext = url.pathExtension.isEmpty ? "bin" : url.pathExtension.lowercased()
+        let destination = cacheDirectory.appendingPathComponent("manual-\(Self.hash(url.path)).\(ext)")
+        if !fileManager.fileExists(atPath: destination.path) {
+            try fileManager.copyItem(at: url, to: destination)
+        }
+        var asset = MediaAsset.fromFile(destination)
+        asset.fileName = url.lastPathComponent
+        return asset
+    }
+
+    /// Same contract for a picture dragged out of a browser, where only the
+    /// bitmap is offered. The cache file is named by content hash, so the same
+    /// picture dropped twice does not grow the cache.
+    func importImageData(_ data: Data, fileExtension: String = "png") throws -> MediaAsset {
+        prepareCache()
+        let ext = fileExtension.isEmpty ? "png" : fileExtension.lowercased()
+        let key = Self.hash(data)
+        let destination = cacheDirectory.appendingPathComponent("drag-\(key).\(ext)")
+        if !fileManager.fileExists(atPath: destination.path) {
+            try data.write(to: destination)
+        }
+        var asset = MediaAsset.fromFile(destination)
+        asset.fileName = "image-\(key.prefix(6)).\(ext)"
+        return asset
+    }
     private let session: URLSession
     private var imageCache: [String: NSImage] = [:]
     private var lastTransferNote = Date.distantPast
+    /// Tests point this at a scratch folder so a run never touches the real
+    /// cache the app and the user's exports share.
+    private let cacheRoot: URL?
 
-    init() {
+    init(cacheRoot: URL? = nil) {
+        self.cacheRoot = cacheRoot
         let configuration = URLSessionConfiguration.default
         // A 5–15 MB product video over a tethered LTE link can need minutes.
         // The old 30/120s pair aborted mid-transfer and left the scene without
@@ -209,6 +264,7 @@ final class MediaLibrary: ObservableObject {
     }
 
     var cacheDirectory: URL {
+        if let cacheRoot { return cacheRoot }
         let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         return base.appendingPathComponent("GadgetCut/media", isDirectory: true)
     }
@@ -599,5 +655,9 @@ final class MediaLibrary: ObservableObject {
     nonisolated static func hash(_ string: String) -> String {
         let digest = SHA256.hash(data: Data(string.utf8))
         return digest.prefix(12).map { String(format: "%02x", $0) }.joined()
+    }
+
+    nonisolated static func hash(_ data: Data) -> String {
+        SHA256.hash(data: data).prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 }

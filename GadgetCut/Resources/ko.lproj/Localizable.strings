@@ -225,6 +225,12 @@
 "import.media.items" = "개";
 "import.media.downloading" = "미디어 다운로드 중";
 "import.media.selectAll" = "전체 선택";
+"import.media.add" = "파일 추가";
+"import.media.addHelp" = "이미지·동영상 파일을 직접 추가합니다. 창으로 끌어다 놓아도 됩니다.";
+"import.media.drop" = "여기에 놓아 추가";
+"import.media.dropHint" = "이미지·동영상 파일, 브라우저의 이미지";
+"import.media.empty" = "아직 미디어가 없습니다";
+"import.media.emptyHint" = "파일을 추가하거나 이미지·동영상을 끌어다 놓으세요";
 "import.media.failedShort" = "실패";
 "import.media.failedLong" = "다운로드 실패";
 "import.media.retry" = "다시 받기";
@@ -858,6 +864,7 @@
 "error.input.roundupLimit" = "Top N은 JSON 2~10개를 지원합니다.";
 "error.asset.download" = "상품 미디어를 내려받지 못했습니다. 네트워크와 원본 주소를 확인해 주세요.";
 "error.asset.url" = "미디어 URL이 올바른 HTTP/HTTPS 주소가 아닙니다.";
+"error.asset.manual" = "이 파일은 사용할 수 없습니다. 이미지·동영상 파일을 추가하거나, 페이지의 이미지를 직접 끌어다 주세요.";
 "error.net.llm" = "대본 생성 프로바이더가 응답하지 않습니다. 엔드포인트·모델·API 키를 확인해 주세요.";
 "error.net.llmTimeout" = "대본 생성 응답이 제한 시간 안에 오지 않았습니다. 모델과 네트워크를 확인하고 다시 생성해 주세요.";
 "error.net.llmOffline" = "대본 생성 서버에 연결하지 못했습니다. 엔드포인트와 네트워크를 확인해 주세요.";

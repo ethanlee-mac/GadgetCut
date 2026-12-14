@@ -899,6 +899,106 @@ final class AppModel: ObservableObject {
         self.project = project
     }
 
+    // MARK: Manual media
+
+    /// File-picker twin of drag and drop on the 수집 screen. The gallery is not
+    /// the only source any more: a picture from the listing body or from the
+    /// brand's press kit can be added here.
+    func pickMediaFiles(for productID: UUID) {
+        let panel = NSOpenPanel()
+        panel.title = t("import.media.add")
+        panel.allowedContentTypes = [.image, .movie]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK else { return }
+        addMedia(panel.urls.map(MediaAddition.file), to: productID)
+    }
+
+    /// Appends hand-added media to one product. Local files are copied into the
+    /// cache, pictures are written from their bitmap, and picture links are
+    /// fetched like a gallery file so a failed one keeps the tile and its 다시 받기.
+    func addMedia(_ additions: [MediaAddition], to productID: UUID) {
+        guard !additions.isEmpty, var project,
+              let productIndex = project.products.firstIndex(where: { $0.id == productID }) else { return }
+        var media = project.products[productIndex].media
+        // The same file dropped twice must not produce two tiles.
+        var knownNames = Set(media.map(\.fileName).filter { !$0.isEmpty })
+        var knownRemote = Set(media.compactMap(\.remoteURL))
+        var rejected: [String] = []
+        var appended: [MediaAsset] = []
+        var pendingRemote: [MediaAsset] = []
+
+        for addition in additions {
+            switch addition {
+            case .file(let url):
+                guard MediaLibrary.isSupportedFile(url) else {
+                    rejected.append(url.lastPathComponent)
+                    continue
+                }
+                guard !knownNames.contains(url.lastPathComponent) else { continue }
+                do {
+                    let asset = try mediaLibrary.importFile(at: url)
+                    knownNames.insert(asset.fileName)
+                    appended.append(asset)
+                } catch {
+                    rejected.append(url.lastPathComponent)
+                }
+            case .image(let data):
+                do {
+                    let asset = try mediaLibrary.importImageData(data)
+                    guard !knownNames.contains(asset.fileName) else { continue }
+                    knownNames.insert(asset.fileName)
+                    appended.append(asset)
+                } catch {
+                    rejected.append("image")
+                }
+            case .remote(let url):
+                let remote = url.absoluteString
+                guard !knownRemote.contains(remote) else { continue }
+                knownRemote.insert(remote)
+                var asset = MediaAsset(kind: MediaKind.detect(url: url))
+                asset.remoteURL = remote
+                asset.fileName = url.lastPathComponent
+                asset.status = .pending
+                pendingRemote.append(asset)
+            }
+        }
+
+        guard !appended.isEmpty || !pendingRemote.isEmpty || !rejected.isEmpty else { return }
+        if !appended.isEmpty || !pendingRemote.isEmpty {
+            media.append(contentsOf: appended)
+            media.append(contentsOf: pendingRemote)
+            project.products[productIndex].media = media
+            project.touch()
+            self.project = project
+            refreshReportForMedia()
+            selectedMediaID = (appended + pendingRemote).first?.id
+            logger.info("Import", "manual media · \(appended.count) file(s) · \(pendingRemote.count) url(s) · \(media.count) total")
+        }
+        if !rejected.isEmpty {
+            banner = AppError(.asset, 3, messageKey: "error.asset.manual", detail: rejected.joined(separator: ", "))
+        }
+        // Links are fetched outside the batch, so one slow host cannot hold the
+        // grid; each tile reports its own progress and failure.
+        for asset in pendingRemote {
+            Task { [weak self] in
+                guard let self else { return }
+                let resolved = await self.mediaLibrary.resolve(asset)
+                guard var live = self.project,
+                      let index = live.products.firstIndex(where: { $0.id == productID }),
+                      let mediaIndex = live.products[index].media.firstIndex(where: { $0.id == asset.id }) else { return }
+                var merged = resolved
+                merged.isSelected = true
+                live.products[index].media[mediaIndex] = merged
+                self.project = live
+                self.refreshReportForMedia()
+                if merged.status == .failed {
+                    self.banner = AppError(.asset, 3, messageKey: "error.asset.manual", detail: asset.remoteURL ?? "")
+                }
+            }
+        }
+    }
+
     // MARK: Navigation
 
     func goToCompose() {
