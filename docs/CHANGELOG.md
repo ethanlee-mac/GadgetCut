@@ -10,6 +10,10 @@
 - `/Applications/GadgetCut.app` = 0.4.4/106 실행 후 `app.log`에 `GadgetCut 0.4.4 (106) launched · lang=ko · path=/Applications/GadgetCut.app` 기록 확인.
 - 도서관 화면 툴바에서 `v0.4.4 (106)` 표시 확인.
 
+### 설치 위치 정정 (v0.4.3의 잘못된 안내)
+- 로컬 설치본은 **`~/Applications/GadgetCut.app` 한 곳**만 둔다. `/Applications`(시스템 전역)에 설치하지 않는다(`rules/downloads.md` §6, `rules/hard.md` §2). v0.4.3에서 `/Applications`로 옮긴 것은 규칙 위반이었고, `~/Applications`로 되돌렸다.
+- 빌드·설치는 `./tools/install.sh` 하나로 통일한다. 설치 후 LaunchServices에는 `~/Applications` 사본만 남기고 DerivedData 빌드 등록은 해제한다.
+
 ## 2026-12-14 — v0.4.3 구 프로젝트를 열어도 새 자막 규칙이 보이게
 
 ### 수정

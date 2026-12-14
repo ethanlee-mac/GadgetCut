@@ -10,6 +10,7 @@
 - **선정 이유**: 상품 JSON → 대본 → 음성 → 자막 → 영상 파이프라인을 맥 네이티브에서 완결하고, 미리보기와 Export가 같은 컴포지션을 쓰도록 하기 위해
 - **design_profile**: `custom` — 다크 프로 편집 UI. 설정·디버그·시스템 다이얼로그만 native
 - **배포 채널**: GitHub Releases + Developer ID 서명/공증 DMG. **모든 앱 스토어 배포 금지** (`rules/hard.md` §11)
+- **로컬 설치 위치**: `~/Applications/GadgetCut.app` 한 곳. `/Applications`(시스템 전역)에 설치하지 않는다 — `rules/downloads.md` §6·`rules/hard.md` §2. 빌드·설치는 `./tools/install.sh`.
 - **라이선스**: MIT + 무료
 - **지원 언어**: en(기본) + ko — 앱 UI·README 동일 (`rules/i18n.md`)
 - **작업 모드 기본값**: 정식
