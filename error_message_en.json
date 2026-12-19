@@ -19,5 +19,7 @@
   "E-MAC-AUDIO-0005": "The recording could not be played. Check the file and output device.",
   "E-MAC-AUDIO-0006": "The reference recording could not start. Check the microphone input and whether another app is using it.",
   "E-MAC-AUDIO-0007": "The reference must be at least 3 seconds. Please read a little longer.",
-  "E-MAC-AUDIO-0008": "No recording exists yet. Record a reference first."
+  "E-MAC-AUDIO-0008": "No recording exists yet. Record a reference first.",
+  "E-IMP-PLAN-0001": "The Muse shorts_plan.json is not valid. Check schema gadgetcut.shorts_plan.v1 and required scenes.",
+  "E-IMP-PLAN-0002": "The Muse shorts_plan.json has no scenes with text."
 }

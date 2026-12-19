@@ -59,6 +59,12 @@ final class AppModel: ObservableObject {
     @Published var report: ImportReport?
     @Published var sourceName: String?
     @Published var sourceURL: URL?
+    /// A Muse `shorts_plan.json` waiting for the explicit "Import Muse plan"
+    /// click. Auto-detection and file selection only queue it here.
+    @Published var pendingMusePlanURL: URL?
+    /// Review attachment checkbox for the queued plan. Defaults ON and is
+    /// reset whenever a new plan is queued.
+    @Published var attachMuseReview = true
     @Published var importPhase: ImportPhase = .empty
     @Published var scriptPhase: ScriptPhase = .idle
     /// Live pipeline stage for the generating screen. Nil outside a run.
@@ -150,6 +156,10 @@ final class AppModel: ObservableObject {
     /// The files used by the last Top N import, so a retry does not ask the
     /// user to pick them again.
     private var roundupURLs: [URL] = []
+    /// The Muse plan file and decoded payload behind the current project, so
+    /// retry re-imports the plan and later Pick linking can refresh checks.
+    private var sourcePlanURL: URL?
+    private var sourcePlan: ShortsPlanPayload?
     /// Bumped whenever the window turns into a different document. A media
     /// download or LLM request that finishes afterwards must not write into
     /// the new project.
@@ -598,9 +608,14 @@ final class AppModel: ObservableObject {
     }
 
     /// Retry button on the import error/check panel. Roundups remember their
-    /// file list; single imports use the source file.
+    /// file list; Muse plan imports re-run the plan bridge; single Pick
+    /// imports use the source file.
     func reloadSource() {
-        if !roundupURLs.isEmpty {
+        if let sourcePlanURL {
+            importShortsPlan(from: sourcePlanURL)
+        } else if case .failed = importPhase, let pendingMusePlanURL {
+            importShortsPlan(from: pendingMusePlanURL)
+        } else if !roundupURLs.isEmpty {
             openRoundup(urls: roundupURLs)
         } else if let sourceURL {
             openJSON(sourceURL)
@@ -608,6 +623,12 @@ final class AppModel: ObservableObject {
     }
 
     func openJSON(_ url: URL) {
+        if Self.isMusePlanFile(url) {
+            // A plan picked through the generic JSON panel still follows the
+            // bridge and waits for the explicit import click.
+            queueMusePlan(url)
+            return
+        }
         logger.info("Import", "[FEATURE] open JSON · \(url.lastPathComponent)")
         prepareForNewDocument()
         sourceName = url.lastPathComponent
@@ -626,11 +647,237 @@ final class AppModel: ObservableObject {
             }
             hasSourcePick = true
             load(payload: payload)
+            detectMusePlan(near: url)
         } catch let error as AppError {
             failImport(error)
         } catch {
             failImport(AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription))
         }
+    }
+
+    // MARK: Muse shorts_plan bridge
+
+    static func isMusePlanFile(_ url: URL) -> Bool {
+        guard let data = try? Data(contentsOf: url),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return (object["schema"] as? String) == ShortsPlanImportService.schemaValue
+    }
+
+    /// Manual entry: choose a `shorts_plan.json` without waiting for
+    /// auto-detection. Wrong-schema files still go through plan validation so
+    /// they fail with `E-IMP-PLAN-0001`.
+    func openMusePlanPanel() {
+        let panel = NSOpenPanel()
+        panel.title = t("import.muse.panelTitle")
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        if panel.runModal() == .OK, let url = panel.url {
+            queueMusePlan(url)
+        }
+    }
+
+    /// Queues a plan for the explicit "Muse plan import" click. Nothing is
+    /// applied and no existing project is touched here.
+    func queueMusePlan(_ url: URL) {
+        pendingMusePlanURL = url
+        attachMuseReview = true
+        banner = nil
+    }
+
+    /// True when the queued plan folder has a readable `plan_check.md` or
+    /// `plan_review.md` to attach as reference text.
+    var pendingMuseReviewAvailable: Bool {
+        guard let url = pendingMusePlanURL else { return false }
+        return ShortsPlanImportService.reviewFileURL(in: url.deletingLastPathComponent()) != nil
+    }
+
+    var pendingMuseReviewName: String? {
+        guard let url = pendingMusePlanURL else { return nil }
+        return ShortsPlanImportService.reviewFileURL(in: url.deletingLastPathComponent())?.lastPathComponent
+    }
+
+    private func detectMusePlan(near fileURL: URL) {
+        guard let plan = ShortsPlanImportService.detectPlan(in: fileURL.deletingLastPathComponent()) else { return }
+        queueMusePlan(plan)
+        logger.info("Import", "Muse plan detected · \(plan.lastPathComponent)")
+    }
+
+    /// Imports a Muse `shorts_plan.json`. Schema/parse/gate validation runs
+    /// before `prepareForNewDocument()`, so a blocking `.error` never touches
+    /// the open project or its file. Warnings are shown and the import goes on.
+    func importShortsPlan(from url: URL) {
+        logger.info("Import", "[FEATURE] import Muse plan · \(url.lastPathComponent)")
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            presentMusePlanFailure(
+                AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription),
+                checks: nil
+            )
+            return
+        }
+        importShortsPlan(
+            data: data,
+            sourceName: url.lastPathComponent,
+            sourceURL: url,
+            folder: url.deletingLastPathComponent()
+        )
+    }
+
+    func importShortsPlan(data: Data, sourceName name: String, sourceURL url: URL, folder: URL) {
+        let plan: ShortsPlanPayload
+        do {
+            plan = try ShortsPlanImportService.decode(data)
+        } catch let error as AppError {
+            presentMusePlanFailure(error, checks: nil)
+            return
+        } catch {
+            presentMusePlanFailure(
+                AppError.shortsPlanInvalid(detail: "\(name): \(error.localizedDescription)"),
+                checks: nil
+            )
+            return
+        }
+
+        // A readable `product.pickRef` auto-links. An unreadable or invalid
+        // reference never blocks the plan: the UI only offers manual linking.
+        var pick: PickPayload?
+        var pickData: Data?
+        if let pickRef = plan.product?.pickRef,
+           let pickURL = ShortsPlanImportService.resolvePickURL(pickRef, relativeTo: folder),
+           let loaded = try? Data(contentsOf: pickURL),
+           let decoded = try? PickImportService.decode(loaded),
+           PickImportService.validate(decoded).blockingError == nil {
+            pick = decoded
+            pickData = loaded
+        } else if let pickRef = plan.product?.pickRef,
+                  !pickRef.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            logger.warn("Import", "Muse plan pickRef not usable · \(pickRef)")
+        }
+
+        let validation = ShortsPlanImportService.validate(plan, pick: pick)
+        if let blocking = validation.blockingError {
+            presentMusePlanFailure(blocking, checks: validation.checks)
+            return
+        }
+
+        // Validation passed; only now is detaching the open document safe.
+        let includeReview = attachMuseReview
+        let reviewText = includeReview ? ShortsPlanImportService.loadReviewText(in: folder) : nil
+        prepareForNewDocument()
+
+        var newProject = ShortsPlanImportService.makeProject(from: plan, pick: pick, reviewText: reviewText)
+        newProject.aspect = aspect
+        newProject.stylePresetID = settingsStore.settings.stylePresetID
+        newProject.subtitle.styles = [
+            .landscape: .preset(settingsStore.settings.stylePresetID, aspect: .landscape),
+            .portrait: .preset(settingsStore.settings.stylePresetID, aspect: .portrait)
+        ]
+        newProject.outputFolder = settingsStore.settings.outputFolder
+        newProject.voiceProfileID = settingsStore.settings.activeVoiceProfileID
+        applyIntroOutroDefaults(to: &newProject)
+
+        project = newProject
+        resetAspectTracking()
+        sourceName = name
+        sourceURL = url
+        sourcePlanURL = url
+        sourcePlan = plan
+        sourcePickData = pickData
+        hasSourcePick = pickData != nil
+        report = validation
+        selectedImportProductID = newProject.products.first?.id
+        selectedSceneID = newProject.scenes.first?.id
+        importPhase = .loading(progress: 0.05, message: t("import.loading.parse"))
+        scriptPhase = .idle
+        scriptProgress = nil
+        scriptSource = nil
+        step = .importStep
+        logger.info("Import", "Muse plan loaded · \(newProject.scenes.count) scenes · hints \(newProject.scenes.filter { $0.mediaID != nil }.count) matched · pick \(pick != nil ? "linked" : "none") · review \(reviewText != nil ? "attached" : "none")")
+        startMediaResolution()
+    }
+
+    /// Manual "Pick JSON 연결" for a plan imported without a readable
+    /// `pickRef`. Remaps media only; scene text, timing and settings stay put.
+    func openPickLinkPanel() {
+        let panel = NSOpenPanel()
+        panel.title = t("import.muse.linkPick.panelTitle")
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        if panel.runModal() == .OK, let url = panel.url {
+            linkPickJSON(from: url)
+        }
+    }
+
+    func linkPickJSON(from url: URL) {
+        logger.info("Import", "[FEATURE] link Pick JSON · \(url.lastPathComponent)")
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            presentMusePlanFailure(
+                AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription),
+                checks: nil
+            )
+            return
+        }
+        linkPickJSON(data: data, sourceName: url.lastPathComponent, sourceURL: url)
+    }
+
+    func linkPickJSON(data: Data, sourceName name: String, sourceURL url: URL) {
+        guard var live = project, live.planSchema == ShortsPlanImportService.schemaValue else { return }
+        let payload: PickPayload
+        do {
+            payload = try PickImportService.decode(data)
+        } catch let error as AppError {
+            presentMusePlanFailure(error, checks: nil)
+            return
+        } catch {
+            presentMusePlanFailure(
+                AppError(.input, 1, messageKey: "error.input.parse", detail: error.localizedDescription),
+                checks: nil
+            )
+            return
+        }
+        let pickValidation = PickImportService.validate(payload)
+        if let blocking = pickValidation.blockingError {
+            presentMusePlanFailure(blocking, checks: pickValidation.checks)
+            return
+        }
+
+        ShortsPlanImportService.applyPick(payload, to: &live)
+        live.touch()
+        project = live
+        sourcePickData = data
+        hasSourcePick = true
+        sourceName = name
+        sourceURL = url
+        if let plan = sourcePlan {
+            report = ShortsPlanImportService.validate(plan, pick: payload)
+        }
+        if let productID = live.products.first?.id {
+            selectedImportProductID = productID
+        }
+        banner = nil
+        importPhase = .loading(progress: 0.05, message: t("import.loading.parse"))
+        startMediaResolution()
+        logger.info("Import", "Muse plan linked Pick · \(name) · \(live.scenes.count) scenes")
+    }
+
+    /// A failed plan import must leave any open project, report and source
+    /// untouched. With no project open, mirror the normal failure panel.
+    private func presentMusePlanFailure(_ error: AppError, checks: [ImportCheck]?) {
+        banner = error
+        logger.error("Import", "\(error.code) \(error.detail)")
+        guard project == nil else { return }
+        if let checks {
+            report = ImportReport(checks: checks, blockingError: error)
+        }
+        importPhase = .failed(error)
+        step = .importStep
     }
 
     func importClipboard() {
@@ -736,6 +983,10 @@ final class AppModel: ObservableObject {
         sourcePickData = nil
         hasSourcePick = false
         roundupURLs = []
+        sourcePlanURL = nil
+        sourcePlan = nil
+        pendingMusePlanURL = nil
+        attachMuseReview = true
         selectedSceneID = nil
         selectedMediaID = nil
         selectedImportProductID = nil
@@ -1462,6 +1713,79 @@ final class AppModel: ObservableObject {
         }
         project.touch()
         self.project = project
+    }
+
+    // MARK: Muse plan manual apply (reference data never auto-overwrites)
+
+    /// Applies a Muse hook variant to the hook scene and selects it. Timing,
+    /// media and every other scene stay untouched.
+    func applyMuseHook(at index: Int) {
+        guard var project, let variants = project.variants,
+              variants.hooks.indices.contains(index),
+              let sceneIndex = project.scenes.firstIndex(where: { $0.effectiveRole == .hook }) else { return }
+        project.variants?.selectedHook = index
+        project.scenes[sceneIndex].text = variants.hooks[index]
+        project.touch()
+        self.project = project
+    }
+
+    /// Applies a Muse CTA variant to the CTA scene and selects it.
+    func applyMuseCTA(at index: Int) {
+        guard var project, let variants = project.variants,
+              variants.ctas.indices.contains(index),
+              let sceneIndex = project.scenes.firstIndex(where: { $0.effectiveRole == .cta }) else { return }
+        project.variants?.selectedCTA = index
+        project.scenes[sceneIndex].text = variants.ctas[index]
+        project.touch()
+        self.project = project
+    }
+
+    /// Applies one Muse thumbnail copy candidate to the headline of a design.
+    /// Every other layer, position and design stays untouched.
+    func applyMuseThumbnailCopy(at index: Int, to designIndex: Int) {
+        guard let project, let copies = project.thumbnailCopy,
+              copies.indices.contains(index) else { return }
+        var designs = thumbnailDesigns
+        guard designs.indices.contains(designIndex) else { return }
+        designs[designIndex].headline = copies[index]
+        updateThumbnailDesigns(designs)
+        logger.info("Thumbnail", "Muse copy applied · \(index + 1) → design \(designIndex + 1)")
+    }
+
+    /// Adds one Muse description point to the export description draft. The
+    /// generated description keeps its existing block order; only the selected
+    /// points are inserted before the chapters.
+    func applyMuseDescriptionPoint(at index: Int) {
+        guard var project, let points = project.descriptionPoints,
+              points.indices.contains(index) else { return }
+        var selected = project.descriptionDraftPoints ?? []
+        let point = points[index]
+        guard !selected.contains(point) else { return }
+        selected.append(point)
+        project.descriptionDraftPoints = selected
+        project.touch()
+        self.project = project
+    }
+
+    func removeMuseDescriptionPoint(at index: Int) {
+        guard var project, let points = project.descriptionPoints,
+              points.indices.contains(index),
+              var selected = project.descriptionDraftPoints else { return }
+        selected.removeAll { $0 == points[index] }
+        project.descriptionDraftPoints = selected.isEmpty ? nil : selected
+        project.touch()
+        self.project = project
+    }
+
+    func isMuseDescriptionPointSelected(at index: Int) -> Bool {
+        guard let project, let points = project.descriptionPoints,
+              points.indices.contains(index) else { return false }
+        return project.descriptionDraftPoints?.contains(points[index]) ?? false
+    }
+
+    /// Review attachment is chosen before the queued plan is imported.
+    func setMuseReviewAttached(_ attached: Bool) {
+        attachMuseReview = attached
     }
 
     /// Chooses an information layout for one scene. `nil` restores the plain

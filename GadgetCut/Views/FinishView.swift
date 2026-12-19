@@ -984,7 +984,12 @@ struct FinishView: View {
 
     private var scriptPanel: some View {
         ScrollView {
-            LazyVStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let project = model.project,
+                   project.planHooks?.isEmpty == false || project.planCTAs?.isEmpty == false {
+                    museVariantReference(project)
+                }
+                LazyVStack(spacing: 0) {
                 ForEach(Array(model.scenes.enumerated()), id: \.element.id) { index, scene in
                     Button {
                         model.selectScene(scene.id)
@@ -1024,6 +1029,79 @@ struct FinishView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                }
+                }
+            }
+        }
+    }
+
+    /// Muse hooks/CTAs stay reference-only until the user applies one. Applying
+    /// changes only that scene's wording; timing, media and other scenes stay.
+    private func museVariantReference(_ project: Project) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                SectionLabel(text: model.t("finish.muse.variants.title"))
+                Badge(text: model.t("finish.muse.badge"), color: Theme.accent)
+                Spacer()
+                Hint(text: model.t("finish.muse.variants.hint"), size: 8.5)
+            }
+            if let hooks = project.planHooks, !hooks.isEmpty {
+                museVariantGroup(
+                    title: model.t("finish.muse.hooks"),
+                    items: hooks,
+                    isActive: { index, text in
+                        project.scenes.first(where: { $0.effectiveRole == .hook })?.text == text
+                            && project.variants?.selectedHook == index
+                    },
+                    apply: { model.applyMuseHook(at: $0) }
+                )
+            }
+            if let ctas = project.planCTAs, !ctas.isEmpty {
+                museVariantGroup(
+                    title: model.t("finish.muse.ctas"),
+                    items: ctas,
+                    isActive: { index, text in
+                        project.scenes.first(where: { $0.effectiveRole == .cta })?.text == text
+                            && project.variants?.selectedCTA == index
+                    },
+                    apply: { model.applyMuseCTA(at: $0) }
+                )
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: 860, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.accent.opacity(0.04)))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.accent.opacity(0.14), lineWidth: 1))
+    }
+
+    private func museVariantGroup(
+        title: String,
+        items: [String],
+        isActive: @escaping (Int, String) -> Bool,
+        apply: @escaping (Int) -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.system(size: 8.5, weight: .semibold))
+                .foregroundStyle(Theme.text3)
+            ForEach(Array(items.enumerated()), id: \.offset) { index, text in
+                HStack(spacing: 6) {
+                    Text("\(index + 1)")
+                        .font(.system(size: 8.5, design: .monospaced))
+                        .foregroundStyle(Theme.text3)
+                        .frame(width: 16, alignment: .leading)
+                    Text(text)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text2)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if isActive(index, text) {
+                        Badge(text: model.t("finish.muse.active"), color: Theme.success)
+                            .scaleEffect(0.85)
+                    }
+                    AppButton(title: model.t("finish.muse.apply"), systemName: "arrow.down.doc", kind: .ghost, compact: true) {
+                        apply(index)
+                    }
                 }
             }
         }
@@ -1448,45 +1526,86 @@ struct FinishView: View {
     }
 
     private var ioPanel: some View {
-        HStack(alignment: .top, spacing: 14) {
-            ioCard(title: model.t("finish.io.intro"), asset: model.project?.intro) {
-                pickIntroOutro(isIntro: true)
-            }
-            ioCard(title: model.t("finish.io.outro"), asset: model.project?.outro) {
-                pickIntroOutro(isIntro: false)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                SectionLabel(text: model.t("finish.io.length"))
-                Toggle(model.t("finish.io.enabled"), isOn: Binding(get: { model.settingsStore.settings.useIntroOutro }, set: { model.settingsStore.settings.useIntroOutro = $0 }))
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.text2)
-                Hint(text: model.t("finish.io.note"), size: 8.5)
-                Spacer()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .leading, spacing: 5) {
-                SectionLabel(text: model.t("finish.io.extras"))
-                Toggle(model.t("finish.io.srt"), isOn: Binding(get: { model.settingsStore.settings.exportSRT }, set: { model.settingsStore.settings.exportSRT = $0 }))
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.text2)
-                Toggle(model.t("finish.io.description"), isOn: Binding(get: { model.settingsStore.settings.exportDescription }, set: { model.settingsStore.settings.exportDescription = $0 }))
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.text2)
-                Toggle(model.t("finish.io.thumbnail"), isOn: Binding(get: { model.settingsStore.settings.exportThumbnail }, set: { model.settingsStore.settings.exportThumbnail = $0 }))
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.text2)
-                AppButton(title: model.t("finish.io.thumbnailStudio"), systemName: "photo.on.rectangle.angled", compact: true) {
-                    showThumbnailStudio = true
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 14) {
+                ioCard(title: model.t("finish.io.intro"), asset: model.project?.intro) {
+                    pickIntroOutro(isIntro: true)
                 }
-                Hint(text: model.t("finish.io.extras.note"), size: 8.5)
-                Spacer()
+                ioCard(title: model.t("finish.io.outro"), asset: model.project?.outro) {
+                    pickIntroOutro(isIntro: false)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionLabel(text: model.t("finish.io.length"))
+                    Toggle(model.t("finish.io.enabled"), isOn: Binding(get: { model.settingsStore.settings.useIntroOutro }, set: { model.settingsStore.settings.useIntroOutro = $0 }))
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text2)
+                    Hint(text: model.t("finish.io.note"), size: 8.5)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 5) {
+                    SectionLabel(text: model.t("finish.io.extras"))
+                    Toggle(model.t("finish.io.srt"), isOn: Binding(get: { model.settingsStore.settings.exportSRT }, set: { model.settingsStore.settings.exportSRT = $0 }))
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text2)
+                    Toggle(model.t("finish.io.description"), isOn: Binding(get: { model.settingsStore.settings.exportDescription }, set: { model.settingsStore.settings.exportDescription = $0 }))
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text2)
+                    Toggle(model.t("finish.io.thumbnail"), isOn: Binding(get: { model.settingsStore.settings.exportThumbnail }, set: { model.settingsStore.settings.exportThumbnail = $0 }))
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text2)
+                    AppButton(title: model.t("finish.io.thumbnailStudio"), systemName: "photo.on.rectangle.angled", compact: true) {
+                        showThumbnailStudio = true
+                    }
+                    Hint(text: model.t("finish.io.extras.note"), size: 8.5)
+                    Spacer()
+                }
+                .frame(width: 190, alignment: .leading)
             }
-            .frame(width: 190, alignment: .leading)
+            if let project = model.project,
+               let points = project.descriptionPoints,
+               !points.isEmpty {
+                museDescriptionSection(points)
+            }
         }
+    }
+
+    /// Muse plan description points are reference-only: the user opts each
+    /// point into the export description draft explicitly.
+    private func museDescriptionSection(_ points: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                SectionLabel(text: model.t("finish.muse.description.title"))
+                Badge(text: model.t("finish.muse.badge"), color: Theme.accent)
+            }
+            Hint(text: model.t("finish.muse.description.hint"), size: 8.5)
+            ForEach(Array(points.enumerated()), id: \.offset) { index, point in
+                Toggle(isOn: Binding(
+                    get: { model.isMuseDescriptionPointSelected(at: index) },
+                    set: { enabled in
+                        if enabled {
+                            model.applyMuseDescriptionPoint(at: index)
+                        } else {
+                            model.removeMuseDescriptionPoint(at: index)
+                        }
+                    }
+                )) {
+                    Text(point)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .toggleStyle(.checkbox)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: 640, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.elevated))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.stroke, lineWidth: 1))
     }
 
     private func ioCard(title: String, asset: MediaAsset?, action: @escaping () -> Void) -> some View {

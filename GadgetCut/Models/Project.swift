@@ -716,6 +716,18 @@ struct Scene: Identifiable, Codable, Equatable {
     var motion: MotionKind = .kenBurns
     var transition: TransitionKind = .crossDissolve
     var isMuted: Bool = false
+    /// Muse shorts_plan reference fields. Optional so Pick JSON projects keep
+    /// decoding unchanged; the mapped values live in `role` / `layout`.
+    var beat: String?
+    var planKind: String?
+    var planRole: String?
+    var planLayout: String?
+    var visual: String?
+    var sourceRef: String?
+    var durationHint: Double?
+    /// Original plan media hint kept so a later Pick JSON link can remap media
+    /// without touching scene text.
+    var planMediaHint: String?
 
     var effectiveRole: SceneRole {
         if let role { return role }
@@ -1003,6 +1015,21 @@ struct Project: Identifiable, Codable, Equatable {
     /// Language code the narration was translated into ("en" / "ko").
     /// `nil` means the project speaks its original language.
     var translationTarget: String?
+    /// Muse shorts_plan side data kept for reference and manual application.
+    /// Optional so existing Pick JSON projects decode unchanged.
+    var promise: String?
+    var planSchema: String?
+    var planHooks: [String]?
+    var planCTAs: [String]?
+    var thumbnailCopy: [String]?
+    var descriptionPoints: [String]?
+    /// Muse description points the user chose to include in the export draft.
+    var descriptionDraftPoints: [String]?
+    var planReviewText: String?
+    /// `product.pickRef` and `product.name` from the imported plan, retained so
+    /// "Pick JSON 연결" still works after the plan file moves.
+    var planPickRef: String?
+    var planProductName: String?
     var outputFolder: String = NSString(string: "~/Movies/GadgetCut").expandingTildeInPath
     var createdAt: Date = Date()
     var updatedAt: Date = Date()

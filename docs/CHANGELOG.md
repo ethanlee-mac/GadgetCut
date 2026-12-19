@@ -1,5 +1,18 @@
 # CHANGELOG — GadgetCut
 
+## 2026-12-19 — v0.6.0 Muse `shorts_plan.json`을 프로젝트로 가져오는 브리지
+
+### 추가
+- **Muse 계획 가져오기**: `schema == "gadgetcut.shorts_plan.v1"`인 `shorts_plan.json`을 GadgetCut 프로젝트로 변환한다. `scenes[]`의 대사·길이·비트와 `specCard`/`statHighlight` 레이아웃을 매핑하고, `promise`·`hooks`·`ctas`·`thumbnailCopy`·`descriptionPoints`·`sourceRef`는 참고 데이터로 보존한다.
+- **검증 게이트**: 스키마·파싱·씬 ID(G1)·`sourceRef`(G4) 오류는 `E-IMP-PLAN-0001`/`E-IMP-PLAN-0002`로 차단하고 기존 파일·프로젝트를 건드리지 않는다. 가격 누락(G2)·비트 순서(G3)·제목 차이(G5)·증거 역할(G6)·수치 토큰(G7)·미디어 힌트 범위(G8)·길이 합(G9)은 경고만 남기고 가져온다. 미지 `layout`·`mediaHint`·`role`·`kind`는 경고 후 기본값으로 폴백한다.
+- **자동 감지와 수동 가져오기**: Pick JSON과 같은 폴더에 조건을 만족하는 계획 후보가 정확히 1개면 "Muse 계획 감지됨" 카드를 띄우되 자동 적용하지 않는다. `Muse 계획 파일 선택…`·드래그앤드롭으로 언제든 가져올 수 있고, 편집이 있으면 기존 덮어쓰기 확인을 재사용한다.
+- **Pick JSON 연결**: 계획만 먼저 가져오면 미디어 없는 프로젝트를 만들고 `Pick JSON 연결` 버튼을 표시한다. `product.pickRef`가 읽히면 자동 연결하고, 아니면 선택한 Pick JSON에서 미디어만 채워 장면 텍스트·길이·설정을 유지한다.
+- **참고 패널과 수동 적용**: 마무리·썸네일 화면에서 `hooks`·`ctas`·`thumbnailCopy`·설명문 포인트를 참고 패널로 보여 주고 버튼을 눌렀을 때만 반영한다. 같은 폴더의 `plan_check.md`(우선) 또는 `plan_review.md`는 첨부 체크박스 기본 ON이며 해제할 수 있고, 파싱에 실패해도 가져오기를 막지 않는다.
+
+### 검증
+- 전체 테스트 450개 실행·2 스킵·0 실패 (`ShortsPlanImportTests` 신규 26개, 실제 GMKtec K12 10씬 픽스처 포함).
+- 빌드·설치: `./tools/install.sh` → `~/Applications/GadgetCut.app` (0.6.0, build 116).
+
 ## 2026-12-14 — v0.5.1 구성 인스펙터에서 추가한 이미지를 모두 고를 수 있다
 
 ### 수정

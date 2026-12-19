@@ -108,25 +108,56 @@ struct AppError: LocalizedError, Identifiable, Equatable {
     let number: Int
     let messageKey: String
     let detail: String
+    /// Import bridges use their own documented code prefix (for example
+    /// `E-IMP-PLAN-0001`) while keeping the shared `AppError` surface.
+    let overrideCode: String?
 
     static func == (lhs: AppError, rhs: AppError) -> Bool {
         lhs.category == rhs.category
             && lhs.number == rhs.number
             && lhs.messageKey == rhs.messageKey
             && lhs.detail == rhs.detail
+            && lhs.overrideCode == rhs.overrideCode
     }
 
     var code: String {
-        String(format: "E-MAC-%@-%04d", category.rawValue, number)
+        overrideCode ?? String(format: "E-MAC-%@-%04d", category.rawValue, number)
     }
 
     var errorDescription: String? { code }
 
-    init(_ category: ErrorCategory, _ number: Int, messageKey: String, detail: String = "") {
+    init(
+        _ category: ErrorCategory,
+        _ number: Int,
+        messageKey: String,
+        detail: String = "",
+        code: String? = nil
+    ) {
         self.category = category
         self.number = number
         self.messageKey = messageKey
         self.detail = detail
+        self.overrideCode = code
+    }
+
+    static func shortsPlanInvalid(detail: String) -> AppError {
+        AppError(
+            .input,
+            1,
+            messageKey: "error.imp.plan.invalid",
+            detail: detail,
+            code: "E-IMP-PLAN-0001"
+        )
+    }
+
+    static func shortsPlanEmpty(detail: String) -> AppError {
+        AppError(
+            .input,
+            2,
+            messageKey: "error.imp.plan.empty",
+            detail: detail,
+            code: "E-IMP-PLAN-0002"
+        )
     }
 
     static let invalidPick = AppError(.input, 1, messageKey: "error.input.pick", detail: "Pick JSON v2 schema validation failed")

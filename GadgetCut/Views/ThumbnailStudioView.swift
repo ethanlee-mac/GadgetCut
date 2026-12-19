@@ -246,6 +246,10 @@ struct ThumbnailStudioView: View {
         VStack(alignment: .leading, spacing: 12) {
             if let design = selectedDesign {
                 copySection
+                if let copies = model.project?.thumbnailCopy, !copies.isEmpty {
+                    divider
+                    museCopySection(design: design, copies: copies)
+                }
                 divider
                 backgroundSection(design: design)
                 divider
@@ -254,6 +258,50 @@ struct ThumbnailStudioView: View {
             Spacer()
         }
         .frame(width: 300, alignment: .leading)
+    }
+
+    /// Muse thumbnail copy candidates are reference-only; applying one rewrites
+    /// the selected design's headline and leaves positions, labels and frames.
+    private func museCopySection(design: ThumbnailDesign, copies: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                SectionLabel(text: model.t("thumbnail.studio.muse.title"))
+                Badge(text: model.t("finish.muse.badge"), color: Theme.accent)
+            }
+            Hint(text: model.t("thumbnail.studio.muse.hint"), size: 8.5)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(copies.enumerated()), id: \.offset) { index, copy in
+                        HStack(alignment: .top, spacing: 6) {
+                            Text(copy)
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(Theme.text2)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if design.headline == copy {
+                                Badge(text: model.t("finish.muse.active"), color: Theme.success)
+                                    .scaleEffect(0.8)
+                            } else {
+                                studioButton(model.t("thumbnail.studio.applyCopy")) {
+                                    applyMuseCopy(at: index)
+                                }
+                            }
+                        }
+                        .padding(5)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(Theme.elevated))
+                    }
+                }
+            }
+            .frame(maxHeight: 150)
+        }
+    }
+
+    private func applyMuseCopy(at index: Int) {
+        commit()
+        model.applyMuseThumbnailCopy(at: index, to: selected)
+        designs = model.ensureThumbnailDesigns()
+        selected = min(selected, max(designs.count - 1, 0))
+        refreshPreview()
     }
 
     private var divider: some View {

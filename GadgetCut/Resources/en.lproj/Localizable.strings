@@ -279,6 +279,53 @@
 "import.error.title" = "Import failed";
 "import.error.retry" = "Try again";
 
+/* Muse shorts_plan.json bridge */
+"import.muse.selectFile" = "Choose Muse plan…";
+"import.muse.selectFile.help" = "Import a Muse shorts_plan.json (schema gadgetcut.shorts_plan.v1)";
+"import.muse.panelTitle" = "Choose Muse plan JSON";
+"import.muse.linkPick.panelTitle" = "Choose Pick JSON to link";
+"import.muse.detected.title" = "Muse plan detected";
+"import.muse.detected.subtitle" = "A shorts_plan.json is in the same folder. It imports only when you click.";
+"import.muse.importAction" = "Import Muse plan";
+"import.muse.review.attach" = "Attach plan review as reference";
+"import.muse.summary.title" = "Muse plan";
+"import.muse.summary.scenes" = "{n} scenes mapped from the plan";
+"import.muse.summary.review" = "Plan review attached as reference.";
+"import.muse.noPickRef.message" = "No readable Pick JSON reference. Scene text and timing still import; link Pick JSON later to fill media.";
+"import.muse.linkPick" = "Link Pick JSON";
+"import.check.plan.schema" = "Plan schema";
+"import.check.plan.mode" = "Plan mode";
+"import.check.plan.scenes" = "Plan scenes";
+"import.check.plan.sceneText" = "Scene text";
+"import.check.plan.kind" = "Unknown scene kind";
+"import.check.plan.role" = "Unknown scene role";
+"import.check.plan.layout" = "Unknown layout";
+"import.check.plan.gate.price" = "Price scene (G2)";
+"import.check.plan.gate.beat" = "Beat order / AI summary proof (G3)";
+"import.check.plan.gate.ids" = "Scene IDs (G1)";
+"import.check.plan.gate.sourceRef" = "sourceRef (G4)";
+"import.check.plan.gate.name" = "Product name vs Pick title (G5)";
+"import.check.plan.gate.proof" = "Proof role/kind (G6)";
+"import.check.plan.gate.numeric" = "Numeric claims (G7)";
+"import.check.plan.gate.mediaHint" = "mediaHint range (G8)";
+"import.check.plan.gate.duration" = "durationHint sum (G9)";
+"error.imp.plan.invalid" = "The Muse plan could not be imported.";
+"error.imp.plan.empty" = "The Muse plan has no scenes.";
+
+/* Muse reference panels */
+"finish.muse.badge" = "MUSE";
+"finish.muse.description.title" = "Description points";
+"finish.muse.description.hint" = "Pick points to add as bullets to the exported description.";
+"finish.muse.variants.title" = "Hook / CTA candidates";
+"finish.muse.variants.hint" = "Reference only. Apply replaces that scene's text; timing and media stay.";
+"finish.muse.hooks" = "Hooks";
+"finish.muse.ctas" = "CTAs";
+"finish.muse.apply" = "Apply";
+"finish.muse.active" = "Active";
+"thumbnail.studio.muse.title" = "Muse copy candidates";
+"thumbnail.studio.muse.hint" = "Reference only. Apply sets the selected design headline.";
+"thumbnail.studio.applyCopy" = "Apply";
+
 /* Compose */
 "compose.scenes.title" = "Scenes";
 "compose.scenes.subtitle" = "{n} scenes · {t}";

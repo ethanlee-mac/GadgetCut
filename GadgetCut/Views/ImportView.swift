@@ -9,6 +9,9 @@ struct ImportView: View {
     /// Regenerating would throw away every compose edit, so the CTA asks first
     /// once a script already exists.
     @State private var confirmRegenerate = false
+    /// When the confirmation is for a queued Muse plan, this holds its URL so
+    /// the destructive action imports the plan instead of the Pick source.
+    @State private var confirmMusePlanURL: URL?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -29,14 +32,33 @@ struct ImportView: View {
             titleVisibility: .visible
         ) {
             Button(model.t("import.confirm.regenerate.action"), role: .destructive) {
-                Task { await model.startFromImport() }
+                if let planURL = confirmMusePlanURL {
+                    confirmMusePlanURL = nil
+                    model.importShortsPlan(from: planURL)
+                } else {
+                    Task { await model.startFromImport() }
+                }
             }
             Button(model.t("import.confirm.keep")) {
+                confirmMusePlanURL = nil
                 model.keepEditsAndOpenCompose()
             }
-            Button(model.t("common.cancel"), role: .cancel) {}
+            Button(model.t("common.cancel"), role: .cancel) {
+                confirmMusePlanURL = nil
+            }
         } message: {
             Text(model.t("import.confirm.regenerate.message"))
+        }
+    }
+
+    /// The queued plan waits for an explicit click. If the current project
+    /// already has a script, ask before replacing it, same as regeneration.
+    private func requestMusePlanImport(_ url: URL) {
+        if model.hasExistingScript {
+            confirmMusePlanURL = url
+            confirmRegenerate = true
+        } else {
+            model.importShortsPlan(from: url)
         }
     }
 
@@ -99,6 +121,11 @@ struct ImportView: View {
                     model.openRoundupPanel()
                 }
                 .help(model.t("import.roundup.help"))
+                AppButton(title: model.t("import.muse.selectFile"), systemName: "doc.text.magnifyingglass",
+                          kind: .ghost, compact: true, wide: true) {
+                    model.openMusePlanPanel()
+                }
+                .help(model.t("import.muse.selectFile.help"))
                 AppButton(title: model.t("import.button.sample"), systemName: "sparkles",
                           kind: .ghost, compact: true, wide: true) {
                     model.openSampleJSON()
@@ -133,6 +160,8 @@ struct ImportView: View {
             Spacer(minLength: 0)
             if let report = model.report, report.blockingCount > 0 {
                 Badge(text: "ERR", color: Theme.danger)
+            } else if model.project?.planSchema == ShortsPlanImportService.schemaValue {
+                Badge(text: "plan", color: Theme.cyan)
             } else {
                 Badge(text: "v2", color: Theme.success)
             }
@@ -165,6 +194,9 @@ struct ImportView: View {
 
     private var center: some View {
         VStack(spacing: 0) {
+            if let planURL = model.pendingMusePlanURL {
+                musePlanQueueCard(planURL)
+            }
             switch model.importPhase {
             case .empty:
                 emptyCenter
@@ -183,6 +215,64 @@ struct ImportView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onDrop(of: [.fileURL, .json], isTargeted: nil) { providers in
+            handleDrop(providers)
+        }
+    }
+
+    /// A detected or manually chosen Muse `shorts_plan.json` waits here until
+    /// the explicit import click; nothing is applied while it is queued.
+    private func musePlanQueueCard(_ url: URL) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "doc.text.magnifyingglass")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.cyan)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(model.t("import.muse.detected.title"))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text(url.lastPathComponent)
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundStyle(Theme.text3)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Badge(text: "PLAN", color: Theme.cyan)
+            }
+            Text(model.t("import.muse.detected.subtitle"))
+                .font(.system(size: 9.5))
+                .foregroundStyle(Theme.text3)
+            if model.pendingMuseReviewAvailable {
+                HStack(spacing: 8) {
+                    Toggle("", isOn: Binding(
+                        get: { model.attachMuseReview },
+                        set: { model.setMuseReviewAttached($0) }
+                    ))
+                    .toggleStyle(AppToggleStyle())
+                    .labelsHidden()
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(model.t("import.muse.review.attach"))
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.text2)
+                        if let reviewName = model.pendingMuseReviewName {
+                            Text(reviewName)
+                                .font(.system(size: 9))
+                                .foregroundStyle(Theme.text3)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            AppButton(title: model.t("import.muse.importAction"), systemName: "square.and.arrow.down", kind: .primary, compact: true) {
+                requestMusePlanImport(url)
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.elevated))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.cyan.opacity(0.3), lineWidth: 1))
+        .padding(.horizontal, 18)
+        .padding(.top, 14)
     }
 
     private var emptyCenter: some View {
@@ -236,9 +326,6 @@ struct ImportView: View {
                 .padding(.bottom, 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onDrop(of: [.fileURL, .json], isTargeted: nil) { providers in
-            handleDrop(providers)
-        }
     }
 
     private func loadingCenter(progress: Double, message: String) -> some View {
@@ -469,7 +556,13 @@ struct ImportView: View {
                 .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.stroke, lineWidth: 1))
                 HStack(spacing: 8) {
                     AppButton(title: model.t("import.error.retry"), systemName: "arrow.clockwise", kind: .primary) {
-                        model.openJSONPanel()
+                        if let planURL = model.pendingMusePlanURL {
+                            requestMusePlanImport(planURL)
+                        } else if model.project?.planSchema == ShortsPlanImportService.schemaValue {
+                            model.reloadSource()
+                        } else {
+                            model.openJSONPanel()
+                        }
                     }
                     AppButton(title: model.t("toolbar.debug"), systemName: "ladybug", kind: .ghost) {
                         model.showDebugPanel = true
@@ -970,6 +1063,9 @@ struct ImportView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if let project = model.project, project.planSchema == ShortsPlanImportService.schemaValue {
+                        planSummaryCard(project)
+                    }
                     if let report = model.report {
                         scoreCard(report)
                         VStack(spacing: 0) {
@@ -1019,6 +1115,39 @@ struct ImportView: View {
         return model.t("import.check.sub")
             .replacingOccurrences(of: "{b}", with: "\(report.blockingCount)")
             .replacingOccurrences(of: "{w}", with: "\(report.warningCount)")
+    }
+
+    private func planSummaryCard(_ project: Project) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                SectionLabel(text: model.t("import.muse.summary.title"), color: Theme.cyan)
+                Spacer()
+                Badge(text: "plan v1", color: Theme.cyan)
+            }
+            Text(model.t("import.muse.summary.scenes")
+                .replacingOccurrences(of: "{n}", with: "\(project.scenes.count)"))
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.text2)
+            if project.planReviewText != nil {
+                Text(model.t("import.muse.summary.review"))
+                    .font(.system(size: 9))
+                    .foregroundStyle(Theme.text3)
+            }
+            if !model.hasSourcePick {
+                Text(model.t("import.muse.noPickRef.message"))
+                    .font(.system(size: 9))
+                    .foregroundStyle(Theme.text3)
+                    .fixedSize(horizontal: false, vertical: true)
+                AppButton(title: model.t("import.muse.linkPick"), systemName: "link",
+                          kind: .standard, compact: true) {
+                    model.openPickLinkPanel()
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Theme.bg))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.cyan.opacity(0.3), lineWidth: 1))
     }
 
     private func scoreCard(_ report: ImportReport) -> some View {

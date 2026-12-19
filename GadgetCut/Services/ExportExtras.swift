@@ -93,6 +93,12 @@ enum ExportExtras {
             blocks.append(shorten(raw, maxLength: 600))
         }
 
+        // Muse plan description points the user applied manually. Existing
+        // projects have none, so the generated block order is unchanged.
+        if let points = project.descriptionDraftPoints, !points.isEmpty {
+            blocks.append(points.map { "• \($0)" }.joined(separator: "\n"))
+        }
+
         if let timeline, let chapters = chapterBlock(project: project, timeline: timeline, language: language) {
             blocks.append(chapters)
         }
