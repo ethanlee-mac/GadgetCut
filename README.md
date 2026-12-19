@@ -2,16 +2,18 @@
 
 **Gadget videos, cut in seconds.**
 
-Turn a product JSON into a narrated gadget video on macOS — with your own cloned voice, your caption style, and both 16:9 and 9:16 output.
+Turn a product JSON into a narrated gadget video on macOS — with your own cloned voice, your caption style, and both 16:9 and 9:16 from one project.
 
-[한국어](README.ko.md)
+[한국어](README.ko.md) · [Landing page](https://ethanlee-mac.github.io/GadgetCut/) · [Download v0.7.3](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.7.3)
 
-> **Status: v0.2.1.** The full pipeline works end to end on macOS: import → script → voice → preview → 16:9/9:16 export. v0.2 P1 adds shopping templates, informational layouts, the thumbnail studio, and transition SFX, plus save-state badges and spoken-symbol settings (currency and dimensions). Remaining items are tracked in [TODO](docs/TODO.md).
+> **Status: v0.7.3.** The full pipeline works end to end on macOS: import → script → voice → preview → 16:9/9:16 export. Pick JSON v2 import, optional Muse `shorts_plan.json` plan import, local Qwen3-TTS / VoxCPM2 narration, shopping templates, informational layouts, the thumbnail studio, transition SFX, the chapter rail, and the View product button are in. Remaining items are tracked in [TODO](docs/TODO.md); see [CHANGELOG](docs/CHANGELOG.md) for the full history.
 
 ## Features
 
-- Import a product JSON (title, price, images, videos, features, description)
+- Import Pick JSON v2 product JSON (title, price, images, videos, features, description)
 - Paste a product link and let the app open the page and extract the data
+- Import an optional Muse `shorts_plan.json` plan as a project (scene dialogue, lengths, layouts, and reference hooks/CTAs/description points)
+- Add images and videos directly in the import screen — file picker, drag and drop, or drag from a browser page
 - Assemble a Top N roundup from 2–10 product JSONs, one project per ranking
 - Generate a scene-based script with an OpenAI-compatible provider
 - Translate and dub the script (the original wording is kept and restorable)
@@ -26,7 +28,18 @@ Turn a product JSON into a narrated gadget video on macOS — with your own clon
 - Shopping template (hook → feature → proof → price → CTA) with hook/CTA variant matrix export
 - Four informational layouts: spec cards, feature checklist, stat emphasis, and a two-line hook
 - Thumbnail studio (1080×1920, three variants) and scene transition SFX with beat snap
+- Chapter rail on every scene (number, keyword chip, 10-step progress) rendered identically in preview and export
+- Open the real product page from the top bar with the View product button (uses Pick JSON `originalUrl`/`url`)
 - Spoken-symbol settings — currency (`USD 8.11` → "8.11 dollars") and dimensions are converted for the voice only; scripts and captions keep the original text
+
+## First run
+
+GadgetCut does not bundle external engines or models. Set them up once; every project reuses them.
+
+1. **Voice module (required for local narration).** Prepare the local TTS runtime in GadgetCut's own Python environment (`~/Library/Application Support/GadgetCut/tts/venv`): install MLX-Audio plus Qwen3-TTS 1.7B (bf16) — or VoxCPM2-8bit. The app auto-detects common paths, and you can set the model, venv, and ffmpeg paths manually in Settings. Record or replace a 3–20 second voice reference (5–15 s recommended) in Settings → Voice. macOS `say` is available as a fallback voice without cloning.
+2. **AI provider (required for script generation).** In Settings → Script, connect any OpenAI-compatible provider: base URL, model name, and API key. The key is stored in Keychain and masked in logs and the debug panel.
+3. **Product JSON / Muse plan.** Pick JSON v2 is required. A Muse `shorts_plan.json` plan is optional — the app works without Muse or the browser userscript.
+4. **Start a project.** Import the JSON (and optionally attach a plan), then generate the script, voice, preview, and export.
 
 ## Design principles
 
@@ -39,22 +52,30 @@ Turn a product JSON into a narrated gadget video on macOS — with your own clon
 
 - macOS 26 or later, Apple Silicon
 - Xcode 26+ (build)
-- Optional: Qwen3-TTS 1.7B or VoxCPM2-8bit + MLX-Audio for local voice cloning; macOS `say` is the fallback
+- Optional external engines (not bundled): MLX-Audio + Qwen3-TTS 1.7B or VoxCPM2-8bit for local voice cloning; ffmpeg; an OpenAI-compatible provider
+
+## Download
+
+Grab `GadgetCut-0.7.3.dmg` from [GitHub Releases](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.7.3).
+
+> **Signing note:** the v0.7.3 DMG is signed with an Apple Development certificate and is not notarized. On first launch, right-click the app and choose **Open**, or allow it in System Settings → Privacy & Security.
 
 ## Build
 
 ```sh
 brew install xcodegen   # once
-./build_and_run.sh      # build, install to ~/Applications, launch
+./tools/install.sh      # build, install to ~/Applications, launch
 ```
 
-`--no-launch` builds and installs only. `NO_SIGN=1` builds unsigned for local development. The app targets macOS 26+ on Apple Silicon.
+`./build_and_run.sh --no-launch` builds and installs only. `NO_SIGN=1` builds unsigned for local development. The app targets macOS 26+ on Apple Silicon.
 
 ## Documentation
 
+- [Landing page](https://ethanlee-mac.github.io/GadgetCut/)
 - [PRD](docs/PRD.md)
 - [Plan v0.1](docs/plans/PLAN_v0.1_macos.md)
 - [Plan v0.2 competitive features](docs/plans/PLAN_v0.2_competitive_features.md)
+- [Import format](docs/IMPORT.md)
 - [Design system](docs/DESIGN.md)
 - [Changelog](docs/CHANGELOG.md)
 - [TODO](docs/TODO.md)
