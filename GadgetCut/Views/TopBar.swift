@@ -42,6 +42,16 @@ struct TopBar: View {
 
                 Rectangle().fill(Theme.stroke).frame(width: 1, height: 18)
 
+                if let productURL = model.focusedProductLinkURL {
+                    AppButton(
+                        title: model.t("toolbar.viewProduct"),
+                        systemName: "arrow.up.right.square",
+                        compact: true,
+                        action: { NSWorkspace.shared.open(productURL) }
+                    )
+                    .help(model.t("toolbar.viewProduct.help"))
+                }
+
                 AppButton(
                     title: model.t("toolbar.export"),
                     systemName: "square.and.arrow.down",

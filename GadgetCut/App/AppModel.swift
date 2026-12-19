@@ -385,6 +385,29 @@ final class AppModel: ObservableObject {
         return project.product
     }
 
+    /// Product the top bar's "View product" button follows: the selected
+    /// product on the Import step, the selected scene's product on Compose,
+    /// and the first product otherwise.
+    var focusedProduct: Product? {
+        guard let project else { return nil }
+        if step == .importStep { return importProduct }
+        if let scene = project.scenes.first(where: { $0.id == selectedSceneID }) {
+            return product(for: scene)
+        }
+        return project.product
+    }
+
+    /// Canonical http(s) product page for `focusedProduct`. Payloads can omit
+    /// the link or carry a non-web value; those show no open button.
+    var focusedProductLinkURL: URL? {
+        guard let raw = focusedProduct?.source.productLink,
+              let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              url.host?.isEmpty == false else { return nil }
+        return url
+    }
+
     /// Media lookup used by the timeline and scene editor thumbnails. Without
     /// this a roundup would show the first product's images on every cut.
     func mediaAsset(for scene: Scene) -> MediaAsset? {

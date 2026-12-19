@@ -35,6 +35,8 @@
 
 /* Toolbar and steps */
 "toolbar.export" = "내보내기";
+"toolbar.viewProduct" = "상품 보기";
+"toolbar.viewProduct.help" = "브라우저에서 실제 상품 페이지를 엽니다";
 "toolbar.settings" = "설정";
 "toolbar.debug" = "디버그 패널";
 "step.import" = "수집";

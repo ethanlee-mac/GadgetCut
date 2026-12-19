@@ -35,6 +35,8 @@
 
 /* Toolbar and steps */
 "toolbar.export" = "Export";
+"toolbar.viewProduct" = "View product";
+"toolbar.viewProduct.help" = "Open the real product page in your browser";
 "toolbar.settings" = "Settings";
 "toolbar.debug" = "Debug panel";
 "step.import" = "Import";

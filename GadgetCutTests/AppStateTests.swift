@@ -101,6 +101,52 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(state.recentFinishedExport?.title, "Done")
     }
 
+    // MARK: Product link
+
+    func testFocusedProductLinkFollowsSelectionAndAcceptsOnlyWebURLs() throws {
+        var firstSource = PickPayload(title: "First")
+        firstSource.url = "https://short.example/first"
+        firstSource.originalUrl = "https://www.example.com/product/first"
+        let first = PickImportService.makeProduct(from: firstSource)
+
+        var secondSource = PickPayload(title: "Second")
+        secondSource.originalUrl = "https://www.example.com/product/second"
+        let second = PickImportService.makeProduct(from: secondSource)
+
+        var brokenSource = PickPayload(title: "Broken")
+        brokenSource.originalUrl = "javascript:alert(1)"
+        let broken = PickImportService.makeProduct(from: brokenSource)
+
+        let firstScene = Scene(productID: first.id, kind: .hook, text: "first", duration: 3)
+        let secondScene = Scene(productID: second.id, kind: .feature, text: "second", duration: 3)
+        let model = makeModel()
+        model.step = .importStep
+        model.project = Project(
+            title: "Roundup",
+            products: [first, second, broken],
+            scenes: [firstScene, secondScene]
+        )
+
+        model.selectedImportProductID = first.id
+        XCTAssertEqual(model.focusedProductLinkURL?.absoluteString, "https://www.example.com/product/first")
+        model.selectedImportProductID = second.id
+        XCTAssertEqual(model.focusedProductLinkURL?.absoluteString, "https://www.example.com/product/second")
+        model.selectedImportProductID = broken.id
+        XCTAssertNil(model.focusedProductLinkURL)
+
+        model.step = .compose
+        model.selectedSceneID = secondScene.id
+        XCTAssertEqual(model.focusedProductLinkURL?.absoluteString, "https://www.example.com/product/second")
+        model.selectedSceneID = firstScene.id
+        XCTAssertEqual(model.focusedProductLinkURL?.absoluteString, "https://www.example.com/product/first")
+    }
+
+    func testFocusedProductLinkIsNilWithoutProject() {
+        let model = makeModel()
+        XCTAssertNil(model.focusedProduct)
+        XCTAssertNil(model.focusedProductLinkURL)
+    }
+
     // MARK: Helpers
 
     private func makeModel() -> AppModel {
