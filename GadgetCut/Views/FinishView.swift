@@ -32,7 +32,7 @@ struct FinishView: View {
     }
 
     private enum FinishTab: String, CaseIterable, Identifiable {
-        case style, script, voice, bgm, io
+        case style, script, voice, bgm, io, export
         var id: String { rawValue }
         var localizationKey: String { "finish.tab.\(rawValue)" }
         var icon: String {
@@ -42,6 +42,7 @@ struct FinishView: View {
             case .voice: return "mic"
             case .bgm: return "music.note"
             case .io: return "film"
+            case .export: return "square.and.arrow.down"
             }
         }
     }
@@ -737,6 +738,7 @@ struct FinishView: View {
                 case .voice: voicePanel
                 case .bgm: bgmPanel
                 case .io: ioPanel
+                case .export: exportPanel
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -1561,51 +1563,55 @@ struct FinishView: View {
     }
 
     private var ioPanel: some View {
-        // Muse plans add a variable-length description-points card below the
-        // intro/outro row. The footer has a fixed height, so the panel scrolls
-        // instead of overflowing over the transport bar.
+        ScrollView {
+            HStack(alignment: .top, spacing: 14) {
+                ioCard(title: model.t("finish.io.intro"), asset: model.project?.intro) {
+                    pickIntroOutro(isIntro: true)
+                }
+                ioCard(title: model.t("finish.io.outro"), asset: model.project?.outro) {
+                    pickIntroOutro(isIntro: false)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionLabel(text: model.t("finish.io.length"))
+                    Toggle(model.t("finish.io.enabled"), isOn: Binding(get: { model.settingsStore.settings.useIntroOutro }, set: { model.settingsStore.settings.useIntroOutro = $0 }))
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text2)
+                    Hint(text: model.t("finish.io.note"), size: 8.5)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Export extras and the Muse description-point opt-ins live together in
+    /// their own tab: both only affect the files generated alongside the video.
+    private var exportPanel: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top, spacing: 14) {
-                    ioCard(title: model.t("finish.io.intro"), asset: model.project?.intro) {
-                        pickIntroOutro(isIntro: true)
+                VStack(alignment: .leading, spacing: 5) {
+                    SectionLabel(text: model.t("finish.io.extras"))
+                    Toggle(model.t("finish.io.srt"), isOn: Binding(get: { model.settingsStore.settings.exportSRT }, set: { model.settingsStore.settings.exportSRT = $0 }))
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text2)
+                    Toggle(model.t("finish.io.description"), isOn: Binding(get: { model.settingsStore.settings.exportDescription }, set: { model.settingsStore.settings.exportDescription = $0 }))
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text2)
+                    Toggle(model.t("finish.io.thumbnail"), isOn: Binding(get: { model.settingsStore.settings.exportThumbnail }, set: { model.settingsStore.settings.exportThumbnail = $0 }))
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text2)
+                    AppButton(title: model.t("finish.io.thumbnailStudio"), systemName: "photo.on.rectangle.angled", compact: true) {
+                        showThumbnailStudio = true
                     }
-                    ioCard(title: model.t("finish.io.outro"), asset: model.project?.outro) {
-                        pickIntroOutro(isIntro: false)
-                    }
-                    VStack(alignment: .leading, spacing: 6) {
-                        SectionLabel(text: model.t("finish.io.length"))
-                        Toggle(model.t("finish.io.enabled"), isOn: Binding(get: { model.settingsStore.settings.useIntroOutro }, set: { model.settingsStore.settings.useIntroOutro = $0 }))
-                            .toggleStyle(.checkbox)
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.text2)
-                        Hint(text: model.t("finish.io.note"), size: 8.5)
-                        Spacer()
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 5) {
-                        SectionLabel(text: model.t("finish.io.extras"))
-                        Toggle(model.t("finish.io.srt"), isOn: Binding(get: { model.settingsStore.settings.exportSRT }, set: { model.settingsStore.settings.exportSRT = $0 }))
-                            .toggleStyle(.checkbox)
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.text2)
-                        Toggle(model.t("finish.io.description"), isOn: Binding(get: { model.settingsStore.settings.exportDescription }, set: { model.settingsStore.settings.exportDescription = $0 }))
-                            .toggleStyle(.checkbox)
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.text2)
-                        Toggle(model.t("finish.io.thumbnail"), isOn: Binding(get: { model.settingsStore.settings.exportThumbnail }, set: { model.settingsStore.settings.exportThumbnail = $0 }))
-                            .toggleStyle(.checkbox)
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.text2)
-                        AppButton(title: model.t("finish.io.thumbnailStudio"), systemName: "photo.on.rectangle.angled", compact: true) {
-                            showThumbnailStudio = true
-                        }
-                        Hint(text: model.t("finish.io.extras.note"), size: 8.5)
-                            .help(model.t("export.aspect.output")
-                                .replacingOccurrences(of: "{path}", with: exportFolderDisplay))
-                        Spacer()
-                    }
-                    .frame(width: 190, alignment: .leading)
+                    Hint(text: model.t("finish.io.extras.note"), size: 8.5)
+                        .help(model.t("export.aspect.output")
+                            .replacingOccurrences(of: "{path}", with: exportFolderDisplay))
+                    Spacer()
                 }
                 if let project = model.project,
                    let points = project.descriptionPoints,

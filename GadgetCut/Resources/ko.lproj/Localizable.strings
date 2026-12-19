@@ -623,6 +623,7 @@
 "finish.tab.voice" = "음성";
 "finish.tab.bgm" = "음악";
 "finish.tab.io" = "인트로·아웃트로";
+"finish.tab.export" = "내보내기";
 
 /* Settings */
 "settings.tab.general" = "일반";

@@ -623,6 +623,7 @@
 "finish.tab.voice" = "Voice";
 "finish.tab.bgm" = "Music";
 "finish.tab.io" = "Intro / Outro";
+"finish.tab.export" = "Export";
 
 /* Settings */
 "settings.tab.general" = "General";
