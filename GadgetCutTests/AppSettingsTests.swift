@@ -108,4 +108,33 @@ final class AppSettingsTests: XCTestCase {
 
         XCTAssertEqual(decoded, original)
     }
+
+    /// Intro/outro files live per ratio, so one slot must never leak into the
+    /// other three when the user only changes one.
+    func testIntroOutroPathsAreIndependentPerAspect() {
+        var settings = AppSettings()
+        settings.setIntroOutroPath("/tmp/169-intro.mov", for: .landscape, isIntro: true)
+        settings.setIntroOutroPath("/tmp/916-outro.mov", for: .portrait, isIntro: false)
+
+        XCTAssertEqual(settings.introOutroPath(for: .landscape, isIntro: true), "/tmp/169-intro.mov")
+        XCTAssertEqual(settings.introOutroPath(for: .portrait, isIntro: false), "/tmp/916-outro.mov")
+        XCTAssertEqual(settings.introOutroPath(for: .landscape, isIntro: false), "")
+        XCTAssertEqual(settings.introOutroPath(for: .portrait, isIntro: true), "")
+
+        settings.setIntroOutroPath("", for: .landscape, isIntro: true)
+        XCTAssertEqual(settings.introOutroPath(for: .landscape, isIntro: true), "")
+        XCTAssertEqual(settings.introOutroPath(for: .portrait, isIntro: false), "/tmp/916-outro.mov")
+    }
+
+    func testLegacyPayloadHasNoIntroOutroDefaults() throws {
+        let json = """
+        {"language":"ko"}
+        """.data(using: .utf8)!
+        let settings = try JSONDecoder().decode(AppSettings.self, from: json)
+
+        for aspect in Aspect.allCases {
+            XCTAssertEqual(settings.introOutroPath(for: aspect, isIntro: true), "")
+            XCTAssertEqual(settings.introOutroPath(for: aspect, isIntro: false), "")
+        }
+    }
 }

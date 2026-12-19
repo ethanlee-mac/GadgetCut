@@ -6,6 +6,12 @@ import UniformTypeIdentifiers
 
 struct ImportView: View {
     @EnvironmentObject private var model: AppModel
+    /// Regenerating would throw away every compose edit, so the CTA asks first
+    /// once a script already exists.
+    @State private var confirmRegenerate = false
+    /// When the confirmation is for a queued Muse plan, this holds its URL so
+    /// the destructive action imports the plan instead of the Pick source.
+    @State private var confirmMusePlanURL: URL?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -20,6 +26,40 @@ struct ImportView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        .confirmationDialog(
+            model.t("import.confirm.regenerate.title"),
+            isPresented: $confirmRegenerate,
+            titleVisibility: .visible
+        ) {
+            Button(model.t("import.confirm.regenerate.action"), role: .destructive) {
+                if let planURL = confirmMusePlanURL {
+                    confirmMusePlanURL = nil
+                    model.importShortsPlan(from: planURL)
+                } else {
+                    Task { await model.startFromImport() }
+                }
+            }
+            Button(model.t("import.confirm.keep")) {
+                confirmMusePlanURL = nil
+                model.keepEditsAndOpenCompose()
+            }
+            Button(model.t("common.cancel"), role: .cancel) {
+                confirmMusePlanURL = nil
+            }
+        } message: {
+            Text(model.t("import.confirm.regenerate.message"))
+        }
+    }
+
+    /// The queued plan waits for an explicit click. If the current project
+    /// already has a script, ask before replacing it, same as regeneration.
+    private func requestMusePlanImport(_ url: URL) {
+        if model.hasExistingScript {
+            confirmMusePlanURL = url
+            confirmRegenerate = true
+        } else {
+            model.importShortsPlan(from: url)
+        }
     }
 
     // MARK: Source panel
@@ -35,7 +75,7 @@ struct ImportView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let name = model.sourceName {
                         sourceCard(name: name)
-                        if let url = model.importProduct?.source.url, !url.isEmpty {
+                        if let url = model.importProduct?.source.productLink {
                             HStack(spacing: 4) {
                                 Image(systemName: "link").font(.system(size: 9)).foregroundStyle(Theme.text3)
                                 Text(url.replacingOccurrences(of: "https://", with: ""))
@@ -81,6 +121,31 @@ struct ImportView: View {
                     model.openRoundupPanel()
                 }
                 .help(model.t("import.roundup.help"))
+                AppButton(title: model.t("import.muse.selectFile"), systemName: "doc.text.magnifyingglass",
+                          kind: .ghost, compact: true, wide: true) {
+                    model.openMusePlanPanel()
+                }
+                .help(model.t("import.muse.selectFile.help"))
+                VStack(alignment: .leading, spacing: 3) {
+                    Hint(text: model.t("import.muse.roleHint"), size: 8.5)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 4) {
+                        Image(systemName: model.hasSourcePick ? "link" : "link.badge.plus")
+                            .font(.system(size: 8))
+                            .foregroundStyle(model.hasSourcePick ? Theme.success : Theme.text3)
+                        Text(model.t(model.hasSourcePick ? "import.muse.pickStatus.linked" : "import.muse.pickStatus.none"))
+                            .font(.system(size: 8.5))
+                            .foregroundStyle(Theme.text3)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                AppButton(title: model.t("import.button.sample"), systemName: "sparkles",
+                          kind: .ghost, compact: true, wide: true) {
+                    model.openSampleJSON()
+                }
+                .help(model.t("import.sample.help"))
             }
             .padding(10)
         }
@@ -110,6 +175,8 @@ struct ImportView: View {
             Spacer(minLength: 0)
             if let report = model.report, report.blockingCount > 0 {
                 Badge(text: "ERR", color: Theme.danger)
+            } else if model.project?.planSchema == ShortsPlanImportService.schemaValue {
+                Badge(text: "plan", color: Theme.cyan)
             } else {
                 Badge(text: "v2", color: Theme.success)
             }
@@ -142,14 +209,28 @@ struct ImportView: View {
 
     private var center: some View {
         VStack(spacing: 0) {
+            if let planURL = model.pendingMusePlanURL {
+                musePlanQueueCard(planURL)
+            }
             switch model.importPhase {
             case .empty:
                 emptyCenter
             case .loading(let progress, let message):
-                loadingCenter(progress: progress, message: message)
+                museStatusStrip(planKey: "import.muse.status.importing", color: Theme.cyan)
+                // `importProgress` blends measured download counters into the
+                // phase's coarse placeholder, so the bar tracks real work.
+                loadingCenter(progress: model.mediaLibrary.downloadStats == nil ? progress : model.importProgress, message: message)
             case .failed(let error):
+                museStatusStrip(
+                    planKey: "import.muse.status.failed",
+                    color: Theme.danger,
+                    force: error.code.hasPrefix("E-IMP-PLAN")
+                )
                 errorCenter(error)
             case .ready:
+                if model.project?.planSchema == ShortsPlanImportService.schemaValue {
+                    museStatusStrip(planKey: "import.muse.status.done", color: Theme.success, force: true)
+                }
                 if let product = model.importProduct {
                     productCenter(product)
                 } else {
@@ -158,6 +239,94 @@ struct ImportView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onDrop(of: [.fileURL, .json], isTargeted: nil) { providers in
+            handleDrop(providers)
+        }
+    }
+
+    /// Compact status row for the Muse plan import (queued → importing → done/failed).
+    /// Normal Pick imports (`force == false`, no plan URL) stay clean.
+    private func museStatusStrip(planKey: String, color: Color, force: Bool = false) -> some View {
+        Group {
+            if force || model.pendingMusePlanURL != nil || model.sourcePlanURL != nil {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(color)
+                        .frame(width: 6, height: 6)
+                    Text(model.t(planKey))
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(color)
+                    if let planURL = model.sourcePlanURL ?? model.pendingMusePlanURL {
+                        Text(planURL.lastPathComponent)
+                            .font(.system(size: 8.5, design: .monospaced))
+                            .foregroundStyle(Theme.text3)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 6).fill(color.opacity(0.08)))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(color.opacity(0.2), lineWidth: 1))
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+            }
+        }
+    }
+
+    /// A detected or manually chosen Muse `shorts_plan.json` waits here until
+    /// the explicit import click; nothing is applied while it is queued.
+    private func musePlanQueueCard(_ url: URL) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "doc.text.magnifyingglass")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.cyan)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(model.t("import.muse.detected.title"))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text(url.lastPathComponent)
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundStyle(Theme.text3)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Badge(text: "PLAN", color: Theme.cyan)
+            }
+            Text(model.t("import.muse.detected.subtitle"))
+                .font(.system(size: 9.5))
+                .foregroundStyle(Theme.text3)
+            if model.pendingMuseReviewAvailable {
+                HStack(spacing: 8) {
+                    Toggle("", isOn: Binding(
+                        get: { model.attachMuseReview },
+                        set: { model.setMuseReviewAttached($0) }
+                    ))
+                    .toggleStyle(AppToggleStyle())
+                    .labelsHidden()
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(model.t("import.muse.review.attach"))
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.text2)
+                        if let reviewName = model.pendingMuseReviewName {
+                            Text(reviewName)
+                                .font(.system(size: 9))
+                                .foregroundStyle(Theme.text3)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            AppButton(title: model.t("import.muse.importAction"), systemName: "square.and.arrow.down", kind: .primary, compact: true) {
+                requestMusePlanImport(url)
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.elevated))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.cyan.opacity(0.3), lineWidth: 1))
+        .padding(.horizontal, 18)
+        .padding(.top, 14)
     }
 
     private var emptyCenter: some View {
@@ -191,6 +360,12 @@ struct ImportView: View {
                 }
                 .padding(.top, 2)
                 Hint(text: model.t("import.roundup.help"), size: 9)
+                Text(model.t("import.muse.status.line")
+                    .replacingOccurrences(of: "{plan}", with: model.t(model.pendingMusePlanURL != nil ? "import.muse.status.planQueued" : "import.muse.status.noPlan"))
+                    .replacingOccurrences(of: "{pick}", with: model.t(model.hasSourcePick ? "import.muse.status.pickLinked" : "import.muse.status.noPick")))
+                    .font(.system(size: 9))
+                    .foregroundStyle(Theme.text3)
+                    .multilineTextAlignment(.center)
             }
             .padding(28)
             .background(
@@ -211,13 +386,11 @@ struct ImportView: View {
                 .padding(.bottom, 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onDrop(of: [.fileURL, .json], isTargeted: nil) { providers in
-            handleDrop(providers)
-        }
     }
 
     private func loadingCenter(progress: Double, message: String) -> some View {
-        VStack(spacing: 14) {
+        let thresholds: [Double] = [0.05, 0.10, 0.90, 0.92]
+        return VStack(spacing: 14) {
             HStack(spacing: 10) {
                 Spinner(size: 16)
                 VStack(alignment: .leading, spacing: 2) {
@@ -235,26 +408,153 @@ struct ImportView: View {
             }
             ThinProgress(value: progress)
             VStack(alignment: .leading, spacing: 7) {
-                loadingStep(model.t("import.loading.schema"), state: progress > 0.05 ? .done : .now)
-                loadingStep(model.t("import.loading.product"), state: progress > 0.1 ? .done : .now)
-                loadingStep(model.t("import.loading.media"), state: progress > 0.2 ? .done : .now)
-                loadingStep(model.t("import.loading.probe"), state: progress > 0.9 ? .done : .now)
+                loadingStep(model.t("import.loading.schema"), state: stepState(0, thresholds, progress))
+                loadingStep(model.t("import.loading.product"), state: stepState(1, thresholds, progress))
+                loadingStep(model.t("import.loading.media"), state: stepState(2, thresholds, progress))
+                loadingStep(model.t("import.loading.probe"), state: stepState(3, thresholds, progress))
             }
             .padding(.top, 2)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                ForEach(0..<8, id: \.self) { _ in
-                    RoundedRectangle(cornerRadius: 7)
-                        .fill(Color.white.opacity(0.04))
-                        .aspectRatio(16 / 10, contentMode: .fit)
-                }
+            if let stats = model.mediaLibrary.downloadStats, stats.total > 0 {
+                downloadPanel(stats)
             }
-            .padding(.top, 8)
         }
         .padding(18)
         .frame(maxWidth: 560)
         .background(RoundedRectangle(cornerRadius: 14).fill(Theme.elevated))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.stroke, lineWidth: 1))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func stepState(_ index: Int, _ thresholds: [Double], _ progress: Double) -> StepState {
+        if progress >= thresholds[index] { return .done }
+        let pending = thresholds.firstIndex { progress < $0 } ?? thresholds.count
+        return index == pending ? .now : .waiting
+    }
+
+    // MARK: Download panel
+
+    /// Real counters while media is coming down: per-kind counts, the current
+    /// file, transferred bytes, speed and an ETA. Everything is measured, so
+    /// the panel never shows invented percentages.
+    private func downloadPanel(_ stats: MediaDownloadStats) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text(model.t("import.download.title"))
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(Theme.text2)
+                    Spacer()
+                    Text("\(stats.finished)/\(stats.total)")
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundStyle(Theme.text2)
+                }
+                if stats.plannedImages > 0 {
+                    downloadRow(
+                        title: model.t("import.download.images"),
+                        systemName: "photo",
+                        done: stats.finishedImages,
+                        total: stats.plannedImages
+                    )
+                }
+                if stats.plannedVideos > 0 {
+                    downloadRow(
+                        title: model.t("import.download.videos"),
+                        systemName: "film",
+                        done: stats.finishedVideos,
+                        total: stats.plannedVideos
+                    )
+                }
+                HStack(spacing: 10) {
+                    if stats.bytesPerSecond > 0 {
+                        Text("\(byteText(Int64(stats.bytesPerSecond)))/s")
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundStyle(Theme.text3)
+                    }
+                    if let eta = stats.etaSeconds(at: context.date) {
+                        Text(model.t("import.download.eta")
+                            .replacingOccurrences(of: "{time}", with: durationText(eta)))
+                            .font(.system(size: 9))
+                            .foregroundStyle(Theme.text3)
+                    }
+                    Spacer()
+                    if stats.failed > 0 {
+                        Text(model.t("import.download.failed")
+                            .replacingOccurrences(of: "{n}", with: "\(stats.failed)"))
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Theme.danger)
+                    }
+                    if stats.reused > 0 {
+                        Text(model.t("import.download.reused")
+                            .replacingOccurrences(of: "{n}", with: "\(stats.reused)"))
+                            .font(.system(size: 9))
+                            .foregroundStyle(Theme.text3)
+                    }
+                }
+                if !stats.currentName.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(stats.currentName)
+                                .font(.system(size: 9, design: .monospaced))
+                                .foregroundStyle(Theme.text2)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer()
+                            if stats.currentExpected > 0 {
+                                Text("\(byteText(stats.currentBytes)) / \(byteText(stats.currentExpected))")
+                                    .font(.system(size: 8.5, design: .monospaced))
+                                    .foregroundStyle(Theme.text3)
+                            }
+                        }
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.white.opacity(0.06))
+                                Capsule()
+                                    .fill(Theme.cyan.opacity(0.8))
+                                    .frame(width: max(2, geo.size.width * stats.currentFraction))
+                            }
+                        }
+                        .frame(height: 2)
+                    }
+                }
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 9).fill(Theme.bg.opacity(0.5)))
+            .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.stroke, lineWidth: 1))
+        }
+    }
+
+    private func downloadRow(title: String, systemName: String, done: Int, total: Int) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: systemName)
+                .font(.system(size: 9))
+                .foregroundStyle(Theme.text3)
+                .frame(width: 12)
+            Text(title)
+                .font(.system(size: 9.5))
+                .foregroundStyle(Theme.text2)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.06))
+                    Capsule()
+                        .fill(done == total ? Theme.success.opacity(0.8) : Theme.accent.opacity(0.8))
+                        .frame(width: max(2, geo.size.width * Double(done) / Double(max(total, 1))))
+                }
+            }
+            .frame(height: 3)
+            Text("\(done)/\(total)")
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundStyle(done == total ? Theme.success : Theme.text3)
+                .frame(width: 40, alignment: .trailing)
+        }
+    }
+
+    private func byteText(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    private func durationText(_ seconds: TimeInterval) -> String {
+        Duration.seconds(max(0, Int(seconds.rounded())))
+            .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
     }
 
     private enum StepState { case done, now, waiting }
@@ -316,7 +616,13 @@ struct ImportView: View {
                 .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.stroke, lineWidth: 1))
                 HStack(spacing: 8) {
                     AppButton(title: model.t("import.error.retry"), systemName: "arrow.clockwise", kind: .primary) {
-                        model.openJSONPanel()
+                        if let planURL = model.pendingMusePlanURL {
+                            requestMusePlanImport(planURL)
+                        } else if model.project?.planSchema == ShortsPlanImportService.schemaValue {
+                            model.reloadSource()
+                        } else {
+                            model.openJSONPanel()
+                        }
                     }
                     AppButton(title: model.t("toolbar.debug"), systemName: "ladybug", kind: .ghost) {
                         model.showDebugPanel = true
@@ -338,7 +644,9 @@ struct ImportView: View {
                 roundupStrip
             }
             productHeader(product)
-            if product.lowResolutionCount > 0 || product.media.contains(where: \.suspectedWrongProduct) {
+            if product.lowResolutionCount > 0
+                || product.media.contains(where: \.suspectedWrongProduct)
+                || BrollPlanner.footage(in: product).isThin {
                 warningStrip(product)
             }
             mediaSection(product)
@@ -437,7 +745,7 @@ struct ImportView: View {
                 }
             }
             Spacer(minLength: 8)
-            if let url = product.source.url, let link = URL(string: url) {
+            if let url = product.source.productLink, let link = URL(string: url) {
                 AppButton(title: model.t("import.openSource"), systemName: "arrow.up.right", compact: true) {
                     NSWorkspace.shared.open(link)
                 }
@@ -448,7 +756,9 @@ struct ImportView: View {
     }
 
     private func warningStrip(_ product: Product) -> some View {
-        HStack(spacing: 7) {
+        let skipLowRes = model.settingsStore.settings.skipLowResolution
+        let footage = BrollPlanner.footage(in: product)
+        return HStack(spacing: 7) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 10))
                 .foregroundStyle(Theme.warning)
@@ -456,15 +766,21 @@ struct ImportView: View {
                 Text(model.t("import.warn.lowRes.title").replacingOccurrences(of: "{n}", with: "\(product.lowResolutionCount)"))
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(Color(hex: 0xD9C76B))
+                Text(model.t(skipLowRes ? "import.warn.lowRes.detail" : "import.warn.lowRes.kept"))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Theme.text2)
             }
             if product.media.contains(where: \.suspectedWrongProduct) {
                 Text(model.t("import.warn.wrongProduct.short"))
                     .font(.system(size: 10.5))
                     .foregroundStyle(Color(hex: 0xD9C76B))
             }
-            Text(model.t("import.warn.lowRes.detail"))
-                .font(.system(size: 10.5))
-                .foregroundStyle(Theme.text2)
+            if footage.isThin {
+                Text(model.t(footage.isMissing ? "import.warn.video.none" : "import.warn.video.short")
+                    .replacingOccurrences(of: "{s}", with: "\(Int(footage.totalSeconds.rounded()))"))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Theme.text2)
+            }
             Spacer()
         }
         .padding(.horizontal, 12)
@@ -475,6 +791,10 @@ struct ImportView: View {
     }
 
     @State private var mediaFilter: MediaFilter = .all
+    /// Card tap opens the full-size preview; the check badge keeps toggling use.
+    @State private var previewTarget: MediaPreviewTarget?
+    /// Highlight follows the pointer while files or a picture hover the grid.
+    @State private var isMediaDropTarget = false
 
     private enum MediaFilter: String, CaseIterable {
         case all, images, videos
@@ -501,7 +821,14 @@ struct ImportView: View {
                 )
                 .frame(width: 150)
                 Spacer()
-                if product.media.contains(where: { $0.status == .pending }) {
+                if let stats = model.mediaLibrary.downloadStats, stats.total > 0 {
+                    HStack(spacing: 4) {
+                        Spinner(size: 9)
+                        Text("\(model.t("import.media.downloading")) · \(stats.finished)/\(stats.total)")
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundStyle(Theme.text3)
+                    }
+                } else if product.media.contains(where: { $0.status == .pending }) {
                     HStack(spacing: 4) {
                         Spinner(size: 9)
                         Text(model.t("import.media.downloading"))
@@ -512,29 +839,144 @@ struct ImportView: View {
                 AppButton(title: model.t("import.media.selectAll"), kind: .ghost, compact: true) {
                     model.selectAllMedia()
                 }
+                AppButton(title: model.t("import.media.add"), systemName: "plus", kind: .ghost, compact: true) {
+                    model.pickMediaFiles(for: product.id)
+                }
+                .help(model.t("import.media.addHelp"))
             }
             .padding(.horizontal, 18)
             .padding(.bottom, 8)
             .padding(.top, 2)
 
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
-                    ForEach(filtered) { asset in
-                        mediaCard(asset)
+                if filtered.isEmpty {
+                    mediaEmptyState
+                } else {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+                        ForEach(filtered) { asset in
+                            mediaCard(asset)
+                        }
                     }
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 12)
                 }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 12)
             }
         }
+        .onDrop(
+            of: [UTType.fileURL, UTType.url, UTType.image],
+            isTargeted: $isMediaDropTarget
+        ) { providers in
+            receiveMediaDrop(providers, product: product)
+            return true
+        }
+        .overlay {
+            if isMediaDropTarget {
+                mediaDropOverlay
+            }
+        }
+        .sheet(item: $previewTarget) { target in
+            MediaPreviewSheet(model: model, assetID: target.id)
+        }
+    }
+
+    /// Keeps the drop area visible before anything has been added, so the grid
+    /// does not collapse to nothing on a product with an empty gallery.
+    private var mediaEmptyState: some View {
+        VStack(spacing: 5) {
+            Image(systemName: "photo.on.rectangle.angled")
+                .font(.system(size: 20))
+                .foregroundStyle(Theme.text3)
+            Text(model.t("import.media.empty"))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Theme.text2)
+            Text(model.t("import.media.emptyHint"))
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.text3)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 104)
+        .padding(.horizontal, 18)
+        .padding(.bottom, 12)
+    }
+
+    /// The listing body often has a better shot than the gallery. Dropping it
+    /// here adds it to this product instead of leaving the user with no way in.
+    private var mediaDropOverlay: some View {
+        RoundedRectangle(cornerRadius: 10)
+            .fill(Theme.cyan.opacity(0.10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(Theme.cyan.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            )
+            .overlay(alignment: .center) {
+                VStack(spacing: 5) {
+                    Image(systemName: "square.and.arrow.down.on.square")
+                        .font(.system(size: 22))
+                    Text(model.t("import.media.drop"))
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(model.t("import.media.dropHint"))
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text2)
+                }
+                .foregroundStyle(Theme.text)
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 12)
+            .allowsHitTesting(false)
+    }
+
+    /// Files win over links and links over bitmaps: a Finder drop is the exact
+    /// file, a page drop of an image address gives the full-resolution
+    /// original, and a bitmap is the fallback when the site offers nothing else.
+    private func receiveMediaDrop(_ providers: [NSItemProvider], product: Product) {
+        Task {
+            var additions: [MediaAddition] = []
+            for provider in providers {
+                if let url = await droppedURL(provider, type: .fileURL), url.isFileURL {
+                    additions.append(.file(url))
+                } else if let url = await droppedURL(provider, type: .url),
+                          let scheme = url.scheme?.lowercased(),
+                          scheme == "http" || scheme == "https" {
+                    additions.append(.remote(url))
+                } else if let data = await droppedImageData(provider) {
+                    additions.append(.image(data))
+                }
+            }
+            guard !additions.isEmpty else { return }
+            model.addMedia(additions, to: product.id)
+        }
+    }
+
+    private func droppedURL(_ provider: NSItemProvider, type: UTType) async -> URL? {
+        guard provider.hasItemConformingToTypeIdentifier(type.identifier) else { return nil }
+        guard let item = try? await provider.loadItem(forTypeIdentifier: type.identifier, options: nil) else { return nil }
+        if let url = item as? URL { return url }
+        if let url = item as? NSURL { return url as URL }
+        if let data = item as? Data { return URL(dataRepresentation: data, relativeTo: nil) }
+        if let text = item as? String { return URL(string: text) }
+        return nil
+    }
+
+    private func droppedImageData(_ provider: NSItemProvider) async -> Data? {
+        guard provider.canLoadObject(ofClass: NSImage.self) else { return nil }
+        let image: NSImage? = await withCheckedContinuation { continuation in
+            _ = provider.loadObject(ofClass: NSImage.self) { object, _ in
+                continuation.resume(returning: object as? NSImage)
+            }
+        }
+        guard let image,
+              let tiff = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff),
+              let png = bitmap.representation(using: .png, properties: [:]) else { return nil }
+        return png
     }
 
     private func mediaCard(_ asset: MediaAsset) -> some View {
         let selected = asset.isSelected
         let isWrong = asset.suspectedWrongProduct
         return Button {
-            model.toggleMedia(asset.id)
             model.selectedMediaID = asset.id
+            previewTarget = MediaPreviewTarget(id: asset.id)
         } label: {
             VStack(spacing: 0) {
                 ZStack(alignment: .topLeading) {
@@ -555,20 +997,28 @@ struct ImportView: View {
                     .clipped()
                     .opacity(isWrong ? 0.55 : 1)
 
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 13))
-                        .foregroundStyle(selected ? Theme.accent : Color.white.opacity(0.45))
-                        .background(Circle().fill(Color.black.opacity(0.4)))
-                        .padding(5)
+                    if asset.status == .downloading {
+                        let value = model.mediaLibrary.progress[asset.id] ?? 0
+                        ZStack {
+                            Color.black.opacity(0.55)
+                            VStack(spacing: 5) {
+                                Text("\(Int(value * 100))%")
+                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(.white)
+                                ThinProgress(value: value, color: Theme.cyan, height: 2.5)
+                                    .frame(width: 46)
+                            }
+                        }
+                    }
 
                     HStack {
                         Spacer()
-                        if asset.kind == .video {
+                        if asset.status == .failed {
+                            Badge(text: model.t("import.media.failedShort"), color: Theme.danger)
+                        } else if asset.kind == .video {
                             Badge(text: "MP4", color: Theme.cyan, filled: false)
                         } else if isWrong {
                             Badge(text: model.t("import.media.wrongShort"), color: Theme.danger)
-                        } else if asset.status == .failed {
-                            Badge(text: model.t("import.media.failedShort"), color: Theme.danger)
                         } else if asset.isLowResolution {
                             Badge(text: "LOW", color: Theme.warning)
                         }
@@ -625,6 +1075,37 @@ struct ImportView: View {
             )
         }
         .buttonStyle(.plain)
+        .overlay {
+            // A failed download is actionable: the tile says what happened and
+            // retries just this file over the same measured download path.
+            if asset.status == .failed, asset.remoteURL != nil {
+                VStack(spacing: 5) {
+                    Text(model.t("import.media.failedLong"))
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                    AppButton(title: model.t("import.media.retry"), systemName: "arrow.clockwise", compact: true) {
+                        model.retryMedia(asset.id)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 7)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.62)))
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            Button {
+                model.toggleMedia(asset.id)
+            } label: {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(selected ? Theme.accent : Color.white.opacity(0.55))
+                    .background(Circle().fill(Color.black.opacity(0.45)).padding(1))
+            }
+            .buttonStyle(.plain)
+            .padding(5)
+            .help(model.t(selected ? "import.media.unuse" : "import.media.use"))
+        }
         .help(asset.displayName)
     }
 
@@ -642,6 +1123,9 @@ struct ImportView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if let project = model.project, project.planSchema == ShortsPlanImportService.schemaValue {
+                        planSummaryCard(project)
+                    }
                     if let report = model.report {
                         scoreCard(report)
                         VStack(spacing: 0) {
@@ -662,12 +1146,22 @@ struct ImportView: View {
                     .font(.system(size: 9))
                     .foregroundStyle(Theme.text3)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                AppButton(title: model.t("import.button.generate"), systemName: "sparkles",
+                AppButton(title: model.t(model.hasExistingScript ? "import.button.regenerate" : "import.button.generate"),
+                          systemName: "sparkles",
                           kind: .primary, wide: true, keyboard: "⌘R",
                           disabled: !model.canContinue || model.step == .importStep && model.product == nil) {
-                    Task { await model.startFromImport() }
+                    if model.hasExistingScript {
+                        confirmRegenerate = true
+                    } else {
+                        Task { await model.startFromImport() }
+                    }
                 }
                 .disabled(!model.canContinue)
+                if model.canRestartFromSource {
+                    AppButton(title: model.t("menu.restartSource"), systemName: "arrow.counterclockwise", kind: .ghost, compact: true, wide: true) {
+                        model.requestRestartFromSource()
+                    }
+                }
                 AppButton(title: model.t("import.button.again"), kind: .ghost, compact: true, wide: true) {
                     model.openJSONPanel()
                 }
@@ -681,6 +1175,66 @@ struct ImportView: View {
         return model.t("import.check.sub")
             .replacingOccurrences(of: "{b}", with: "\(report.blockingCount)")
             .replacingOccurrences(of: "{w}", with: "\(report.warningCount)")
+    }
+
+    private func planSummaryCard(_ project: Project) -> some View {
+        let sceneCount = project.scenes.count
+        let layoutCount = project.scenes.filter { $0.layout != nil }.count
+        let mediaCount = project.scenes.filter { $0.mediaID != nil }.count
+        let keywordCount = project.scenes.filter { !($0.keyword ?? "").isEmpty }.count
+        let subtitleCount = project.scenes.filter { !($0.subtitle ?? "").isEmpty }.count
+        let mediaHintCount = project.scenes.filter { !($0.planMediaHint ?? "").isEmpty }.count
+        let reviewAttached = project.planReviewText != nil
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                SectionLabel(text: model.t("import.muse.summary.title"), color: Theme.cyan)
+                Spacer()
+                Badge(text: "plan v1", color: Theme.cyan)
+            }
+            Text(model.t("import.muse.summary.scenes")
+                .replacingOccurrences(of: "{n}", with: "\(sceneCount)"))
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.text2)
+            Text(model.t("import.muse.summary.layouts")
+                .replacingOccurrences(of: "{n}", with: "\(layoutCount)"))
+                .font(.system(size: 9.5))
+                .foregroundStyle(Theme.text3)
+            Text(model.t("import.muse.summary.media")
+                .replacingOccurrences(of: "{n}", with: "\(mediaCount)"))
+                .font(.system(size: 9.5))
+                .foregroundStyle(Theme.text3)
+            Text(model.t("import.muse.summary.fields")
+                .replacingOccurrences(of: "{kw}", with: "\(keywordCount)/\(sceneCount)")
+                .replacingOccurrences(of: "{sub}", with: "\(subtitleCount)/\(sceneCount)")
+                .replacingOccurrences(of: "{layout}", with: "\(layoutCount)/\(sceneCount)")
+                .replacingOccurrences(of: "{media}", with: "\(mediaHintCount)/\(sceneCount)"))
+                .font(.system(size: 9))
+                .foregroundStyle(Theme.text3)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(model.t("import.muse.summary.fields.learnMore"))
+            HStack(spacing: 4) {
+                Image(systemName: reviewAttached ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 9))
+                    .foregroundStyle(reviewAttached ? Theme.success : Theme.text3)
+                Text(model.t(reviewAttached ? "import.muse.summary.review.attached" : "import.muse.summary.review.none"))
+                    .font(.system(size: 9))
+                    .foregroundStyle(reviewAttached ? Theme.text2 : Theme.text3)
+            }
+            if !model.hasSourcePick {
+                Text(model.t("import.muse.noPickRef.message"))
+                    .font(.system(size: 9))
+                    .foregroundStyle(Theme.text3)
+                    .fixedSize(horizontal: false, vertical: true)
+                AppButton(title: model.t("import.muse.linkPick"), systemName: "link",
+                          kind: .standard, compact: true) {
+                    model.openPickLinkPanel()
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Theme.bg))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.cyan.opacity(0.3), lineWidth: 1))
     }
 
     private func scoreCard(_ report: ImportReport) -> some View {

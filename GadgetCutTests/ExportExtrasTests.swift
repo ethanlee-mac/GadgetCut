@@ -70,6 +70,59 @@ final class ExportExtrasTests: XCTestCase {
         XCTAssertFalse(text.contains("https://example.com/item"), "affiliate link should win")
     }
 
+    func testPurchaseLinkPrefersAffiliateThenOriginalThenCanonicalURL() throws {
+        var payload = PickPayload(
+            v: 2,
+            url: "https://example.com/short",
+            title: "QCY MeloBuds Pro",
+            images: [],
+            features: [],
+            videos: []
+        )
+        payload.originalUrl = "https://example.com/item/1005007259542837.html"
+        payload.affiliateUrl = "https://s.click.example.com/e/_c4oUQQtf"
+
+        XCTAssertEqual(
+            ExportExtras.purchaseLink(source: payload),
+            "https://s.click.example.com/e/_c4oUQQtf",
+            "affiliate link must replace the original marketplace link"
+        )
+
+        payload.affiliateUrl = nil
+        XCTAssertEqual(
+            ExportExtras.purchaseLink(source: payload),
+            "https://example.com/item/1005007259542837.html"
+        )
+
+        payload.originalUrl = nil
+        XCTAssertEqual(ExportExtras.purchaseLink(source: payload), "https://example.com/short")
+        XCTAssertNil(ExportExtras.purchaseLink(source: nil))
+    }
+
+    func testDescriptionUsesAffiliateLinkEvenWhenOriginalURLExists() throws {
+        var payload = PickPayload(
+            v: 2,
+            url: "https://ko.aliexpress.com/item/1005007259542837.html",
+            title: "QCY MeloBuds Pro ANC",
+            images: [],
+            features: [],
+            videos: []
+        )
+        payload.originalUrl = "https://ko.aliexpress.com/item/1005007259542837.html"
+        payload.affiliateUrl = " https://s.click.aliexpress.com/e/_c4oUQQtf "
+        let project = Project(
+            title: "QCY MeloBuds Pro ANC",
+            products: [Product(source: payload, media: [])],
+            scenes: []
+        )
+
+        let text = ExportExtras.description(project: project, language: .ko)
+
+        XCTAssertTrue(text.contains("구매 링크: https://s.click.aliexpress.com/e/_c4oUQQtf"), text)
+        XCTAssertFalse(text.contains("구매 링크: https://ko.aliexpress.com"), text)
+        XCTAssertTrue(text.contains("제휴 링크"))
+    }
+
     func testDescriptionPutsLinkBeforeLongTextAndOmitsDisclosureWithoutAffiliate() throws {
         var payload = PickPayload(
             v: 2,

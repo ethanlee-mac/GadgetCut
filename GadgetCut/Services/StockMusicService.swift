@@ -73,8 +73,10 @@ struct StockMusicService {
 
     func search(query: String, licenses: String = StockMusicService.defaultLicenses) async throws -> [Track] {
         var components = URLComponents(string: "https://api.openverse.org/v1/audio/")
+        // Anonymous requests accept at most 20 rows; anything larger is
+        // rejected with HTTP 401 even though the key is only needed above 20.
         var items: [URLQueryItem] = [
-            URLQueryItem(name: "page_size", value: "25")
+            URLQueryItem(name: "page_size", value: "20")
         ]
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
@@ -138,7 +140,39 @@ struct StockMusicService {
             try? FileManager.default.removeItem(at: destination)
         }
         try FileManager.default.moveItem(at: temporary, to: destination)
+        Self.writeSidecar(Sidecar(
+            title: track.title,
+            creator: track.creator,
+            license: track.licenseLabel,
+            provider: track.provider
+        ), for: destination)
         return destination
+    }
+
+    /// Creator and license for a downloaded track, stored next to the audio
+    /// file so the credit survives restarts and can be reused as BGM.
+    struct Sidecar: Codable, Equatable {
+        var title: String
+        var creator: String
+        var license: String
+        var provider: String
+    }
+
+    static func sidecarURL(for audioURL: URL) -> URL {
+        audioURL.deletingPathExtension().appendingPathExtension("json")
+    }
+
+    static func sidecar(for audioURL: URL) -> Sidecar? {
+        let url = sidecarURL(for: audioURL)
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(Sidecar.self, from: data)
+    }
+
+    static func writeSidecar(_ sidecar: Sidecar, for audioURL: URL) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(sidecar) else { return }
+        try? data.write(to: sidecarURL(for: audioURL), options: .atomic)
     }
 
     static func musicFolder() throws -> URL {

@@ -9,6 +9,11 @@ struct ComposeView: View {
     @State private var previewingSceneID: UUID?
     @State private var brollNotice: String?
     @State private var translationTarget: TranslationService.Target = .english
+    @State private var voiceAudition = VoicePreviewPlayer()
+    @State private var voiceAuditionTask: Task<Void, Never>?
+    @State private var auditionToken = 0
+    @State private var isPreparingAudition = false
+    @State private var showApplyAspectConfirm = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -21,6 +26,21 @@ struct ComposeView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        .confirmationDialog(
+            model.t("aspect.applyTitle").replacingOccurrences(of: "{r}", with: model.otherAspect.label),
+            isPresented: $showApplyAspectConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(
+                model.t("aspect.applyAction").replacingOccurrences(of: "{r}", with: model.otherAspect.label),
+                role: .destructive
+            ) {
+                model.applyCurrentEditsToOtherAspect()
+            }
+            Button(model.t("common.cancel"), role: .cancel) {}
+        } message: {
+            Text(model.t("aspect.applyMessage").replacingOccurrences(of: "{r}", with: model.otherAspect.label))
+        }
         .onAppear {
             // The title field is the first focusable control in this screen.
             // macOS would otherwise focus and select it on launch, so the next
@@ -28,6 +48,9 @@ struct ComposeView: View {
             DispatchQueue.main.async {
                 NSApp.keyWindow?.makeFirstResponder(nil)
             }
+        }
+        .onDisappear {
+            cancelVoiceAudition()
         }
     }
 
@@ -245,42 +268,210 @@ struct ComposeView: View {
     }
 
     private var generationCenter: some View {
-        VStack(spacing: 10) {
+        let progress = model.scriptProgress
+        return VStack(spacing: 11) {
             HStack(spacing: 10) {
                 Spinner(size: 16)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.t("compose.generating.title"))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.text)
-                    Text(model.t("compose.generating.sub"))
+                    Text(progress?.productLabel ?? model.t("compose.generating.sub"))
                         .font(.system(size: 10))
                         .foregroundStyle(Theme.text3)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
                 Spacer()
-                Text(model.settingsStore.settings.llmModel.isEmpty ? "—" : model.settingsStore.settings.llmModel)
+                Text(modelBadge(progress))
                     .font(.system(size: 8.5, design: .monospaced))
                     .foregroundStyle(Theme.text3)
+                    .lineLimit(1)
             }
-            ThinProgress(value: 0.42)
-            VStack(alignment: .leading, spacing: 7) {
-                genStep(model.t("compose.generating.step1"), state: .done)
-                genStep(model.t("compose.generating.step2"), state: .done)
-                genStep(model.t("compose.generating.step3"), state: .now)
-                genStep(model.t("compose.generating.step4"), state: .waiting)
-                genStep(model.t("compose.generating.step5"), state: .waiting)
+            if let progress {
+                TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                    VStack(spacing: 6) {
+                        HStack(spacing: 8) {
+                            Text(stageSummary(progress))
+                            Spacer()
+                            Text(timingText(progress, at: context.date))
+                        }
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundStyle(Theme.text2)
+                        ThinProgress(value: progress.fraction(at: context.date))
+                    }
+                }
+                stageChecklist(progress)
+                summaryBeatsView(progress)
+                Text(model.t(progress.hasMeasuredTiming
+                             ? "compose.generating.eta.measured"
+                             : "compose.generating.eta.first"))
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(Theme.text3)
+            } else {
+                ThinProgress(value: 0.05)
             }
             Text(model.t("compose.generating.note"))
                 .font(.system(size: 9))
                 .foregroundStyle(Theme.text3)
         }
         .padding(16)
-        .frame(maxWidth: 480)
+        .frame(maxWidth: 520)
         .background(RoundedRectangle(cornerRadius: 14).fill(Theme.elevated))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.stroke, lineWidth: 1))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private enum GenStepState { case done, now, waiting }
+    private func modelBadge(_ progress: ScriptProgress?) -> String {
+        if let progress, !progress.usedAI {
+            return model.t("compose.generating.local")
+        }
+        let name = progress?.modelName ?? model.settingsStore.settings.llmModel
+        return name.isEmpty ? "—" : name
+    }
+
+    /// Text for the current real pipeline stage, not a decorative fixed step.
+    private func stageSummary(_ progress: ScriptProgress) -> String {
+        switch progress.stage {
+        case .preparing:
+            return model.t("compose.generating.stage.prepare")
+        case .requesting(let attempt):
+            return String(
+                format: model.t(attempt > 1
+                                ? "compose.generating.stage.request.retry"
+                                : "compose.generating.stage.request.attempt"),
+                attempt
+            )
+        case .reviewing:
+            return model.t("compose.generating.stage.review")
+        case .repairing(let issues):
+            return String(format: model.t("compose.generating.stage.repair.active"), issues)
+        case .building:
+            return model.t("compose.generating.stage.build")
+        case .finished(let count):
+            return String(format: model.t("compose.generating.stage.finished"), count)
+        }
+    }
+
+    private func timingText(_ progress: ScriptProgress, at now: Date) -> String {
+        let elapsed = ScriptProgress.durationText(progress.elapsed(at: now))
+        let remaining = progress.expectedSeconds - progress.elapsed(at: now)
+        if remaining > 1 {
+            return String(
+                format: model.t("compose.generating.timing"),
+                elapsed,
+                ScriptProgress.durationText(remaining)
+            )
+        }
+        return String(format: model.t("compose.generating.timing.over"), elapsed)
+    }
+
+    private func stageChecklist(_ progress: ScriptProgress) -> some View {
+        let current = stageIndex(progress.stage)
+        return VStack(alignment: .leading, spacing: 6) {
+            genStep(model.t("compose.generating.stage.prepare"), state: stepState(0, current: current))
+            genStep(requestStepText(progress), state: stepState(1, current: current))
+            genStep(model.t("compose.generating.stage.review"), state: stepState(2, current: current))
+            genStep(repairStepText(progress), state: repairState(progress, current: current))
+            genStep(model.t("compose.generating.stage.build"), state: stepState(4, current: current))
+        }
+    }
+
+    private static let repairStepIndex = 3
+
+    /// The repair request only happens when the quality gate finds weak lines.
+    /// Saying "done" when it never ran would be a lie, so a passed review shows
+    /// it as skipped.
+    private func repairState(_ progress: ScriptProgress, current: Int) -> GenStepState {
+        if current == Self.repairStepIndex { return .now }
+        if current > Self.repairStepIndex {
+            return progress.didRepair ? .done : .skipped
+        }
+        return .waiting
+    }
+
+    private func repairStepText(_ progress: ScriptProgress) -> String {
+        if case .repairing(let issues) = progress.stage {
+            return String(format: model.t("compose.generating.stage.repair.active"), issues)
+        }
+        if stageIndex(progress.stage) > Self.repairStepIndex, !progress.didRepair {
+            return model.t("compose.generating.stage.repair.skipped")
+        }
+        return model.t("compose.generating.stage.repair")
+    }
+
+    private func stageIndex(_ stage: ScriptProgress.Stage) -> Int {
+        switch stage {
+        case .preparing: return 0
+        case .requesting: return 1
+        case .reviewing: return 2
+        case .repairing: return 3
+        case .building: return 4
+        case .finished: return 5
+        }
+    }
+
+    private func stepState(_ index: Int, current: Int) -> GenStepState {
+        if index < current { return .done }
+        if index == current { return .now }
+        return .waiting
+    }
+
+    private func requestStepText(_ progress: ScriptProgress) -> String {
+        if case .requesting(let attempt) = progress.stage, attempt > 1 {
+            return String(format: model.t("compose.generating.stage.request.retry"), attempt)
+        }
+        return model.t("compose.generating.stage.request")
+    }
+
+    private func summaryBeatsView(_ progress: ScriptProgress) -> some View {
+        let shown = Array(progress.summaryBeats.prefix(4))
+        let expectedScenes = progress.summaryBeats.count + 3
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(model.t("compose.generating.beats.title"))
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(Theme.text2)
+                Spacer()
+                if !progress.summaryBeats.isEmpty {
+                    Text(String(format: model.t("compose.generating.beats.scenes"), expectedScenes))
+                        .font(.system(size: 8.5, design: .monospaced))
+                        .foregroundStyle(Theme.text3)
+                }
+            }
+            if shown.isEmpty {
+                Text(model.t("compose.generating.beats.empty"))
+                    .font(.system(size: 9))
+                    .foregroundStyle(Theme.text3)
+            } else {
+                ForEach(Array(shown.enumerated()), id: \.offset) { _, beat in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "checkmark.circle")
+                            .font(.system(size: 8))
+                            .foregroundStyle(Theme.accent)
+                        Text(beat)
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(Theme.text2)
+                            .lineLimit(1)
+                    }
+                }
+                if progress.summaryBeats.count > shown.count {
+                    Text(String(
+                        format: model.t("compose.generating.beats.more"),
+                        progress.summaryBeats.count - shown.count
+                    ))
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(Theme.text3)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(9)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Theme.bg))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.stroke, lineWidth: 1))
+    }
+
+    private enum GenStepState { case done, now, waiting, skipped }
 
     private func genStep(_ text: String, state: GenStepState) -> some View {
         HStack(spacing: 7) {
@@ -289,13 +480,16 @@ struct ComposeView: View {
                 case .done: Image(systemName: "checkmark").foregroundStyle(Theme.success)
                 case .now: Spinner(size: 10)
                 case .waiting: Image(systemName: "clock").foregroundStyle(Theme.text3)
+                case .skipped: Image(systemName: "minus").foregroundStyle(Theme.text3)
                 }
             }
             .font(.system(size: 10))
             .frame(width: 12)
             Text(text)
                 .font(.system(size: 10))
-                .foregroundStyle(state == .waiting ? Theme.text3 : (state == .now ? Theme.text : Theme.text2))
+                .foregroundStyle(state == .waiting || state == .skipped
+                                 ? Theme.text3
+                                 : (state == .now ? Theme.text : Theme.text2))
         }
     }
 
@@ -495,6 +689,14 @@ struct ComposeView: View {
             .buttonStyle(.plain)
             .help(model.t("compose.transport.playAll"))
 
+            if model.isPreparingVoicePreview {
+                ProgressView()
+                    .controlSize(.mini)
+                    .scaleEffect(0.7)
+                    .frame(width: 14, height: 14)
+                    .help(model.t("compose.transport.voicePreparing"))
+            }
+
             Button {
                 model.playScene(scene.id)
             } label: {
@@ -563,7 +765,7 @@ struct ComposeView: View {
                 Text(model.t("compose.scene.label").replacingOccurrences(of: "{n}", with: String(format: "%02d", (model.selectedSceneIndex ?? 0) + 1)))
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                Text("\(scene.text.count) / 80")
+                Text("\(scene.text.count) / \(NarrationText.scriptLimit)")
                     .font(.system(size: 8.5, design: .monospaced))
                     .foregroundStyle(Theme.text3)
                 Spacer()
@@ -595,11 +797,38 @@ struct ComposeView: View {
                     get: { scene.text },
                     set: { model.updateSceneText(scene.id, text: $0) }
                 ),
-                maxLength: 80
+                maxLength: NarrationText.scriptLimit
             )
             .padding(.horizontal, 7)
             .frame(height: 52)
             .background(RoundedRectangle(cornerRadius: 6).fill(Theme.bg.opacity(0.55)))
+
+            HStack(spacing: 6) {
+                Text(model.t("compose.caption.label"))
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(Theme.text3)
+                Text("\(scene.captionText.count) / \(NarrationText.captionLimit)")
+                    .font(.system(size: 8.5, design: .monospaced))
+                    .foregroundStyle(Theme.text3)
+                Spacer()
+                Text(model.t("compose.caption.hint"))
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(Theme.text3)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 5)
+
+            SceneTextEditor(
+                text: Binding(
+                    get: { scene.captionText },
+                    set: { model.updateSceneSubtitle(scene.id, subtitle: $0) }
+                ),
+                maxLength: NarrationText.captionLimit
+            )
+            .padding(.horizontal, 7)
+            .frame(height: 34)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.bg.opacity(0.4)))
 
             HStack(spacing: 4) {
                 Image(systemName: "return")
@@ -688,19 +917,55 @@ struct ComposeView: View {
         }
     }
 
+    /// Last earlier scene that already uses this clip, so the trim panel can
+    /// offer "continue from there" instead of replaying the same seconds.
+    private func previousSceneUsingSameMedia(_ scene: Scene) -> Int? {
+        guard let scenes = model.project?.scenes,
+              let index = scenes.firstIndex(where: { $0.id == scene.id }),
+              let mediaID = scene.mediaID else { return nil }
+        return scenes[..<index].lastIndex(where: { $0.mediaID == mediaID })
+    }
+
+    /// Scene numbers that share this clip, shown on the picker tile. Nil when
+    /// the clip is used once, which is the common case.
+    private func sceneUsage(_ asset: MediaAsset) -> String? {
+        let numbers = model.scenes.enumerated().compactMap { index, scene in
+            scene.mediaID == asset.id ? index + 1 : nil
+        }
+        guard numbers.count > 1 else { return nil }
+        return numbers.map(String.init).joined(separator: "·")
+    }
+
     private var inspector: some View {
         Panel(width: Metrics.rightPanel) {
             PanelHeader(
                 title: model.t("compose.inspector.title"),
                 subtitle: inspectorSubtitle
             ) {
-                IconButton(systemName: "gearshape", help: model.t("toolbar.settings")) {}
-                    .disabled(true)
+                EmptyView()
             }
 
             if let scene = model.selectedScene {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                SectionLabel(text: model.t("aspect.section"))
+                                Spacer()
+                                Badge(text: model.t("finish.inspector.aspectOnly")
+                                    .replacingOccurrences(of: "{r}", with: model.aspect.label), color: Theme.cyan)
+                            }
+                            AppButton(
+                                title: model.t("aspect.applyButton").replacingOccurrences(of: "{r}", with: model.otherAspect.label),
+                                systemName: "doc.on.doc",
+                                compact: true,
+                                wide: true
+                            ) {
+                                showApplyAspectConfirm = true
+                            }
+                            Hint(text: model.t("aspect.applyHint").replacingOccurrences(of: "{r}", with: model.otherAspect.label), size: 9)
+                        }
+
                         VStack(alignment: .leading, spacing: 6) {
                             SectionLabel(text: model.t("compose.inspector.kind"))
                             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 4) {
@@ -721,19 +986,58 @@ struct ComposeView: View {
                             }
                         }
 
+                        VStack(alignment: .leading, spacing: 6) {
+                            SectionLabel(text: model.t("compose.inspector.layout"))
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 4) {
+                                layoutChip(title: model.t("layout.none"), selected: scene.layout == nil) {
+                                    model.updateSceneLayout(scene.id, layout: nil)
+                                }
+                                ForEach(SceneLayout.allCases) { layout in
+                                    layoutChip(title: model.t(layout.localizationKey), selected: scene.layout == layout) {
+                                        model.updateSceneLayout(scene.id, layout: layout)
+                                    }
+                                }
+                            }
+                            Hint(text: layoutHint(scene.layout), size: 9)
+                        }
+
+                        if let variants = model.project?.variants {
+                            if scene.effectiveRole == .hook, variants.hooks.count > 1 {
+                                variantSection(
+                                    title: model.t("compose.inspector.variantHook"),
+                                    values: variants.hooks,
+                                    selected: variants.selectedHook
+                                ) { index in
+                                    model.selectVariant(hookIndex: index)
+                                }
+                            } else if scene.effectiveRole == .cta, variants.ctas.count > 1 {
+                                variantSection(
+                                    title: model.t("compose.inspector.variantCTA"),
+                                    values: variants.ctas,
+                                    selected: variants.selectedCTA
+                                ) { index in
+                                    model.selectVariant(ctaIndex: index)
+                                }
+                            }
+                        }
+
                         mediaPicker(scene)
 
                         heroScaleControl(scene)
 
                         VStack(alignment: .leading, spacing: 6) {
                             SectionLabel(text: model.t("compose.inspector.motion"))
-                            SegmentedControl(
-                                items: MotionKind.allCases,
-                                title: { model.t($0.localizationKey) },
-                                selection: Binding(get: { scene.motion }, set: { model.updateSceneMotion(scene.id, motion: $0) }),
-                                compact: true
-                            )
-                            Hint(text: motionHint(scene.motion), size: 9)
+                            if let asset = mediaAsset(for: scene), asset.kind == .video {
+                                Hint(text: model.t("compose.inspector.motionVideo"), size: 9)
+                            } else {
+                                SegmentedControl(
+                                    items: MotionKind.allCases,
+                                    title: { model.t($0.localizationKey) },
+                                    selection: Binding(get: { scene.motion }, set: { model.updateSceneMotion(scene.id, motion: $0) }),
+                                    compact: true
+                                )
+                                Hint(text: motionHint(scene.motion), size: 9)
+                            }
                         }
 
                         VStack(alignment: .leading, spacing: 6) {
@@ -811,10 +1115,28 @@ struct ComposeView: View {
                                     }
                                     Spacer()
                                 }
+                                if previousSceneUsingSameMedia(scene) != nil {
+                                    AppButton(
+                                        title: model.t("compose.inspector.trimContinue"),
+                                        systemName: "arrow.uturn.right",
+                                        compact: true,
+                                        wide: true
+                                    ) {
+                                        model.continueMediaFromPrevious(scene.id)
+                                    }
+                                }
                                 Hint(text: model.t("compose.inspector.trimHint")
                                     .replacingOccurrences(of: "{total}", with: String(format: "%.1fs", asset.duration))
                                     .replacingOccurrences(of: "{start}", with: String(format: "%.1fs", start))
                                     .replacingOccurrences(of: "{end}", with: String(format: "%.1fs", min(asset.duration, start + scene.duration))), size: 9)
+                                if start + scene.duration > asset.duration + 0.05 {
+                                    Hint(
+                                        text: model.t("compose.inspector.trimExhausted")
+                                            .replacingOccurrences(of: "{t}", with: String(format: "%.1fs", start + scene.duration - asset.duration)),
+                                        color: Theme.warning,
+                                        size: 9
+                                    )
+                                }
                             }
                         }
 
@@ -857,9 +1179,7 @@ struct ComposeView: View {
                 HStack {
                     Hint(text: sceneListSubtitle, size: 9)
                     Spacer()
-                    Text(model.t("common.autosaved"))
-                        .font(.system(size: 9))
-                        .foregroundStyle(Theme.text3)
+                    SaveStatusBadge(state: model.saveState, translate: model.t, size: 9)
                 }
             }
             .padding(10)
@@ -873,9 +1193,78 @@ struct ComposeView: View {
         return "SCENE \(String(format: "%02d", index + 1)) · \(String(format: "%.1fs", scene.duration))"
     }
 
+    /// A/B chips for the hook or CTA beat. Selecting one rewrites the scene in
+    /// place so timing and media stay untouched.
+    private func variantSection(
+        title: String,
+        values: [String],
+        selected: Int,
+        onSelect: @escaping (Int) -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                SectionLabel(text: title)
+                Spacer()
+                Text("\(values.count)")
+                    .font(.system(size: 9, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Theme.text3)
+            }
+            VStack(spacing: 4) {
+                ForEach(Array(values.enumerated()), id: \.offset) { index, value in
+                    Button {
+                        onSelect(index)
+                    } label: {
+                        HStack(spacing: 7) {
+                            Text("\(index + 1)")
+                                .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(index == selected ? Theme.accent : Theme.text3)
+                                .frame(width: 14)
+                            Text(value)
+                                .font(.system(size: 10))
+                                .foregroundStyle(index == selected ? Theme.text : Theme.text2)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if index == selected {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .foregroundStyle(Theme.accent)
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(index == selected ? Theme.accent.opacity(0.10) : Color.black.opacity(0.2))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6)
+                                .stroke(index == selected ? Theme.accent.opacity(0.45) : Theme.stroke, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
     private func mediaPicker(_ scene: Scene) -> some View {
         let product = model.product(for: scene)
-        let media = Array(product?.media.filter { $0.status == .ready }.prefix(4) ?? [])
+        let ready = product?.media.filter { $0.status == .ready } ?? []
+        // Every ready source is offered here: the import screen only sets the
+        // default selection, and a scene must be able to switch to a source the
+        // user skipped there. Selected sources stay in front, and the current
+        // pick is hoisted above them.
+        var pool = ready.filter(\.isSelected) + ready.filter { !$0.isSelected }
+        if let id = scene.mediaID,
+           let index = pool.firstIndex(where: { $0.id == id }),
+           index > 0 {
+            pool.insert(pool.remove(at: index), at: 0)
+        }
+        // Every source must be reachable. The old 12-item cap silently hid
+        // newly added media at the end of a large gallery; the inspector
+        // scrolls, so the full list is fine here.
+        let media = pool
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 SectionLabel(text: model.t("compose.inspector.media"))
@@ -919,15 +1308,36 @@ struct ComposeView: View {
                             .frame(maxWidth: .infinity)
                             .aspectRatio(16 / 10, contentMode: .fit)
                             .clipped()
-                            Text(asset.kind == .video ? "MP4" : "\(asset.pixelWidth)²")
-                                .font(.system(size: 7.5, design: .monospaced))
-                                .foregroundStyle(Theme.text2)
-                                .padding(.horizontal, 3)
-                                .padding(.vertical, 1)
-                                .background(RoundedRectangle(cornerRadius: 2).fill(Color.black.opacity(0.55)))
-                                .padding(3)
+                            HStack(spacing: 3) {
+                                Text(asset.kind == .video ? "MP4" : "\(asset.pixelWidth)²")
+                                    .font(.system(size: 7.5, design: .monospaced))
+                                    .foregroundStyle(Theme.text2)
+                                    .padding(.horizontal, 3)
+                                    .padding(.vertical, 1)
+                                    .background(RoundedRectangle(cornerRadius: 2).fill(Color.black.opacity(0.55)))
+                                if let usage = sceneUsage(asset) {
+                                    Text("S\(usage)")
+                                        .font(.system(size: 7.5, design: .monospaced))
+                                        .foregroundStyle(Theme.cyan)
+                                        .padding(.horizontal, 3)
+                                        .padding(.vertical, 1)
+                                        .background(RoundedRectangle(cornerRadius: 2).fill(Color.black.opacity(0.55)))
+                                }
+                            }
+                            .padding(3)
                         }
                         .clipShape(RoundedRectangle(cornerRadius: 5))
+                        .overlay(alignment: .topTrailing) {
+                            if !asset.isSelected {
+                                Text(model.t("compose.inspector.mediaUnused"))
+                                    .font(.system(size: 7.5))
+                                    .foregroundStyle(Theme.text2)
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 1)
+                                    .background(RoundedRectangle(cornerRadius: 2).fill(Color.black.opacity(0.6)))
+                                    .padding(3)
+                            }
+                        }
                         .overlay(
                             RoundedRectangle(cornerRadius: 5)
                                 .stroke(scene.mediaID == asset.id ? Theme.accent.opacity(0.8) : Theme.stroke, lineWidth: scene.mediaID == asset.id ? 1.5 : 1)
@@ -997,7 +1407,187 @@ struct ComposeView: View {
         }
     }
 
+    private func layoutHint(_ layout: SceneLayout?) -> String {
+        guard let layout else { return model.t("layout.hint.none") }
+        return model.t(layout.hintKey)
+    }
+
+    private func layoutChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(selected ? Theme.text : Theme.text3)
+                .frame(maxWidth: .infinity)
+                .frame(height: 25)
+                .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.white.opacity(0.10) : Color.black.opacity(0.2)))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.stroke, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: Script footer
+
+    /// Project-level voice selection, kept in the always-visible footer so it
+    /// can be changed without selecting a scene. A project that never picked a
+    /// voice follows the app-wide active profile. Picking another voice starts
+    /// a short audition right away, so the choice can be judged by ear.
+    private var projectVoicePicker: some View {
+        let storedID = model.project?.voiceProfileID
+        let selectedID = model.voiceProfiles.contains(where: { $0.id == storedID }) ? storedID : nil
+        let current = model.settingsStore.settings.voiceProfile(id: selectedID)
+        return HStack(spacing: 6) {
+            Text(model.t("compose.voice.label"))
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(Theme.text3)
+            Menu {
+                Button {
+                    selectVoice(nil)
+                } label: {
+                    if selectedID == nil {
+                        Label(model.t("compose.voice.follow"), systemImage: "checkmark")
+                    } else {
+                        Text(model.t("compose.voice.follow"))
+                    }
+                }
+                Divider()
+                ForEach(model.voiceProfiles) { profile in
+                    Button {
+                        selectVoice(profile.id)
+                    } label: {
+                        if selectedID == profile.id {
+                            Label(profile.name, systemImage: "checkmark")
+                        } else {
+                            Text(profile.name)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "waveform")
+                    Text(current?.name ?? model.t("compose.voice.none"))
+                        .lineLimit(1)
+                        .fontWeight(.semibold)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 7, weight: .semibold))
+                }
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(selectedID == nil ? Theme.text2 : Theme.text)
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(selectedID == nil ? Theme.surface : Theme.accent.opacity(0.14))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(selectedID == nil ? Theme.stroke : Theme.accent.opacity(0.45), lineWidth: 1)
+                )
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .disabled(model.voiceProfiles.isEmpty)
+            .help(model.t("compose.voice.hint"))
+
+            voiceAuditionButton
+        }
+    }
+
+    /// Play/stop for the current voice and script. Preparing covers the model
+    /// warm-up so a slow first sample still reads as "working", not "dead".
+    private var voiceAuditionButton: some View {
+        Button {
+            toggleVoiceAudition(profileID: selectedVoiceProfileID)
+        } label: {
+            ZStack {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(voiceAudition.isPlaying ? Theme.accent.opacity(0.18) : Theme.surface)
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(voiceAudition.isPlaying ? Theme.accent.opacity(0.5) : Theme.stroke, lineWidth: 1)
+                if isPreparingAudition {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .scaleEffect(0.6)
+                } else {
+                    Image(systemName: voiceAudition.isPlaying ? "stop.fill" : "play.fill")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(voiceAudition.isPlaying ? Theme.accent : Theme.text2)
+                }
+            }
+            .frame(width: 26, height: 22)
+        }
+        .buttonStyle(.plain)
+        .disabled(auditionSampleText.isEmpty && !voiceAudition.isPlaying && !isPreparingAudition)
+        .help(model.t("compose.voice.audition"))
+    }
+
+    private var selectedVoiceProfileID: UUID? {
+        let storedID = model.project?.voiceProfileID
+        return model.voiceProfiles.contains(where: { $0.id == storedID }) ? storedID : nil
+    }
+
+    /// The selected line is the best sample; fall back to the first scene so the
+    /// button still works before a scene is picked, and to the test sentence for
+    /// an empty script.
+    private var auditionSampleText: String {
+        let sceneText = (model.selectedScene ?? model.scenes.first)?
+            .text
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return sceneText.isEmpty ? model.t("settings.voice.testSentence") : sceneText
+    }
+
+    private func selectVoice(_ id: UUID?) {
+        cancelVoiceAudition()
+        model.updateProjectVoiceProfile(id)
+        // Audition the new voice immediately; the model's project is already
+        // updated, but the id is passed explicitly so playback cannot race it.
+        toggleVoiceAudition(profileID: id)
+    }
+
+    private func cancelVoiceAudition() {
+        voiceAuditionTask?.cancel()
+        voiceAuditionTask = nil
+        isPreparingAudition = false
+        auditionToken &+= 1
+        voiceAudition.stop()
+    }
+
+    private func toggleVoiceAudition(profileID: UUID?) {
+        if voiceAudition.isPlaying || isPreparingAudition {
+            cancelVoiceAudition()
+            return
+        }
+        let text = auditionSampleText
+        guard !text.isEmpty else { return }
+        auditionToken &+= 1
+        let token = auditionToken
+        isPreparingAudition = true
+        voiceAuditionTask = Task { @MainActor in
+            defer {
+                // Only the latest attempt may clear shared state; a replaced
+                // task must not reset the button for the running one.
+                if auditionToken == token {
+                    isPreparingAudition = false
+                    voiceAuditionTask = nil
+                }
+            }
+            do {
+                let result = try await model.synthesizeVoiceSample(text: text, profileID: profileID)
+                try Task.checkCancellation()
+                voiceAudition.play(url: result.url)
+                model.logger.info(
+                    "Voice",
+                    "voice audition · \(result.engine.rawValue) · \(result.duration)s · fallback=\(result.usedFallback ? "yes" : "no")"
+                )
+            } catch is CancellationError {
+                // A stop or another voice took over.
+            } catch {
+                guard !Task.isCancelled else { return }
+                model.banner = (error as? AppError)
+                    ?? AppError(.audio, 99, messageKey: "error.audio.tts", detail: error.localizedDescription)
+                model.logger.warn("Voice", "voice audition failed: \(error.localizedDescription)")
+            }
+        }
+    }
 
     private var scriptFooter: some View {
         VStack(spacing: 0) {
@@ -1006,6 +1596,7 @@ struct ComposeView: View {
                 Badge(text: "\(model.scenes.count)", color: Theme.text2)
                 Hint(text: model.t("compose.script.hint"), size: 9)
                 Spacer()
+                projectVoicePicker
                 Text(String(format: "%.1fs", model.timeline.totalDuration))
                     .font(.system(size: 9, design: .monospaced))
                     .foregroundStyle(Theme.text3)

@@ -56,7 +56,8 @@ struct TranslationService {
         Translate every input line into \(target == .korean ? "Korean" : "English").
         Rules: keep product names, model numbers, prices and units as they are;
         keep one line per input line and the same order; do not add commentary;
-        do not number the lines; return only a JSON object.
+        write dimensions as spoken words (가로 11센티미터, 세로 11센티미터, 높이 5센티미터)
+        instead of the × symbol; do not number the lines; return only a JSON object.
         """
         let user = """
         Translate these \(speakable.count) lines into \(target == .korean ? "Korean" : "English").

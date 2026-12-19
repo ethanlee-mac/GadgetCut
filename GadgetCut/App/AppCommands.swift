@@ -41,6 +41,11 @@ struct AppCommands: Commands {
                 openProjectPanel()
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
+
+            Button(app.t("menu.library")) {
+                openWindow(id: "library")
+            }
+            .keyboardShortcut("l", modifiers: [.command, .shift])
         }
 
         CommandGroup(replacing: .saveItem) {
@@ -67,12 +72,17 @@ struct AppCommands: Commands {
             .keyboardShortcut("e", modifiers: .command)
             .disabled(!(session?.canExport ?? false))
 
-            Button(app.t("menu.exportWindow")) {
+            Button(exportQueueTitle) {
                 openWindow(id: "export")
             }
             .keyboardShortcut("e", modifiers: [.command, .shift])
 
             Divider()
+            Button(app.t("menu.restartSource")) {
+                session?.requestRestartFromSource()
+            }
+            .disabled(!(session?.canRestartFromSource ?? false))
+
             Button(app.t("menu.closeProject")) {
                 session?.resetToEmpty()
             }
@@ -94,6 +104,16 @@ struct AppCommands: Commands {
                 NSWorkspace.shared.activateFileViewerSelecting([DebugLogger.logFileURL])
             }
         }
+    }
+
+    /// Menu title for the export queue. The active count shows up in the menu
+    /// bar itself, so an export that outlives its document window is still
+    /// discoverable without opening anything.
+    private var exportQueueTitle: String {
+        let count = app.activeExportCount
+        guard count > 0 else { return app.t("menu.exportWindow") }
+        return app.t("menu.exportWindowActive")
+            .replacingOccurrences(of: "{n}", with: "\(count)")
     }
 
     /// Opens a saved project in its own document window.

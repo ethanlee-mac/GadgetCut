@@ -39,6 +39,17 @@ final class CaptionChunkerTests: XCTestCase {
         XCTAssertEqual(CaptionChunker.chunks(text: "a b c d e", wordsPerChunk: 99), ["a b c", "d e"])
     }
 
+    func testChunkStartMatchesCaptionSelection() {
+        let text = "one two three four"
+        // Character weights: one(3) two(3) three(5) four(4), total 15.
+        XCTAssertEqual(CaptionChunker.chunkStart(text: text, progress: 0.0, wordsPerChunk: 1), 0, accuracy: 0.0001)
+        XCTAssertEqual(CaptionChunker.chunkStart(text: text, progress: 0.21, wordsPerChunk: 1), 3.0 / 15.0, accuracy: 0.0001)
+        XCTAssertEqual(CaptionChunker.chunkStart(text: text, progress: 0.50, wordsPerChunk: 1), 6.0 / 15.0, accuracy: 0.0001)
+        XCTAssertEqual(CaptionChunker.chunkStart(text: text, progress: 1.0, wordsPerChunk: 1), 11.0 / 15.0, accuracy: 0.0001)
+        // A single chunk always starts at the beginning of the scene.
+        XCTAssertEqual(CaptionChunker.chunkStart(text: "하나", progress: 0.7, wordsPerChunk: 1), 0)
+    }
+
     func testOldSubtitleSettingsDecodeWithWordCaptionsOff() throws {
         let data = Data(#"{"styles":[],"positions":[]}"#.utf8)
         let settings = try JSONDecoder().decode(SubtitleSettings.self, from: data)

@@ -1,0 +1,31 @@
+{
+  "v": 2,
+  "originalUrl": "https://example.com/products/aurora-desk-lamp",
+  "marketplace": "example",
+  "title": "Aurora 데스크 램프",
+  "brand": "Aurora",
+  "priceText": "₩89,000",
+  "currency": "KRW",
+  "rating": "4.6",
+  "description": "금속 바디에 3단계 밝기와 무단계 색온도를 지원하는 책상 조명입니다. USB-C로 노트북과 함께 쓰기 좋고, 베이스가 낮아 모니터 아래에도 들어갑니다.",
+  "features": [
+    "3단계 밝기 조절",
+    "2700K–6500K 색온도",
+    "USB-C 전원 · 18W 패스스루",
+    "알루미늄 바디 780g"
+  ],
+  "images": [
+    "https://picsum.photos/seed/gadgetcut-lamp-1/1200/1200",
+    "https://picsum.photos/seed/gadgetcut-lamp-2/1200/1200",
+    "https://picsum.photos/seed/gadgetcut-lamp-3/1200/1200",
+    "https://picsum.photos/seed/gadgetcut-lamp-4/1200/1200",
+    "https://picsum.photos/seed/gadgetcut-lamp-5/1200/1200",
+    "https://picsum.photos/seed/gadgetcut-lamp-6/1200/1200",
+    "https://picsum.photos/seed/gadgetcut-lamp-7/1200/1200",
+    "https://picsum.photos/seed/gadgetcut-lamp-8/1200/1200"
+  ],
+  "videos": [
+    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"
+  ],
+  "hasVideoTag": true
+}

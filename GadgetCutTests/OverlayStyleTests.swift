@@ -84,9 +84,9 @@ final class OverlayStyleTests: XCTestCase {
         let top = try changedPixels(minimalFrame, bannerFrame, verticalRange: 0.02...0.32)
         XCTAssertGreaterThan(top, 500, "banner should replace the title/marketplace row")
 
-        // The caption and progress bar live below 0.60; neither may move.
+        // The caption and chapter rail live below 0.60; neither may move.
         let bottom = try changedPixels(minimalFrame, bannerFrame, verticalRange: 0.60...0.98)
-        XCTAssertEqual(bottom, 0, "banner mode must not move the caption")
+        XCTAssertEqual(bottom, 0, "banner mode must not move the caption or rail")
     }
 
     func testBannerHidesCounter() throws {

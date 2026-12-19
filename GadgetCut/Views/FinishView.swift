@@ -15,6 +15,9 @@ struct FinishView: View {
     @State private var presetName = ""
     @State private var presetNotice: String?
     @State private var showStockMusic = false
+    @State private var showThumbnailStudio = false
+    @State private var showApplyAspectConfirm = false
+    @State private var bgmDraft: BGMDraft?
 
     private enum VoiceStatus: Equatable {
         case idle
@@ -29,7 +32,7 @@ struct FinishView: View {
     }
 
     private enum FinishTab: String, CaseIterable, Identifiable {
-        case style, script, voice, bgm, io
+        case style, script, voice, bgm, io, export
         var id: String { rawValue }
         var localizationKey: String { "finish.tab.\(rawValue)" }
         var icon: String {
@@ -39,6 +42,7 @@ struct FinishView: View {
             case .voice: return "mic"
             case .bgm: return "music.note"
             case .io: return "film"
+            case .export: return "square.and.arrow.down"
             }
         }
     }
@@ -54,6 +58,21 @@ struct FinishView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        .confirmationDialog(
+            model.t("aspect.applyTitle").replacingOccurrences(of: "{r}", with: model.otherAspect.label),
+            isPresented: $showApplyAspectConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(
+                model.t("aspect.applyAction").replacingOccurrences(of: "{r}", with: model.otherAspect.label),
+                role: .destructive
+            ) {
+                model.applyCurrentEditsToOtherAspect()
+            }
+            Button(model.t("common.cancel"), role: .cancel) {}
+        } message: {
+            Text(model.t("aspect.applyMessage").replacingOccurrences(of: "{r}", with: model.otherAspect.label))
+        }
         .alert(model.t("finish.style.savePresetTitle"), isPresented: $showPresetSaveAlert) {
             TextField(model.t("finish.style.presetNamePlaceholder"), text: $presetName)
             Button(model.t("common.cancel"), role: .cancel) {
@@ -70,6 +89,29 @@ struct FinishView: View {
         }
         .sheet(isPresented: $showStockMusic) {
             StockMusicView()
+                .environmentObject(model)
+        }
+        .sheet(item: $bgmDraft) { draft in
+            BGMAttributionSheet(
+                fileName: URL(fileURLWithPath: draft.path).lastPathComponent,
+                title: draft.title,
+                creator: draft.creator,
+                license: draft.license,
+                allowsSkip: draft.isNew,
+                onSave: { title, creator, license in
+                    saveBGMDraft(draft, title: title, creator: creator, license: license)
+                },
+                onSkip: {
+                    saveBGMDraft(draft, title: "", creator: "", license: "")
+                },
+                onCancel: {
+                    bgmDraft = nil
+                }
+            )
+            .environmentObject(model)
+        }
+        .sheet(isPresented: $showThumbnailStudio) {
+            ThumbnailStudioView()
                 .environmentObject(model)
         }
     }
@@ -260,6 +302,11 @@ struct FinishView: View {
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(Theme.text2)
                         Badge(text: model.aspect.label, color: Theme.accent)
+                        Text(model.t("finish.preview.ratioHint"))
+                            .font(.system(size: 8.5))
+                            .foregroundStyle(Theme.text3)
+                            .lineLimit(1)
+                            .help(model.t("export.aspect.guidance"))
                         Spacer()
                         AppButton(title: model.t("finish.guides"), systemName: showGuides ? "eye.fill" : "eye", kind: .ghost, compact: true) {
                             showGuides.toggle()
@@ -328,6 +375,16 @@ struct FinishView: View {
         return min(max((model.playhead - timed.start) / max(timed.duration, 0.001), 0), 1)
     }
 
+    /// Project output folder (or the current default) with a `~` prefix,
+    /// so the export destination is visible before clicking Export.
+    private var exportFolderDisplay: String {
+        let path = model.project?.outputFolder ?? model.settingsStore.settings.outputFolder
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        if path == home { return "~" }
+        if path.hasPrefix(home + "/") { return "~/" + String(path.dropFirst(home.count + 1)) }
+        return path
+    }
+
     private var transport: some View {
         HStack(spacing: 8) {
             Button {
@@ -340,6 +397,13 @@ struct FinishView: View {
                     .background(Circle().fill(Color.white.opacity(0.08)))
             }
             .buttonStyle(.plain)
+            if model.isPreparingVoicePreview {
+                ProgressView()
+                    .controlSize(.mini)
+                    .scaleEffect(0.7)
+                    .frame(width: 14, height: 14)
+                    .help(model.t("compose.transport.voicePreparing"))
+            }
             Text(TimelineBuilder.timecode(model.playhead))
                 .font(.system(size: 9, design: .monospaced))
                 .foregroundStyle(Theme.text2)
@@ -373,36 +437,20 @@ struct FinishView: View {
                 Badge(text: model.t("finish.inspector.aspectOnly").replacingOccurrences(of: "{r}", with: model.aspect.label), color: Theme.cyan)
             }
 
-            if let project = model.project, let scene = model.selectedScene {
+            if let project = model.project, model.selectedScene != nil {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                SectionLabel(text: model.t("finish.inspector.preview"))
-                                Spacer()
-                                Text("OUTLINE \(Int(project.subtitle.style(for: model.aspect).outlineWidth)) · GAP \(Int(project.subtitle.style(for: model.aspect).outlineGap))")
-                                    .font(.system(size: 8, design: .monospaced))
-                                    .foregroundStyle(Theme.text3)
-                            }
-                            SubtitleMiniPreview(
-                                aspect: model.aspect,
-                                style: project.subtitle.style(for: model.aspect),
-                                position: model.subtitle_positionForPreview,
-                                text: scene.text,
-                                keyword: scene.keyword
-                            )
-                            .frame(height: model.aspect == .portrait ? 154 : 96)
-                            .frame(maxWidth: .infinity)
-                            HStack {
-                                Text(model.t("finish.inspector.at1080"))
-                                    .font(.system(size: 8.5))
-                                    .foregroundStyle(Theme.text3)
-                                Spacer()
-                                Text("\(Int(project.subtitle.style(for: model.aspect).fontSize))px")
-                                    .font(.system(size: 8.5, design: .monospaced))
-                                    .foregroundStyle(Theme.text2)
-                            }
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: "viewfinder")
+                                .font(.system(size: 10))
+                                .foregroundStyle(Theme.cyan)
+                            Text(model.t("finish.inspector.scopeNote"))
+                                .font(.system(size: 8.5))
+                                .foregroundStyle(Theme.text3)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.cyan.opacity(0.05)))
 
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
@@ -487,6 +535,24 @@ struct FinishView: View {
                             }
                         }
 
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                SectionLabel(text: model.t("aspect.section"))
+                                Spacer()
+                                Badge(text: model.t("finish.inspector.aspectOnly")
+                                    .replacingOccurrences(of: "{r}", with: model.aspect.label), color: Theme.cyan)
+                            }
+                            AppButton(
+                                title: model.t("aspect.applyButton").replacingOccurrences(of: "{r}", with: model.otherAspect.label),
+                                systemName: "doc.on.doc",
+                                compact: true,
+                                wide: true
+                            ) {
+                                showApplyAspectConfirm = true
+                            }
+                            Hint(text: model.t("aspect.applyHint").replacingOccurrences(of: "{r}", with: model.otherAspect.label), size: 9)
+                        }
+
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
                                 SectionLabel(text: model.t("finish.inspector.gap"), color: Color(hex: 0xD9C76B))
@@ -550,10 +616,65 @@ struct FinishView: View {
                         selection: $model.exportAspectChoice,
                         compact: true
                     )
+                    Text(model.t("export.aspect.guidance"))
+                        .font(.system(size: 8.5))
+                        .foregroundStyle(Theme.text3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 4) {
+                        Image(systemName: "folder")
+                            .font(.system(size: 8))
+                            .foregroundStyle(Theme.text3)
+                        Text(model.t("export.aspect.output")
+                            .replacingOccurrences(of: "{path}", with: exportFolderDisplay))
+                            .font(.system(size: 8.5, design: .monospaced))
+                            .foregroundStyle(Theme.text2)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: 0)
+                    }
+                    .help(model.t("export.aspect.outputHelp"))
+                }
+                if let variants = model.project?.variants,
+                   variants.combinations.count > 1 {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(isOn: Binding(
+                            get: { model.project?.variants?.exportAllCombinations ?? false },
+                            set: { model.setExportAllVariants($0) }
+                        )) {
+                            Text(model.t("export.variants.toggle"))
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(Theme.text2)
+                        }
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .tint(Theme.accent)
+                        Hint(
+                            text: model.t("export.variants.hint")
+                                .replacingOccurrences(of: "{n}", with: "\(variants.combinations.count)"),
+                            size: 8.5
+                        )
+                    }
+                    .padding(7)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Theme.accent.opacity(0.05)))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.accent.opacity(0.15), lineWidth: 1))
                 }
                 HStack(spacing: 6) {
-                    AppButton(title: model.t("finish.testPlayback"), systemName: "play", compact: true, wide: true) {
-                        model.togglePlayback()
+                    AppButton(
+                        title: model.isPreparingVoicePreview
+                            ? model.t("compose.transport.voicePreparing")
+                            : model.isPlaying
+                                ? model.t("finish.testPlayback.stop")
+                                : model.t("finish.testPlayback"),
+                        systemName: model.isPlaying ? "stop.fill" : "play.fill",
+                        compact: true,
+                        wide: true,
+                        disabled: model.scenes.isEmpty
+                    ) {
+                        if model.isPreparingVoicePreview {
+                            model.pause()
+                        } else {
+                            model.togglePlayback()
+                        }
                     }
                     AppButton(title: model.t("toolbar.export"), systemName: "square.and.arrow.down", kind: .primary, compact: true, wide: true, disabled: !model.canExport) {
                         model.startExport()
@@ -604,8 +725,7 @@ struct FinishView: View {
                     .buttonStyle(.plain)
                 }
                 Spacer()
-                Hint(text: model.t("common.autosaved"), size: 8.5)
-                Circle().fill(Theme.success).frame(width: 5, height: 5)
+                SaveStatusBadge(state: model.saveState, translate: model.t, size: 8.5)
             }
             .padding(.horizontal, 10)
             .frame(height: 31)
@@ -618,6 +738,7 @@ struct FinishView: View {
                 case .voice: voicePanel
                 case .bgm: bgmPanel
                 case .io: ioPanel
+                case .export: exportPanel
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -627,6 +748,7 @@ struct FinishView: View {
         .frame(height: Metrics.footerFinish)
         .background(Theme.surface)
         .overlay(alignment: .top) { Rectangle().fill(Theme.stroke).frame(height: 1) }
+        .clipped()
     }
 
     private var stylePanel: some View {
@@ -897,7 +1019,12 @@ struct FinishView: View {
 
     private var scriptPanel: some View {
         ScrollView {
-            LazyVStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let project = model.project,
+                   project.planHooks?.isEmpty == false || project.planCTAs?.isEmpty == false {
+                    museVariantReference(project)
+                }
+                LazyVStack(spacing: 0) {
                 ForEach(Array(model.scenes.enumerated()), id: \.element.id) { index, scene in
                     Button {
                         model.selectScene(scene.id)
@@ -911,9 +1038,15 @@ struct FinishView: View {
                                 .font(.system(size: 9))
                                 .foregroundStyle(Color(hexString: scene.kind.badgeColorHex) ?? Theme.text2)
                                 .frame(width: 58, alignment: .leading)
-                            Text(scene.text)
+                            Text(scene.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                ? model.t("finish.script.empty")
+                                : scene.text)
                                 .font(.system(size: 10.5))
-                                .foregroundStyle(model.selectedSceneID == scene.id ? Theme.text : Theme.text2)
+                                .foregroundStyle(
+                                    scene.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                        ? Theme.warning
+                                        : (model.selectedSceneID == scene.id ? Theme.text : Theme.text2)
+                                )
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Text(scene.keyword ?? "—")
@@ -931,6 +1064,81 @@ struct FinishView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                }
+                }
+            }
+        }
+    }
+
+    /// Muse hooks/CTAs stay reference-only until the user applies one. Applying
+    /// changes only that scene's wording; timing, media and other scenes stay.
+    private func museVariantReference(_ project: Project) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                SectionLabel(text: model.t("finish.muse.variants.title"))
+                Badge(text: model.t("finish.muse.badge"), color: Theme.accent)
+                Spacer()
+            }
+            Hint(text: model.t("finish.muse.variants.hint"), size: 8.5)
+                .fixedSize(horizontal: false, vertical: true)
+            if let hooks = project.planHooks, !hooks.isEmpty {
+                museVariantGroup(
+                    title: model.t("finish.muse.hooks"),
+                    items: hooks,
+                    isActive: { index, text in
+                        project.scenes.first(where: { $0.effectiveRole == .hook })?.text == text
+                            && project.variants?.selectedHook == index
+                    },
+                    apply: { model.applyMuseHook(at: $0) }
+                )
+            }
+            if let ctas = project.planCTAs, !ctas.isEmpty {
+                museVariantGroup(
+                    title: model.t("finish.muse.ctas"),
+                    items: ctas,
+                    isActive: { index, text in
+                        project.scenes.first(where: { $0.effectiveRole == .cta })?.text == text
+                            && project.variants?.selectedCTA == index
+                    },
+                    apply: { model.applyMuseCTA(at: $0) }
+                )
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: 860, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Theme.accent.opacity(0.09)))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.accent.opacity(0.4), lineWidth: 1))
+    }
+
+    private func museVariantGroup(
+        title: String,
+        items: [String],
+        isActive: @escaping (Int, String) -> Bool,
+        apply: @escaping (Int) -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.system(size: 8.5, weight: .semibold))
+                .foregroundStyle(Theme.text3)
+            ForEach(Array(items.enumerated()), id: \.offset) { index, text in
+                HStack(spacing: 6) {
+                    Text("\(index + 1)")
+                        .font(.system(size: 8.5, design: .monospaced))
+                        .foregroundStyle(Theme.text3)
+                        .frame(width: 16, alignment: .leading)
+                    Text(text)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text2)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if isActive(index, text) {
+                        Badge(text: model.t("finish.muse.active"), color: Theme.success)
+                            .scaleEffect(0.85)
+                    }
+                    AppButton(title: model.t("finish.muse.apply"), systemName: "arrow.down.doc", kind: .standard, compact: true) {
+                        apply(index)
+                    }
+                    .help(model.t("finish.muse.apply.help"))
                 }
             }
         }
@@ -965,6 +1173,7 @@ struct FinishView: View {
                 HStack(spacing: 6) {
                     SectionLabel(text: model.t("finish.voice.playback"))
                     Spacer()
+                    projectVoiceMenu
                     Badge(
                         text: report.isReady
                             ? model.t("finish.voice.ready")
@@ -979,6 +1188,15 @@ struct FinishView: View {
                         model.t("finish.voice.refText"),
                         ok: report.refTextExists || !report.refTextRequired
                     )
+                    if emptyScriptCount > 0 {
+                        Badge(
+                            text: model.t("finish.voice.emptyScripts")
+                                .replacingOccurrences(of: "{count}", with: "\(emptyScriptCount)"),
+                            color: Theme.warning
+                        )
+                        .help(model.t("finish.voice.emptyScriptsHint"))
+                        .scaleEffect(0.85)
+                    }
                 }
                 Text(voiceTitle(report))
                     .font(.system(size: 10, weight: .medium))
@@ -1025,6 +1243,59 @@ struct FinishView: View {
 
     private var voiceReport: TTSService.SetupReport {
         TTSService().setupReport(configuration: model.voiceConfiguration)
+    }
+
+    /// Scenes with no script produce no narration clip, which is what makes a
+    /// preview sound like random silence. Counted here so the voice panel can
+    /// say it outright instead of leaving the user guessing.
+    private var emptyScriptCount: Int {
+        model.scenes.filter { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
+    }
+
+    /// Project voice selection, mirrored from the compose footer so the voice
+    /// can be changed while judging the preview without leaving 다듬기.
+    private var projectVoiceMenu: some View {
+        let storedID = model.project?.voiceProfileID
+        let selectedID = model.voiceProfiles.contains(where: { $0.id == storedID }) ? storedID : nil
+        let current = model.settingsStore.settings.voiceProfile(id: selectedID)
+        return Menu {
+            Button {
+                model.updateProjectVoiceProfile(nil)
+            } label: {
+                if selectedID == nil {
+                    Label(model.t("compose.voice.follow"), systemImage: "checkmark")
+                } else {
+                    Text(model.t("compose.voice.follow"))
+                }
+            }
+            Divider()
+            ForEach(model.voiceProfiles) { profile in
+                Button {
+                    model.updateProjectVoiceProfile(profile.id)
+                } label: {
+                    if selectedID == profile.id {
+                        Label(profile.name, systemImage: "checkmark")
+                    } else {
+                        Text(profile.name)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "waveform")
+                    .font(.system(size: 8))
+                Text(current?.name ?? model.t("compose.voice.none"))
+                    .font(.system(size: 9, weight: .semibold))
+                    .lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 6, weight: .semibold))
+            }
+            .foregroundStyle(selectedID == nil ? Theme.text2 : Theme.accent)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .disabled(model.voiceProfiles.isEmpty)
+        .help(model.t("finish.voice.projectPick"))
     }
 
     private func voiceTitle(_ report: TTSService.SetupReport) -> String {
@@ -1165,11 +1436,8 @@ struct FinishView: View {
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(Theme.text)
                             .lineLimit(1)
-                        if let bgm = model.project?.bgm, let title = bgm.title, !title.isEmpty {
-                            Text(model.t("finish.bgm.attribution")
-                                .replacingOccurrences(of: "{title}", with: title)
-                                .replacingOccurrences(of: "{creator}", with: bgm.creator ?? "")
-                                .replacingOccurrences(of: "{license}", with: bgm.license ?? ""))
+                        if let bgm = model.project?.bgm, !attributionLine(bgm).isEmpty {
+                            Text(attributionLine(bgm))
                                 .font(.system(size: 8.5))
                                 .foregroundStyle(Theme.text3)
                                 .lineLimit(1)
@@ -1180,6 +1448,21 @@ struct FinishView: View {
                         }
                     }
                     Spacer()
+                    if model.project?.bgm != nil {
+                        IconButton(
+                            systemName: "info.circle",
+                            help: model.t("finish.bgm.meta.editHelp")
+                        ) {
+                            guard let bgm = model.project?.bgm else { return }
+                            bgmDraft = BGMDraft(
+                                path: bgm.path,
+                                isNew: false,
+                                title: bgm.title ?? "",
+                                creator: bgm.creator ?? "",
+                                license: bgm.license ?? ""
+                            )
+                        }
+                    }
                 }
                 HStack(spacing: 6) {
                     AppButton(title: model.t("finish.bgm.choose"), systemName: "folder", compact: true) {
@@ -1213,46 +1496,167 @@ struct FinishView: View {
                 Hint(text: model.t("finish.bgm.note"), size: 8.5)
             }
             .frame(maxWidth: .infinity)
+
+            VStack(alignment: .leading, spacing: 5) {
+                SectionLabel(text: model.t("sfx.title"))
+                HStack(spacing: 6) {
+                    Picker("", selection: Binding(
+                        get: { model.project?.sfx?.style ?? .none },
+                        set: { model.setSFXStyle($0) }
+                    )) {
+                        ForEach(SFXStyle.allCases) { style in
+                            Text(model.t(style.localizationKey)).tag(style)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .controlSize(.small)
+                    .frame(width: 96)
+                    .help(model.t((model.project?.sfx?.style ?? .none).detailKey))
+                    AppButton(title: model.t("sfx.custom.choose"), systemName: "waveform", kind: .ghost, compact: true) {
+                        pickSFX()
+                    }
+                    .help(model.t("sfx.note"))
+                    if let path = model.project?.sfx?.customPath, !path.isEmpty {
+                        Text(URL(fileURLWithPath: path).lastPathComponent)
+                            .font(.system(size: 8.5))
+                            .foregroundStyle(Theme.text3)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Button {
+                            model.setSFXCustomPath(nil)
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 8))
+                                .foregroundStyle(Theme.text3)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                HStack(alignment: .top, spacing: 10) {
+                    RangeRow(
+                        label: model.t("sfx.volume"),
+                        value: Binding(get: { model.project?.sfx?.volumeDB ?? -18 }, set: { model.setSFXVolume($0) }),
+                        range: -40...(-6),
+                        step: 1,
+                        display: { "\(Int($0)) dB" }
+                    )
+                    RangeRow(
+                        label: model.t("sfx.intensity"),
+                        value: Binding(get: { model.project?.sfx?.intensity ?? 0.6 }, set: { model.setSFXIntensity($0) }),
+                        range: 0.1...1.0,
+                        step: 0.05,
+                        display: { String(format: "%.0f%%", $0 * 100) }
+                    )
+                }
+                Toggle(model.t("sfx.beatSnap"), isOn: Binding(
+                    get: { model.project?.sfx?.beatSnap ?? false },
+                    set: { model.setBeatSnap($0) }
+                ))
+                .toggleStyle(.checkbox)
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.text2)
+                Hint(text: model.t("sfx.beatSnap.note"), size: 8.5)
+            }
+            .frame(width: 300, alignment: .leading)
         }
     }
 
     private var ioPanel: some View {
-        HStack(alignment: .top, spacing: 14) {
-            ioCard(title: model.t("finish.io.intro"), asset: model.project?.intro) {
-                pickIntroOutro(isIntro: true)
-            }
-            ioCard(title: model.t("finish.io.outro"), asset: model.project?.outro) {
-                pickIntroOutro(isIntro: false)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                SectionLabel(text: model.t("finish.io.length"))
-                Toggle(model.t("finish.io.enabled"), isOn: Binding(get: { model.settingsStore.settings.useIntroOutro }, set: { model.settingsStore.settings.useIntroOutro = $0 }))
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.text2)
-                Hint(text: model.t("finish.io.note"), size: 8.5)
-                Spacer()
+        ScrollView {
+            HStack(alignment: .top, spacing: 14) {
+                ioCard(title: model.t("finish.io.intro"), asset: model.project?.intro) {
+                    pickIntroOutro(isIntro: true)
+                }
+                ioCard(title: model.t("finish.io.outro"), asset: model.project?.outro) {
+                    pickIntroOutro(isIntro: false)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionLabel(text: model.t("finish.io.length"))
+                    Toggle(model.t("finish.io.enabled"), isOn: Binding(get: { model.settingsStore.settings.useIntroOutro }, set: { model.settingsStore.settings.useIntroOutro = $0 }))
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text2)
+                    Hint(text: model.t("finish.io.note"), size: 8.5)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .leading, spacing: 5) {
-                SectionLabel(text: model.t("finish.io.extras"))
-                Toggle(model.t("finish.io.srt"), isOn: Binding(get: { model.settingsStore.settings.exportSRT }, set: { model.settingsStore.settings.exportSRT = $0 }))
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.text2)
-                Toggle(model.t("finish.io.description"), isOn: Binding(get: { model.settingsStore.settings.exportDescription }, set: { model.settingsStore.settings.exportDescription = $0 }))
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.text2)
-                Toggle(model.t("finish.io.thumbnail"), isOn: Binding(get: { model.settingsStore.settings.exportThumbnail }, set: { model.settingsStore.settings.exportThumbnail = $0 }))
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.text2)
-                Hint(text: model.t("finish.io.extras.note"), size: 8.5)
+        }
+    }
+
+    /// Export extras and the Muse description-point opt-ins live together in
+    /// their own tab: both only affect the files generated alongside the video.
+    private var exportPanel: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    SectionLabel(text: model.t("finish.io.extras"))
+                    Toggle(model.t("finish.io.srt"), isOn: Binding(get: { model.settingsStore.settings.exportSRT }, set: { model.settingsStore.settings.exportSRT = $0 }))
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text2)
+                    Toggle(model.t("finish.io.description"), isOn: Binding(get: { model.settingsStore.settings.exportDescription }, set: { model.settingsStore.settings.exportDescription = $0 }))
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text2)
+                    Toggle(model.t("finish.io.thumbnail"), isOn: Binding(get: { model.settingsStore.settings.exportThumbnail }, set: { model.settingsStore.settings.exportThumbnail = $0 }))
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text2)
+                    AppButton(title: model.t("finish.io.thumbnailStudio"), systemName: "photo.on.rectangle.angled", compact: true) {
+                        showThumbnailStudio = true
+                    }
+                    Hint(text: model.t("finish.io.extras.note"), size: 8.5)
+                        .help(model.t("export.aspect.output")
+                            .replacingOccurrences(of: "{path}", with: exportFolderDisplay))
+                    Spacer()
+                }
+                if let project = model.project,
+                   let points = project.descriptionPoints,
+                   !points.isEmpty {
+                    museDescriptionSection(points)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Muse plan description points are reference-only: the user opts each
+    /// point into the export description draft explicitly.
+    private func museDescriptionSection(_ points: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                SectionLabel(text: model.t("finish.muse.description.title"))
+                Badge(text: model.t("finish.muse.badge"), color: Theme.accent)
                 Spacer()
             }
-            .frame(width: 190, alignment: .leading)
+            Hint(text: model.t("finish.muse.description.hint"), size: 8.5)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(Array(points.enumerated()), id: \.offset) { index, point in
+                Toggle(isOn: Binding(
+                    get: { model.isMuseDescriptionPointSelected(at: index) },
+                    set: { enabled in
+                        if enabled {
+                            model.applyMuseDescriptionPoint(at: index)
+                        } else {
+                            model.removeMuseDescriptionPoint(at: index)
+                        }
+                    }
+                )) {
+                    Text(point)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .toggleStyle(.checkbox)
+            }
         }
+        .padding(10)
+        .frame(maxWidth: 860, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Theme.accent.opacity(0.09)))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.accent.opacity(0.4), lineWidth: 1))
     }
 
     private func ioCard(title: String, asset: MediaAsset?, action: @escaping () -> Void) -> some View {
@@ -1298,7 +1702,35 @@ struct FinishView: View {
         panel.allowedContentTypes = [.audio]
         panel.allowsMultipleSelection = false
         if panel.runModal() == .OK, let url = panel.url {
-            model.setBGM(BGMRef(path: url.path))
+            bgmDraft = BGMDraft(path: url.path, isNew: true)
+        }
+    }
+
+    private func saveBGMDraft(_ draft: BGMDraft, title: String, creator: String, license: String) {
+        let trimmed = { (value: String) in value.trimmingCharacters(in: .whitespacesAndNewlines) }
+        model.setBGM(BGMRef(
+            path: draft.path,
+            title: trimmed(title).isEmpty ? nil : trimmed(title),
+            creator: trimmed(creator).isEmpty ? nil : trimmed(creator),
+            license: trimmed(license).isEmpty ? nil : trimmed(license)
+        ))
+        bgmDraft = nil
+    }
+
+    private func attributionLine(_ bgm: BGMRef) -> String {
+        let parts = [bgm.title, bgm.creator, bgm.license]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return parts.joined(separator: " · ")
+    }
+
+    private func pickSFX() {
+        let panel = NSOpenPanel()
+        panel.title = model.t("sfx.custom.choose")
+        panel.allowedContentTypes = [.audio]
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            model.setSFXCustomPath(url.path)
         }
     }
 
@@ -1308,19 +1740,104 @@ struct FinishView: View {
         panel.allowedContentTypes = [.movie, .image]
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        var asset = MediaAsset(kind: MediaKind.detect(url: url))
-        asset.localPath = url.path
-        asset.fileName = url.lastPathComponent
-        asset.status = .ready
-        MediaProbe.apply(to: &asset)
-        model.setIntroOutro(asset, isIntro: isIntro)
+        model.setIntroOutro(MediaAsset.fromFile(url), isIntro: isIntro)
     }
 }
 
-// MARK: - Subtitle preview position
+// MARK: - BGM attribution
 
-private extension AppModel {
-    var subtitle_positionForPreview: SubtitlePosition {
-        project?.subtitle.position(for: aspect) ?? aspect.defaultSubtitlePosition
+/// A BGM file whose attribution is being entered. `isNew` is true right after
+/// the user picks a file, so the sheet can be skipped. Imported catalog tracks
+/// never reach this sheet: their metadata arrives with the search result.
+struct BGMDraft: Identifiable {
+    let path: String
+    let isNew: Bool
+    var title: String = ""
+    var creator: String = ""
+    var license: String = ""
+
+    var id: String { path + (isNew ? "-new" : "") }
+}
+
+/// Three text fields for the credit line that goes into the video description.
+/// Every field is optional: the sheet can be skipped and reopened from the
+/// info button on the BGM panel.
+struct BGMAttributionSheet: View {
+    @EnvironmentObject private var model: AppModel
+    let fileName: String
+    @State private var title: String
+    @State private var creator: String
+    @State private var license: String
+    let allowsSkip: Bool
+    let onSave: (String, String, String) -> Void
+    let onSkip: () -> Void
+    let onCancel: () -> Void
+
+    init(
+        fileName: String,
+        title: String,
+        creator: String,
+        license: String,
+        allowsSkip: Bool,
+        onSave: @escaping (String, String, String) -> Void,
+        onSkip: @escaping () -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.fileName = fileName
+        _title = State(initialValue: title)
+        _creator = State(initialValue: creator)
+        _license = State(initialValue: license)
+        self.allowsSkip = allowsSkip
+        self.onSave = onSave
+        self.onSkip = onSkip
+        self.onCancel = onCancel
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(model.t(allowsSkip ? "finish.bgm.meta.addTitle" : "finish.bgm.meta.editTitle"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Text(fileName)
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(Theme.text3)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            field(model.t("finish.bgm.meta.titleField"), text: $title, placeholder: "finish.bgm.meta.placeholderTitle")
+            field(model.t("finish.bgm.meta.creatorField"), text: $creator, placeholder: "finish.bgm.meta.placeholderCreator")
+            field(model.t("finish.bgm.meta.licenseField"), text: $license, placeholder: "finish.bgm.meta.placeholderLicense")
+
+            Hint(text: model.t("finish.bgm.meta.note"), size: 8.5)
+
+            HStack(spacing: 8) {
+                if allowsSkip {
+                    AppButton(title: model.t("finish.bgm.meta.skip"), kind: .ghost) {
+                        onSkip()
+                    }
+                }
+                Spacer()
+                AppButton(title: model.t("common.cancel"), kind: .ghost) {
+                    onCancel()
+                }
+                AppButton(title: model.t("common.save"), kind: .primary) {
+                    onSave(title, creator, license)
+                }
+            }
+        }
+        .padding(18)
+        .frame(width: 420)
+        .background(Theme.bg)
+    }
+
+    private func field(_ label: String, text: Binding<String>, placeholder: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SectionLabel(text: label)
+            TextField(model.t(placeholder), text: text)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 11))
+        }
     }
 }

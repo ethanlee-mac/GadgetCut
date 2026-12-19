@@ -9,6 +9,12 @@ import Foundation
 /// open files directly. `save` copies external media into `media/` and rewrites
 /// those paths to `media/<name>`; `load` turns them back into absolute paths.
 final class ProjectStore {
+    /// The Pick JSON the project was imported from, kept verbatim in the
+    /// package so "restart from source" can rebuild it without the original
+    /// file. It is not part of `project.json`: the raw text can be large and
+    /// autosave rewrites that file often.
+    static let sourcePickFileName = "source.pick.json"
+
     private let fileManager = FileManager.default
     private let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
@@ -22,11 +28,17 @@ final class ProjectStore {
         return decoder
     }()
 
-    func save(_ project: Project, to url: URL) throws {
+    func save(_ project: Project, to url: URL, sourcePick: Data? = nil) throws {
         var copy = project
         try fileManager.createDirectory(at: url, withIntermediateDirectories: true)
         let mediaDir = url.appendingPathComponent("media", isDirectory: true)
         try fileManager.createDirectory(at: mediaDir, withIntermediateDirectories: true)
+        // The raw import is written next to project.json. Existing projects
+        // without one keep working; their restart action stays unavailable
+        // until they are imported again.
+        if let sourcePick {
+            try sourcePick.write(to: url.appendingPathComponent(Self.sourcePickFileName), options: .atomic)
+        }
 
         for productIndex in copy.products.indices {
             for mediaIndex in copy.products[productIndex].media.indices {
@@ -48,6 +60,20 @@ final class ProjectStore {
             bgm.path = packaged
             copy.bgm = bgm
         }
+        // The live fields are the active ratio's latest edit. Refresh its
+        // snapshot before packaging so a stale one cannot win on the next
+        // switch after reopening the package.
+        copy.syncActiveAspectSnapshot()
+        // Ratios that diverged keep their own intro/outro/BGM. They live in
+        // the same media folder; hashed names keep different files apart.
+        if var contents = copy.aspectContents {
+            for key in Array(contents.keys) {
+                guard var content = contents[key] else { continue }
+                try package(&content, in: mediaDir, prefix: key)
+                contents[key] = content
+            }
+            copy.aspectContents = contents
+        }
 
         copy.updatedAt = Date()
         let data = try encoder.encode(copy)
@@ -67,6 +93,15 @@ final class ProjectStore {
         var project = try decoder.decode(Project.self, from: data)
         let root = projectURL.deletingLastPathComponent()
 
+        // Autosave writes `autosave.json` next to `project.json` while the
+        // project is open. It is newer than the last explicit save, so loading
+        // the package must not silently drop those edits (intro/outro, BGM,
+        // subtitles) when the window was closed without pressing Save.
+        if let snapshot = autosaveSnapshot(in: root), snapshot.updatedAt > project.updatedAt {
+            project = snapshot
+            DebugLogger.shared.info("Store", "restored autosave · \(snapshot.title)")
+        }
+
         for productIndex in project.products.indices {
             for mediaIndex in project.products[productIndex].media.indices {
                 guard let path = project.products[productIndex].media[mediaIndex].localPath else { continue }
@@ -85,7 +120,29 @@ final class ProjectStore {
             bgm.path = absolute(bgm.path, root: root)
             project.bgm = bgm
         }
+        if var contents = project.aspectContents {
+            for key in Array(contents.keys) {
+                guard var content = contents[key] else { continue }
+                absolutize(&content, root: root)
+                contents[key] = content
+            }
+            project.aspectContents = contents
+        }
+        // The live fields hold the active ratio's newest edit; a snapshot
+        // written by an earlier switch may lag behind them. Captions are
+        // re-derived first so a project saved by an older build shows the
+        // current caption rules instead of the narration copied verbatim.
+        project.refreshDerivedCaptions()
+        project.syncActiveAspectSnapshot()
         return project
+    }
+
+    /// Raw Pick JSON stored beside `project.json`, if the project was imported
+    /// by a build that keeps it.
+    func sourcePickData(in packageURL: URL) -> Data? {
+        let url = packageURL.appendingPathComponent(Self.sourcePickFileName)
+        guard fileManager.fileExists(atPath: url.path) else { return nil }
+        return try? Data(contentsOf: url)
     }
 
     /// Renames a project without touching its media. The raw JSON is decoded so
@@ -95,9 +152,20 @@ final class ProjectStore {
         let data = try Data(contentsOf: projectURL)
         var project = try decoder.decode(Project.self, from: data)
         project.title = title
-        project.touch()
+        // Deliberately no `touch()`: bumping `updatedAt` would make the package
+        // look newer than its recovery snapshot and throw away edits that were
+        // autosaved since the last explicit save. The snapshot stays the newest
+        // copy, so the new name is carried into it as well.
         let updated = try encoder.encode(project)
         try updated.write(to: projectURL, options: .atomic)
+
+        let snapshotURL = packageURL.appendingPathComponent("autosave.json")
+        guard fileManager.fileExists(atPath: snapshotURL.path),
+              var snapshot = autosaveSnapshot(in: packageURL) else { return }
+        snapshot.title = title
+        if let encoded = try? encoder.encode(snapshot) {
+            try? encoded.write(to: snapshotURL, options: .atomic)
+        }
     }
 
     // MARK: Packaging
@@ -106,6 +174,41 @@ final class ProjectStore {
         guard let localPath = asset.localPath,
               let packaged = try packagedPath(for: localPath, in: mediaDir, prefix: prefix) else { return }
         asset.localPath = packaged
+    }
+
+    /// Packages the assets of one ratio's snapshot. The prefix carries the
+    /// ratio key so 16:9 and 9:16 intros with the same file name stay legible.
+    private func package(_ content: inout AspectContent, in mediaDir: URL, prefix: String) throws {
+        if var intro = content.intro {
+            try package(&intro, in: mediaDir, prefix: "\(prefix)-intro")
+            content.intro = intro
+        }
+        if var outro = content.outro {
+            try package(&outro, in: mediaDir, prefix: "\(prefix)-outro")
+            content.outro = outro
+        }
+        if var bgm = content.bgm,
+           let packaged = try packagedPath(for: bgm.path, in: mediaDir, prefix: "\(prefix)-bgm") {
+            bgm.path = packaged
+            content.bgm = bgm
+        }
+    }
+
+    /// Turns package-relative paths in one ratio's snapshot back into absolute
+    /// paths. Absolute paths (autosave snapshots) pass through unchanged.
+    private func absolutize(_ content: inout AspectContent, root: URL) {
+        if var intro = content.intro, let path = intro.localPath {
+            intro.localPath = absolute(path, root: root)
+            content.intro = intro
+        }
+        if var outro = content.outro, let path = outro.localPath {
+            outro.localPath = absolute(path, root: root)
+            content.outro = outro
+        }
+        if var bgm = content.bgm {
+            bgm.path = absolute(bgm.path, root: root)
+            content.bgm = bgm
+        }
     }
 
     /// Returns the package-relative path for `sourcePath`, copying the file when
@@ -159,6 +262,20 @@ final class ProjectStore {
             return true
         }
         return false
+    }
+
+    /// Reads the recovery snapshot written by `AutosaveStore` while the
+    /// package was open. Media paths in that file are already absolute.
+    private func autosaveSnapshot(in root: URL) -> Project? {
+        let url = root.appendingPathComponent("autosave.json")
+        guard fileManager.fileExists(atPath: url.path) else { return nil }
+        do {
+            let data = try Data(contentsOf: url)
+            return try decoder.decode(Project.self, from: data)
+        } catch {
+            DebugLogger.shared.warn("Store", "autosave snapshot ignored: \(error.localizedDescription)")
+            return nil
+        }
     }
 
     private func absolute(_ path: String, root: URL) -> String {

@@ -58,68 +58,61 @@ final class ExportService {
             throw AppError(.perm, 1, messageKey: "error.perm.access", detail: outputFolder.path)
         }
 
-        // 1. Voice
-        progress(0.02, "export.stage.voice")
-        let voiceConfig = TTSService.configuration(
-            settings: settings,
-            language: language,
-            voiceLanguageOverride: project.dubbingLanguage
-        )
-        var prepared: [PreparedScene] = []
+        // 1-3. Voice, timeline and audio mix for each distinct ratio content.
+        // A fresh project has the same film in both ratios, so it is prepared
+        // once and reused. Once a ratio diverges, each ratio gets its own
+        // narration, timeline and mix.
+        let resolved: [(aspect: Aspect, project: Project)] = aspects.map {
+            ($0, project.resolved(for: $0))
+        }
+        let sharedContent = resolved.dropFirst().allSatisfy {
+            $0.project.liveContent == resolved[0].project.liveContent
+        }
+
+        var preparations: [Aspect: Preparation] = [:]
+        var audioURLs: [URL] = []
         var fallbackUsed = false
-        let realCount = max(project.scenes.count, 1)
-        for (index, scene) in project.scenes.enumerated() {
-            try Task.checkCancellation()
-            let fraction = 0.02 + 0.30 * (Double(index) / Double(realCount))
-            progress(fraction, "export.stage.voice")
-            let text = scene.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if text.isEmpty {
-                prepared.append(PreparedScene(scene: scene, audioURL: nil, audioDuration: 0, duration: max(scene.duration, 1.0)))
-                continue
+        if sharedContent {
+            let preparation = try await prepare(
+                project: resolved[0].project,
+                settings: settings,
+                language: language,
+                range: 0.02...0.45,
+                progress: progress
+            )
+            for entry in resolved {
+                preparations[entry.aspect] = preparation
             }
-            do {
-                let audio = try await tts.synthesize(text: text, configuration: voiceConfig)
-                if audio.usedFallback { fallbackUsed = true }
-                let duration = max(audio.duration + 0.35, 1.2)
-                prepared.append(PreparedScene(scene: scene, audioURL: audio.url, audioDuration: audio.duration, duration: duration))
-            } catch {
-                DebugLogger.shared.warn("Export", "voice failed for scene \(index + 1): \(error.localizedDescription)")
-                if settings.ttsFallbackEnabled {
-                    let duration = max(scene.estimatedDuration, 1.2)
-                    prepared.append(PreparedScene(scene: scene, audioURL: nil, audioDuration: 0, duration: duration))
-                    fallbackUsed = true
-                } else {
-                    throw error
-                }
+            audioURLs.append(preparation.audioURL)
+            fallbackUsed = preparation.fallbackUsed
+        } else {
+            for (index, entry) in resolved.enumerated() {
+                try Task.checkCancellation()
+                let lower = 0.02 + 0.43 * (Double(index) / Double(resolved.count))
+                let upper = 0.02 + 0.43 * (Double(index + 1) / Double(resolved.count))
+                let preparation = try await prepare(
+                    project: entry.project,
+                    settings: settings,
+                    language: language,
+                    range: lower...upper,
+                    progress: progress
+                )
+                preparations[entry.aspect] = preparation
+                audioURLs.append(preparation.audioURL)
+                fallbackUsed = fallbackUsed || preparation.fallbackUsed
             }
-            try Task.checkCancellation()
         }
-
-        // 2. Timeline (intro / outro cards are part of the exported film)
-        let includeCards = settings.useIntroOutro
-        let timelineScenes = makeTimelineScenes(project: project, prepared: prepared, includeCards: includeCards, language: language)
-        let timeline = TimelineBuilder.build(scenes: timelineScenes)
-        var sceneDurations: [UUID: Double] = [:]
-        for timed in timeline.scenes where timed.scene.kind != .intro && timed.scene.kind != .outro {
-            sceneDurations[timed.scene.id] = timed.duration
+        defer {
+            for url in audioURLs { try? fileManager.removeItem(at: url) }
         }
-
-        // 3. Audio mix
-        progress(0.35, "export.stage.mix")
-        let audioURL = try mixAudio(
-            project: project,
-            settings: settings,
-            timeline: timeline,
-            prepared: prepared
-        )
-        defer { try? fileManager.removeItem(at: audioURL) }
-        progress(0.45, "export.stage.audioReady")
 
         // 4. Frames + mux for each requested aspect
         var outputs: [URL] = []
         // One base for the whole run, so the MP4s, SRT, description and
         // thumbnails share a timestamp even when the render crosses a minute.
-        let runBase = uniqueRunBase(folder: outputFolder, title: project.title)
+        // Variant batches add their label so H1C2 does not overwrite H1C1.
+        let runTitle = project.exportLabel.map { "\(project.title) \($0)" } ?? project.title
+        let runBase = uniqueRunBase(folder: outputFolder, title: runTitle)
         let framesBase = 0.45
         let framesSpan = 0.48
         for (aspectIndex, aspect) in aspects.enumerated() {
@@ -136,10 +129,12 @@ final class ExportService {
                     ? "export.stage.frames.169"
                     : "export.stage.frames.916"
             }
+            guard let preparation = preparations[aspect] else { continue }
+            let aspectProject = resolved.first(where: { $0.aspect == aspect })?.project ?? project
             let videoURL = try renderVideo(
-                project: project,
+                project: aspectProject,
                 aspect: aspect,
-                timeline: timeline,
+                timeline: preparation.timeline,
                 language: language,
                 channelName: settings.channelName,
                 progress: { fraction, message in
@@ -150,21 +145,32 @@ final class ExportService {
             defer { try? fileManager.removeItem(at: videoURL) }
             progress(base + span * 0.90, "export.stage.mux")
             let outputURL = uniqueOutputURL(folder: outputFolder, runBase: runBase, aspect: aspect)
-            try await mux(videoURL: videoURL, audioURL: audioURL, to: outputURL)
+            try await mux(videoURL: videoURL, audioURL: preparation.audioURL, to: outputURL)
             outputs.append(outputURL)
             DebugLogger.shared.perf("Export", "\(aspect.label) → \(outputURL.lastPathComponent)")
         }
 
         // 5. Sidecars: SRT, description, per-aspect thumbnail
+        let sidecarEntry = resolved[0]
+        guard let sidecarPreparation = preparations[sidecarEntry.aspect] else {
+            throw AppError(.render, 2, messageKey: "error.render.export", detail: "no preparation")
+        }
+        let sidecarTimeline = sidecarPreparation.timeline
+        var sceneDurations: [UUID: Double] = [:]
+        for preparation in preparations.values {
+            sceneDurations.merge(preparation.sceneDurations) { first, _ in first }
+        }
         var sidecars: [URL] = []
         let wantsSidecars = settings.exportSRT || settings.exportDescription || settings.exportThumbnail
         if wantsSidecars {
             try Task.checkCancellation()
             progress(0.94, "export.stage.sidecars")
             var step = 0
+            let designCount = project.thumbnailDesigns?.count ?? 0
+            let thumbnailSteps = designCount > 0 ? designCount : aspects.count
             let totalSteps = (settings.exportSRT ? 1 : 0)
                 + (settings.exportDescription ? 1 : 0)
-                + (settings.exportThumbnail ? aspects.count : 0)
+                + (settings.exportThumbnail ? thumbnailSteps : 0)
             func nextProgress() {
                 step += 1
                 progress(0.94 + 0.05 * (Double(step) / Double(max(totalSteps, 1))), "export.stage.sidecars")
@@ -172,7 +178,7 @@ final class ExportService {
 
             if settings.exportSRT {
                 let url = outputFolder.appendingPathComponent("\(runBase).srt")
-                try ExportExtras.srt(timeline: timeline).write(to: url, atomically: true, encoding: .utf8)
+                try ExportExtras.srt(timeline: sidecarTimeline).write(to: url, atomically: true, encoding: .utf8)
                 sidecars.append(url)
                 DebugLogger.shared.info("Export", "SRT → \(url.lastPathComponent)")
                 nextProgress()
@@ -180,8 +186,8 @@ final class ExportService {
             if settings.exportDescription {
                 let url = outputFolder.appendingPathComponent("\(runBase)-youtube.txt")
                 try ExportExtras.description(
-                    project: project,
-                    timeline: timeline,
+                    project: sidecarEntry.project,
+                    timeline: sidecarTimeline,
                     language: language,
                     channelName: settings.channelName
                 )
@@ -191,20 +197,35 @@ final class ExportService {
                 nextProgress()
             }
             if settings.exportThumbnail {
-                for aspect in aspects {
-                    try Task.checkCancellation()
-                    let url = outputFolder.appendingPathComponent("\(runBase)-thumb-\(aspect.rawValue).png")
-                    try writeThumbnail(
-                        project: project,
-                        aspect: aspect,
-                        timeline: timeline,
-                        language: language,
-                        channelName: settings.channelName,
-                        to: url
-                    )
-                    sidecars.append(url)
-                    DebugLogger.shared.info("Export", "thumbnail \(aspect.label) → \(url.lastPathComponent)")
-                    nextProgress()
+                let designs = project.thumbnailDesigns ?? []
+                if designs.isEmpty {
+                    for aspect in aspects {
+                        try Task.checkCancellation()
+                        let url = outputFolder.appendingPathComponent("\(runBase)-thumb-\(aspect.rawValue).png")
+                        let thumbnailProject = resolved.first(where: { $0.aspect == aspect })?.project ?? project
+                        try writeThumbnail(
+                            project: thumbnailProject,
+                            aspect: aspect,
+                            timeline: preparations[aspect]?.timeline ?? sidecarTimeline,
+                            language: language,
+                            channelName: settings.channelName,
+                            to: url
+                        )
+                        sidecars.append(url)
+                        DebugLogger.shared.info("Export", "thumbnail \(aspect.label) → \(url.lastPathComponent)")
+                        nextProgress()
+                    }
+                } else {
+                    // Studio designs are fixed 1080×1920 posters, so they are
+                    // written once per variant instead of once per aspect.
+                    for (index, design) in designs.enumerated() {
+                        try Task.checkCancellation()
+                        let url = outputFolder.appendingPathComponent("\(runBase)-thumb-\(index + 1).png")
+                        try writeDesignThumbnail(design: design, to: url)
+                        sidecars.append(url)
+                        DebugLogger.shared.info("Export", "thumbnail v\(index + 1) → \(url.lastPathComponent)")
+                        nextProgress()
+                    }
                 }
             }
         }
@@ -218,11 +239,126 @@ final class ExportService {
             sidecars: sidecars,
             sceneDurations: sceneDurations,
             usedFallbackVoice: fallbackUsed,
-            totalDuration: timeline.totalDuration
+            totalDuration: sidecarTimeline.totalDuration
         )
     }
 
-    // MARK: Timeline
+    // MARK: Preparation
+
+    /// Everything one ratio needs before frames can be rendered. Shared by both
+    /// ratios when their content is still identical.
+    private struct Preparation {
+        let timeline: Timeline
+        let audioURL: URL
+        let sceneDurations: [UUID: Double]
+        let fallbackUsed: Bool
+    }
+
+    /// Voice synthesis, timeline assembly and audio mix for one ratio.
+    /// `range` maps this work onto the export's overall progress bar.
+    private func prepare(
+        project: Project,
+        settings: AppSettings,
+        language: AppLanguage,
+        range: ClosedRange<Double>,
+        progress: @escaping @Sendable (Double, String) -> Void
+    ) async throws -> Preparation {
+        func report(_ fraction: Double, _ key: String) {
+            progress(range.lowerBound + (range.upperBound - range.lowerBound) * fraction, key)
+        }
+
+        // 1. Voice
+        report(0, "export.stage.voice")
+        let voiceConfig = TTSService.configuration(
+            settings: settings,
+            language: language,
+            voiceLanguageOverride: project.dubbingLanguage,
+            voiceProfileID: project.voiceProfileID
+        )
+        var prepared: [PreparedScene] = []
+        var fallbackUsed = false
+        let realCount = max(project.scenes.count, 1)
+        for (index, scene) in project.scenes.enumerated() {
+            try Task.checkCancellation()
+            let fraction = 0.65 * (Double(index) / Double(realCount))
+            report(fraction, "export.stage.voice")
+            let text = scene.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.isEmpty {
+                prepared.append(PreparedScene(scene: scene, audioURL: nil, audioDuration: 0, duration: max(scene.duration, 1.0)))
+                continue
+            }
+            do {
+                let audio = try await tts.synthesize(text: text, configuration: voiceConfig)
+                if audio.usedFallback { fallbackUsed = true }
+                let duration = SceneTiming.narration(audioDuration: audio.duration)
+                prepared.append(PreparedScene(scene: scene, audioURL: audio.url, audioDuration: audio.duration, duration: duration))
+            } catch {
+                DebugLogger.shared.warn("Export", "voice failed for scene \(index + 1): \(error.localizedDescription)")
+                if settings.ttsFallbackEnabled {
+                    let duration = SceneTiming.fallback(estimated: scene.estimatedDuration)
+                    prepared.append(PreparedScene(scene: scene, audioURL: nil, audioDuration: 0, duration: duration))
+                    fallbackUsed = true
+                } else {
+                    throw error
+                }
+            }
+            try Task.checkCancellation()
+        }
+
+        // 2. Timeline (intro / outro cards are part of the exported film)
+        let includeCards = settings.useIntroOutro
+        let timelineScenes = makeTimelineScenes(project: project, prepared: prepared, includeCards: includeCards, language: language)
+        var timeline = TimelineBuilder.build(scenes: timelineScenes)
+        // Beat snap is opt-in. It slides each cut to the nearest BGM onset but
+        // stops at the narration length, so the last syllable is never clipped.
+        if let sfx = project.sfx, sfx.beatSnap,
+           let bgmPath = resolvedBGMPath(project: project, settings: settings) {
+            let onsets = BeatAnalyzer.onsets(in: URL(fileURLWithPath: bgmPath))
+            if !onsets.isEmpty {
+                let minimumByScene = Dictionary(uniqueKeysWithValues: prepared.map {
+                    ($0.scene.id, max(0.6, $0.audioDuration + 0.18))
+                })
+                let minimums = timelineScenes.map { scene -> Double in
+                    if scene.kind == .intro || scene.kind == .outro { return 0.8 }
+                    return minimumByScene[scene.id] ?? max(0.6, scene.duration * 0.6)
+                }
+                let originalDurations = timelineScenes.map(\.duration)
+                let snapped = BeatAnalyzer.snap(
+                    durations: originalDurations,
+                    minimums: minimums,
+                    onsets: onsets
+                )
+                if snapped != originalDurations {
+                    var adjusted = timelineScenes
+                    for index in adjusted.indices {
+                        adjusted[index].duration = snapped[index]
+                    }
+                    timeline = TimelineBuilder.build(scenes: adjusted)
+                    DebugLogger.shared.info("Export", "Beat snap · \(onsets.count) onsets · \(adjusted.count) scenes")
+                }
+            }
+        }
+        var sceneDurations: [UUID: Double] = [:]
+        for timed in timeline.scenes where timed.scene.kind != .intro && timed.scene.kind != .outro {
+            sceneDurations[timed.scene.id] = timed.duration
+        }
+
+        // 3. Audio mix
+        report(0.767, "export.stage.mix")
+        let audioURL = try mixAudio(
+            project: project,
+            settings: settings,
+            timeline: timeline,
+            prepared: prepared
+        )
+        report(1, "export.stage.audioReady")
+        return Preparation(
+            timeline: timeline,
+            audioURL: audioURL,
+            sceneDurations: sceneDurations,
+            fallbackUsed: fallbackUsed
+        )
+    }
 
     private func makeTimelineScenes(
         project: Project,
@@ -230,39 +366,13 @@ final class ExportService {
         includeCards: Bool,
         language: AppLanguage
     ) -> [Scene] {
-        var scenes: [Scene] = []
-        if includeCards {
-            var intro = Scene(
-                productID: project.product?.id,
-                kind: .intro,
-                text: project.title,
-                keyword: nil,
-                mediaID: project.intro?.id,
-                duration: 2.0
-            )
-            intro.motion = .kenBurns
-            intro.transition = .fade
-            scenes.append(intro)
-        }
-        for item in prepared {
-            var scene = item.scene
-            scene.duration = item.duration
-            scenes.append(scene)
-        }
-        if includeCards {
-            var outro = Scene(
-                productID: project.product?.id,
-                kind: .outro,
-                text: L10n.string("export.outro.cta", language: language),
-                keyword: nil,
-                mediaID: project.outro?.id,
-                duration: 2.5
-            )
-            outro.motion = .none
-            outro.transition = .fade
-            scenes.append(outro)
-        }
-        return scenes
+        let durations = Dictionary(uniqueKeysWithValues: prepared.map { ($0.scene.id, $0.duration) })
+        return FilmTimeline.makeScenes(
+            project: project,
+            durations: durations,
+            includeCards: includeCards,
+            language: language
+        )
     }
 
     // MARK: Video
@@ -336,7 +446,22 @@ final class ExportService {
             if frame % 15 == 0 {
                 try Task.checkCancellation()
             }
+            // A failed or cancelled writer never becomes ready again, and the
+            // old unbounded wait turned that into a permanent hang that also
+            // ignored the Cancel button.
+            let readyDeadline = Date().addingTimeInterval(30)
             while !input.isReadyForMoreMediaData {
+                if writer.status != .writing {
+                    throw AppError(
+                        .render, 1,
+                        messageKey: "error.render.export",
+                        detail: writer.error?.localizedDescription ?? "writer \(writer.status.rawValue)"
+                    )
+                }
+                try Task.checkCancellation()
+                guard Date() < readyDeadline else {
+                    throw AppError(.render, 1, messageKey: "error.render.export", detail: "video input stalled at frame \(frame)")
+                }
                 usleep(400)
             }
             guard let pool = adaptor.pixelBufferPool else {
@@ -366,7 +491,13 @@ final class ExportService {
         input.markAsFinished()
         let semaphore = DispatchSemaphore(value: 0)
         writer.finishWriting { semaphore.signal() }
-        semaphore.wait()
+        // The completion handler normally fires in well under a second. If the
+        // writer wedges it never does, so cap the wait instead of hanging the
+        // whole export at 100%.
+        if semaphore.wait(timeout: .now() + 120) == .timedOut {
+            writer.cancelWriting()
+            throw AppError(.render, 1, messageKey: "error.render.export", detail: "finishWriting timed out")
+        }
         guard writer.status == .completed else {
             throw AppError(.render, 1, messageKey: "error.render.export", detail: writer.error?.localizedDescription ?? "writer \(writer.status.rawValue)")
         }
@@ -454,6 +585,13 @@ final class ExportService {
 
     // MARK: Audio mix
 
+    /// Project music wins over the settings default; both must exist on disk.
+    private func resolvedBGMPath(project: Project, settings: AppSettings) -> String? {
+        let path = project.bgm?.path ?? (settings.bgmPath.isEmpty ? nil : settings.bgmPath)
+        guard let path, fileManager.fileExists(atPath: path) else { return nil }
+        return path
+    }
+
     private func mixAudio(
         project: Project,
         settings: AppSettings,
@@ -502,8 +640,7 @@ final class ExportService {
         }
 
         // BGM, looped to the film length with a 12 dB duck under narration.
-        let bgmPath = project.bgm?.path ?? (settings.bgmPath.isEmpty ? nil : settings.bgmPath)
-        if let bgmPath, fileManager.fileExists(atPath: bgmPath) {
+        if let bgmPath = resolvedBGMPath(project: project, settings: settings) {
             do {
                 let music = try readStereo(url: URL(fileURLWithPath: bgmPath))
                 guard !music.left.isEmpty else { throw AppError(.audio, 1, messageKey: "error.render.export", detail: "empty music") }
@@ -537,6 +674,30 @@ final class ExportService {
                 DebugLogger.shared.info("Export", "BGM mixed · \(URL(fileURLWithPath: bgmPath).lastPathComponent) · \(Int(volumeDB)) dB")
             } catch {
                 DebugLogger.shared.warn("Export", "BGM skipped: \(error.localizedDescription)")
+            }
+        }
+
+        // Transition SFX. Synthesized waveforms are generated at runtime, so no
+        // sound files are bundled; a user/CC0 path overrides the style.
+        if let sfx = project.sfx, sfx.isEnabled {
+            let samples = TransitionSFX.samples(settings: sfx, sampleRate: sampleRate)
+            if !samples.isEmpty {
+                let gain = Float(pow(10, sfx.clampedVolumeDB / 20))
+                let lead = TransitionSFX.leadIn(settings: sfx)
+                var lastEnd = -Double.greatestFiniteMagnitude
+                for timed in timeline.scenes.dropFirst() {
+                    let start = timed.start - lead
+                    guard start >= 0.02, start - lastEnd >= 0.08 else { continue }
+                    let startFrame = Int(start * sampleRate)
+                    let count = min(samples.count, totalFrames - startFrame)
+                    guard startFrame >= 0, count > 0 else { continue }
+                    for index in 0..<count {
+                        channels[0][startFrame + index] += samples[index] * gain
+                        channels[1][startFrame + index] += samples[index] * gain
+                    }
+                    lastEnd = start + Double(count) / sampleRate
+                }
+                DebugLogger.shared.info("Export", "SFX mixed · \(sfx.style.rawValue) · \(Int(sfx.clampedVolumeDB)) dB")
             }
         }
 
@@ -676,6 +837,15 @@ final class ExportService {
         let representation = NSBitmapImageRep(cgImage: image)
         guard let data = representation.representation(using: .png, properties: [:]) else {
             throw AppError(.render, 1, messageKey: "error.render.export", detail: "thumbnail png")
+        }
+        try data.write(to: url, options: .atomic)
+    }
+
+    /// Writes one thumbnail-studio poster. The design already carries every
+    /// layer position, so the file is a straight 1080×1920 render.
+    private func writeDesignThumbnail(design: ThumbnailDesign, to url: URL) throws {
+        guard let data = ThumbnailComposer.pngData(for: design) else {
+            throw AppError(.render, 1, messageKey: "error.render.export", detail: "design thumbnail png")
         }
         try data.write(to: url, options: .atomic)
     }

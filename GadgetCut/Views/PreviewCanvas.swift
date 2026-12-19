@@ -35,9 +35,9 @@ struct PreviewCanvas: View {
     /// Must match `FrameComposer.drawSubtitle`: the overlay is the drag target,
     /// so it has to show the same word chunk as the composed frame beneath it.
     private var captionText: String {
-        guard project.subtitle.wordByWord else { return scene.text }
+        guard project.subtitle.wordByWord else { return scene.captionText }
         return CaptionChunker.caption(
-            text: scene.text,
+            text: scene.captionText,
             progress: localProgress,
             wordsPerChunk: project.subtitle.wordsPerCaption
         )
@@ -183,6 +183,7 @@ final class PreviewRenderer {
     private var composer: FrameComposer?
     private var signature = ""
     private var lastKey = ""
+    private var lastStageKey = ""
     private var lastProject: Project?
     private var lastImage: NSImage?
 
@@ -239,10 +240,18 @@ final class PreviewRenderer {
             return lastImage
         }
 
+        // Stay just inside the scene end: seeking exactly to the boundary can
+        // drop the frame, which used to flash the stage empty mid-playback.
+        let renderTime = min(timed.duration * clamped, max(0, timed.duration - 0.002))
         guard let composer = composer,
-              let cg = composer.render(at: timed.duration * clamped) else { return nil }
+              let cg = composer.render(at: renderTime) else {
+            // Hold the last good frame for the same scene instead of blanking
+            // the stage when a decode or render fails for one tick.
+            return lastStageKey == key ? lastImage : nil
+        }
         let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
         lastKey = frameKey
+        lastStageKey = key
         lastProject = project
         lastImage = image
         return image
@@ -264,33 +273,3 @@ final class PreviewRenderer {
     }
 }
 
-// MARK: - Mini preview
-
-struct SubtitleMiniPreview: View {
-    let aspect: Aspect
-    let style: SubtitleStyle
-    let position: SubtitlePosition
-    let text: String
-    let keyword: String?
-
-    var body: some View {
-        GeometryReader { proxy in
-            let scale = min(proxy.size.width / aspect.pixelSize.width,
-                            proxy.size.height / aspect.pixelSize.height)
-            ZStack {
-                LinearGradient(colors: [Color(hex: 0x1B1B26), Color(hex: 0x0A0A0F)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                if let output = SubtitleRenderer.shared.render(text: text, keyword: keyword, style: style, aspect: aspect) {
-                    Image(nsImage: output.image)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: output.size.width * scale, height: output.size.height * scale)
-                        .shadow(color: .black.opacity(style.shadowOpacity), radius: style.shadowRadius * scale, y: 2 * scale)
-                        .position(x: proxy.size.width * position.x, y: proxy.size.height * position.y)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
-        }
-    }
-}

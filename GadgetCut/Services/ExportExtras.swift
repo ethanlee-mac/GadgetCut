@@ -18,7 +18,7 @@ enum ExportExtras {
     static func srt(timeline: Timeline) -> String {
         var cues: [(start: Double, end: Double, text: String)] = []
         for timed in timeline.scenes where timed.scene.kind != .intro && timed.scene.kind != .outro {
-            let text = timed.scene.text
+            let text = timed.scene.captionText
                 .replacingOccurrences(of: "\r\n", with: "\n")
                 .split(separator: "\n", omittingEmptySubsequences: true)
                 .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -91,6 +91,12 @@ enum ExportExtras {
 
         if let raw = source?.description?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
             blocks.append(shorten(raw, maxLength: 600))
+        }
+
+        // Muse plan description points the user applied manually. Existing
+        // projects have none, so the generated block order is unchanged.
+        if let points = project.descriptionDraftPoints, !points.isEmpty {
+            blocks.append(points.map { "• \($0)" }.joined(separator: "\n"))
         }
 
         if let timeline, let chapters = chapterBlock(project: project, timeline: timeline, language: language) {
@@ -237,6 +243,9 @@ enum ExportExtras {
         return String(format: "%d:%02d", minutes, secs)
     }
 
+    /// Purchase link written into the description. An affiliate link is the
+    /// intended destination when the Pick provides one; otherwise the original
+    /// marketplace URL is used, then the canonical short `url`.
     static func purchaseLink(source: PickPayload?) -> String? {
         guard let source else { return nil }
         let candidates = [source.affiliateUrl, source.originalUrl, source.url]

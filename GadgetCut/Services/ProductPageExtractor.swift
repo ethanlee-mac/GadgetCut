@@ -95,7 +95,7 @@ enum ProductPageExtractor {
         if let twitterImage = metaContent(in: html, property: "twitter:image") {
             collected.append(twitterImage)
         }
-        let knownWidths = Dictionary(images.map { (normalizeURL($0.url), $0.width) }, uniquingKeysWith: { first, _ in first })
+        let knownWidths = Dictionary(images.map { (normalizeURL($0.url), $0.width) }, uniquingKeysWith: { max($0, $1) })
         var seen = Set<String>()
         var picked: [String] = []
         for raw in collected {

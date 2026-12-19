@@ -64,6 +64,12 @@ final class FrameComposer {
     private let height: CGFloat
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
 
+    /// Motion of the scene being drawn. Card frames never read these, so they
+    /// can stay as instance state instead of threading two more parameters
+    /// through every hero/layout call.
+    private var activeMotion: MotionKind = .kenBurns
+    private var activeDrift: CGFloat = 1
+
     private struct VideoKey: Hashable {
         let assetID: UUID
         let start: Double
@@ -78,6 +84,8 @@ final class FrameComposer {
     private var badgeCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
     private var priceCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
     private var counterCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
+    private var railNumberCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
+    private var railChipCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
     private var bannerTitleCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
     private var bannerPriceCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
     private var calloutCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
@@ -131,6 +139,8 @@ final class FrameComposer {
             badgeCache.removeAll()
             priceCache.removeAll()
             counterCache.removeAll()
+            railNumberCache.removeAll()
+            railChipCache.removeAll()
             fittedFontCache.removeAll()
         }
         self.project = project
@@ -194,16 +204,24 @@ final class FrameComposer {
         }
 
         if scene.kind != .intro, scene.kind != .outro {
-            if drawsSubtitles {
+            // Layout scenes carry their own information typography, so the
+            // subtitle pass would stack a second copy of the same line.
+            if drawsSubtitles, scene.layout == nil {
                 drawSubtitle(scene, localTime: localTime, duration: timed.duration)
             }
             if (project.overlay ?? OverlaySettings.minimalDefault).showsCounter {
                 drawCounter(index: counterIndex ?? index, count: counterCount ?? timeline.scenes.count)
             }
+            drawChapterRail(
+                scene: scene,
+                index: counterIndex ?? index,
+                count: counterCount ?? timeline.scenes.count,
+                progress: progress
+            )
+        } else {
+            drawProgress(overall: overall, card: true)
         }
-        drawProgress(overall: overall, card: scene.kind == .intro || scene.kind == .outro)
         pruneVideoSources(keep: index, previous: index > 0 && localTime < transition)
-        _ = progress
     }
 
     private func drawContent(_ timed: TimedScene, localTime: Double, overall: Double) {
@@ -221,9 +239,17 @@ final class FrameComposer {
 
     private func drawProductScene(timed: TimedScene, localTime: Double, overall: Double) {
         let scene = timed.scene
+        // Adjacent photos should not all drift the same way; derive the side
+        // from the scene's position so the preview and export always match.
+        activeMotion = scene.motion
+        let position = timeline.scenes.firstIndex(where: { $0.id == timed.id }) ?? 0
+        activeDrift = position.isMultiple(of: 2) ? 1 : -1
         let product = product(for: scene)
         let asset = mediaAsset(for: scene)
         let progress = max(0, min(1, localTime / max(timed.duration, 0.001)))
+        // A moving clip is already the motion in the frame; keep the product
+        // card still so the scene does not have two things moving at once.
+        let heroProgress = scene.motion == .none ? 0 : progress
         let hero = heroImage(for: asset, scene: scene, localTime: localTime, progress: progress)
 
         if scene.motion != .none || asset?.kind == .image {
@@ -237,6 +263,17 @@ final class FrameComposer {
             drawGradientBackground()
         }
 
+        if let layout = scene.layout {
+            drawLayoutScene(
+                layout,
+                scene: scene,
+                product: scene.kind == .cta ? nil : product,
+                hero: hero,
+                progress: heroProgress
+            )
+            return
+        }
+
         // The closing CTA belongs to the whole roundup, not to the last item,
         // so it shows the project title instead of one product's name.
         let labelProduct = scene.kind == .cta ? nil : product
@@ -247,7 +284,7 @@ final class FrameComposer {
             if let hero {
                 drawHero(
                     hero,
-                    progress: scene.motion == .none ? 0 : progress,
+                    progress: heroProgress,
                     imageScale: scene.imageScaleValue
                 )
             }
@@ -266,15 +303,494 @@ final class FrameComposer {
             if let hero {
                 drawHero(
                     hero,
-                    progress: scene.motion == .none ? 0 : progress,
+                    progress: heroProgress,
                     imageScale: scene.imageScaleValue
                 )
             }
         }
     }
 
+    // MARK: Information layouts
+
+    private func drawLayoutScene(
+        _ layout: SceneLayout,
+        scene: Scene,
+        product: Product?,
+        hero: NSImage?,
+        progress: Double
+    ) {
+        drawBrandRow(product: product)
+        switch layout {
+        case .specCard:
+            drawLayoutHero(hero, progress: progress)
+            drawSpecCard(scene: scene, product: product)
+        case .comparison:
+            drawLayoutHero(hero, progress: progress)
+            drawComparisonCard(scene: scene, product: product)
+        case .statHighlight:
+            if let hero {
+                if isPortrait {
+                    drawHero(hero, progress: progress)
+                } else {
+                    // Keep the stat block on the right and the product on the
+                    // left so the big number never sits on the image.
+                    let side = min(width * 0.44, height - 160 * scale)
+                    drawHero(
+                        hero,
+                        progress: progress,
+                        centerX: margin + side / 2,
+                        top: (height - side) / 2,
+                        maxSide: side
+                    )
+                }
+            }
+            drawStatHighlight(scene: scene, product: product)
+        case .topHook:
+            drawTopHook(scene: scene)
+            if let hero { drawHero(hero, progress: progress) }
+        }
+    }
+
+    /// Portrait keeps the regular centered hero and stacks the card beneath
+    /// it. Landscape moves the hero to the right so the card gets a full
+    /// usable column on the left.
+    private func drawLayoutHero(_ hero: NSImage?, progress: Double) {
+        guard let hero else { return }
+        if isPortrait {
+            drawHero(hero, progress: progress)
+        } else {
+            let side = isPortrait ? 0 : min(width * 0.38, height - 120 * scale)
+            drawHero(
+                hero,
+                progress: progress,
+                centerX: width - margin - side / 2,
+                top: (height - side) / 2,
+                maxSide: side
+            )
+        }
+    }
+
+    private func layoutRows(scene: Scene, product: Product?, limit: Int, maxLength: CGFloat) -> [String] {
+        let labels = NarrationText.calloutLabels(
+            features: product?.source.features ?? [],
+            limit: limit,
+            maxLength: Int(maxLength)
+        )
+        if !labels.isEmpty { return labels }
+        let text = scene.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? [] : [text]
+    }
+
+    private func layoutCardRect(height cardHeight: CGFloat) -> CGRect {
+        let cardWidth: CGFloat
+        if isPortrait {
+            cardWidth = width - margin * 2
+        } else {
+            let side = min(width * 0.38, height - 120 * scale)
+            cardWidth = width - margin * 2 - side - 24 * scale
+        }
+        let y: CGFloat
+        if isPortrait {
+            // Keep the whole card above the bottom chapter rail; anchored at
+            // the rail instead of the raw frame edge.
+            y = max(150 * scale, height - chapterRailHeight - 20 * scale - cardHeight)
+        } else {
+            // Center the card against the hero column so landscape scenes do
+            // not leave the lower half of the frame empty, but never let a
+            // tall card slide into the rail.
+            let centered = (height - cardHeight) / 2
+            let maxTop = height - chapterRailHeight - 20 * scale - cardHeight
+            y = max(96 * scale, min(centered, maxTop))
+        }
+        return CGRect(x: margin, y: y, width: cardWidth, height: cardHeight)
+    }
+
+    private func drawSpecCard(scene: Scene, product: Product?) {
+        let rows = layoutRows(
+            scene: scene,
+            product: product,
+            limit: isPortrait ? 5 : 4,
+            maxLength: 34
+        )
+        guard !rows.isEmpty else { return }
+
+        let rowHeight = (isPortrait ? 58 : 46) * scale
+        let headerHeight = 52 * scale
+        let padding = 24 * scale
+        let rowGap = 12 * scale
+        let cardHeight = padding * 2 + headerHeight
+            + CGFloat(rows.count) * rowHeight
+            + CGFloat(max(0, rows.count - 1)) * rowGap
+        let card = layoutCardRect(height: cardHeight)
+        drawLayoutCardBackground(card)
+
+        let heading = L10n.string("layout.specCard.heading", language: language)
+        drawLayoutHeading(
+            heading,
+            in: CGRect(
+                x: card.minX + padding,
+                y: card.minY + padding,
+                width: card.width - padding * 2,
+                height: headerHeight
+            )
+        )
+
+        var cursorY = card.minY + padding + headerHeight
+        let circleSide = 30 * scale
+        for row in rows {
+            let circle = CGRect(
+                x: card.minX + padding,
+                y: cursorY + (rowHeight - circleSide) / 2,
+                width: circleSide,
+                height: circleSide
+            )
+            accent.withAlphaComponent(0.22).setFill()
+            NSBezierPath(ovalIn: circle).fill()
+            drawCheckMark(in: circle, color: NSColor.white.withAlphaComponent(0.92))
+
+            drawFittedText(
+                row,
+                in: CGRect(
+                    x: circle.maxX + 14 * scale,
+                    y: cursorY + 4 * scale,
+                    width: card.width - padding * 2 - circleSide - 14 * scale,
+                    height: rowHeight - 8 * scale
+                ),
+                maxFont: 32 * scale,
+                minFont: 15 * scale,
+                weight: .semibold,
+                color: NSColor.white.withAlphaComponent(0.94),
+                alignment: .left,
+                maxLines: 1,
+                shadow: false
+            )
+            cursorY += rowHeight + rowGap
+        }
+    }
+
+    private func drawComparisonCard(scene: Scene, product: Product?) {
+        let rows = layoutRows(
+            scene: scene,
+            product: product,
+            limit: isPortrait ? 4 : 4,
+            maxLength: 28
+        )
+        guard !rows.isEmpty else { return }
+
+        let rowHeight = (isPortrait ? 56 : 46) * scale
+        let headerHeight = 56 * scale
+        let padding = 24 * scale
+        let cardHeight = padding * 2 + headerHeight + CGFloat(rows.count) * rowHeight
+        let card = layoutCardRect(height: cardHeight)
+        drawLayoutCardBackground(card)
+
+        let columnSplit = card.minX + card.width * 0.62
+        let leftWidth = columnSplit - card.minX - padding - 16 * scale
+        let rightWidth = card.maxX - padding - columnSplit
+
+        drawFittedText(
+            L10n.string("layout.comparison.feature", language: language).uppercased(),
+            in: CGRect(
+                x: card.minX + padding,
+                y: card.minY + padding,
+                width: leftWidth,
+                height: headerHeight
+            ),
+            maxFont: 22 * scale,
+            minFont: 14 * scale,
+            weight: .bold,
+            color: NSColor.white.withAlphaComponent(0.45),
+            alignment: .left,
+            maxLines: 1,
+            shadow: false
+        )
+        drawFittedText(
+            L10n.string("layout.comparison.product", language: language),
+            in: CGRect(
+                x: columnSplit,
+                y: card.minY + padding,
+                width: rightWidth,
+                height: headerHeight
+            ),
+            maxFont: 22 * scale,
+            minFont: 14 * scale,
+            weight: .bold,
+            color: accent.withAlphaComponent(0.95),
+            alignment: .center,
+            maxLines: 1,
+            shadow: false
+        )
+
+        var cursorY = card.minY + padding + headerHeight
+        for (index, row) in rows.enumerated() {
+            if index > 0 {
+                NSColor.white.withAlphaComponent(0.08).setFill()
+                NSBezierPath(rect: CGRect(
+                    x: card.minX + padding,
+                    y: cursorY,
+                    width: card.width - padding * 2,
+                    height: max(1, scale)
+                )).fill()
+            }
+            drawFittedText(
+                row,
+                in: CGRect(
+                    x: card.minX + padding,
+                    y: cursorY + 4 * scale,
+                    width: leftWidth,
+                    height: rowHeight - 8 * scale
+                ),
+                maxFont: 30 * scale,
+                minFont: 15 * scale,
+                weight: .medium,
+                color: NSColor.white.withAlphaComponent(0.92),
+                alignment: .left,
+                maxLines: 1,
+                shadow: false
+            )
+
+            let circleSide = 30 * scale
+            let circle = CGRect(
+                x: columnSplit + (rightWidth - circleSide) / 2,
+                y: cursorY + (rowHeight - circleSide) / 2,
+                width: circleSide,
+                height: circleSide
+            )
+            accent.withAlphaComponent(0.9).setFill()
+            NSBezierPath(ovalIn: circle).fill()
+            drawCheckMark(in: circle.insetBy(dx: 2 * scale, dy: 2 * scale), color: .white)
+            cursorY += rowHeight
+        }
+    }
+
+    private func drawStatHighlight(scene: Scene, product: Product?) {
+        let parts = statParts(from: scene.text)
+        let blockWidth = isPortrait ? width - margin * 2 : width * 0.30
+        let blockX = isPortrait ? margin : width - margin - blockWidth
+
+        let valueFont = (isPortrait ? 176 : 118) * scale
+        let unitFont = (isPortrait ? 64 : 44) * scale
+        let lines = NSMutableAttributedString(string: parts.value, attributes: [
+            .font: NSFont.systemFont(ofSize: valueFont, weight: .heavy),
+            .foregroundColor: NSColor.white
+        ])
+        if !parts.unit.isEmpty {
+            lines.append(NSAttributedString(string: " " + parts.unit, attributes: [
+                .font: NSFont.systemFont(ofSize: unitFont, weight: .bold),
+                .foregroundColor: accent
+            ]))
+        }
+
+        let available = blockWidth
+        let measured = lines.size()
+        if measured.width > available, measured.width > 0 {
+            let factor = available / measured.width
+            lines.addAttribute(
+                .font,
+                value: NSFont.systemFont(ofSize: valueFont * factor, weight: .heavy),
+                range: NSRange(location: 0, length: lines.length)
+            )
+            if !parts.unit.isEmpty {
+                let unitRange = NSRange(
+                    location: max(0, lines.length - (parts.unit.count + 1)),
+                    length: parts.unit.count + 1
+                )
+                if NSMaxRange(unitRange) <= lines.length {
+                    lines.addAttribute(
+                        .font,
+                        value: NSFont.systemFont(ofSize: unitFont * factor, weight: .bold),
+                        range: unitRange
+                    )
+                }
+            }
+        }
+
+        let size = lines.size()
+        let captionHeight = (isPortrait ? 150 : 110) * scale
+        let blockHeight = 48 * scale + size.height + 12 * scale
+            + 6 * scale + 22 * scale + captionHeight
+        let preferredTop: CGFloat = isPortrait
+            ? 1340 * scale
+            : (height - 280 * scale) / 2
+        let top = max(
+            (isPortrait ? 110 : 90) * scale,
+            min(preferredTop, chapterRailTop - 20 * scale - blockHeight)
+        )
+
+        let eyebrow = product?.source.resolvedTitle ?? project.title
+        drawFittedText(
+            eyebrow,
+            in: CGRect(
+                x: blockX,
+                y: top,
+                width: blockWidth,
+                height: 36 * scale
+            ),
+            maxFont: 24 * scale,
+            minFont: 13 * scale,
+            weight: .semibold,
+            color: NSColor.white.withAlphaComponent(0.5),
+            alignment: isPortrait ? .center : .left,
+            maxLines: 1,
+            shadow: false
+        )
+
+        let numberY = top + 48 * scale
+        let drawX = isPortrait
+            ? blockX + (blockWidth - size.width) / 2
+            : blockX
+        lines.draw(at: NSPoint(x: drawX, y: numberY))
+
+        let underlineY = numberY + size.height + 12 * scale
+        accent.setFill()
+        NSBezierPath(roundedRect: CGRect(
+            x: isPortrait ? blockX + (blockWidth - 110 * scale) / 2 : blockX,
+            y: underlineY,
+            width: 110 * scale,
+            height: 6 * scale
+        ), xRadius: 3 * scale, yRadius: 3 * scale).fill()
+
+        drawFittedText(
+            scene.captionText,
+            in: CGRect(
+                x: blockX,
+                y: underlineY + 22 * scale,
+                width: blockWidth,
+                height: captionHeight
+            ),
+            maxFont: 36 * scale,
+            minFont: 18 * scale,
+            weight: .medium,
+            color: NSColor.white.withAlphaComponent(0.75),
+            alignment: isPortrait ? .center : .left,
+            maxLines: 2,
+            shadow: false
+        )
+    }
+
+    private func drawTopHook(scene: Scene) {
+        let banner = isPortrait
+            ? CGRect(
+                x: margin,
+                y: 96 * scale,
+                width: width - margin * 2,
+                height: 250 * scale
+            )
+            : CGRect(
+                x: margin,
+                y: 104 * scale,
+                width: width * 0.62,
+                height: 140 * scale
+            )
+        let path = NSBezierPath(roundedRect: banner, xRadius: 22 * scale, yRadius: 22 * scale)
+        NSColor.black.withAlphaComponent(0.55).setFill()
+        path.fill()
+        NSColor.white.withAlphaComponent(0.10).setStroke()
+        path.lineWidth = max(1, scale)
+        path.stroke()
+
+        accent.setFill()
+        NSBezierPath(roundedRect: CGRect(
+            x: banner.minX,
+            y: banner.minY,
+            width: 8 * scale,
+            height: banner.height
+        ), xRadius: 4 * scale, yRadius: 4 * scale).fill()
+
+        drawFittedText(
+            scene.captionText,
+            in: CGRect(
+                x: banner.minX + 30 * scale,
+                y: banner.minY + 16 * scale,
+                width: banner.width - 48 * scale,
+                height: banner.height - 32 * scale
+            ),
+            maxFont: (isPortrait ? 60 : 40) * scale,
+            minFont: (isPortrait ? 28 : 20) * scale,
+            weight: .heavy,
+            color: NSColor.white,
+            alignment: .left,
+            maxLines: 2,
+            shadow: false
+        )
+    }
+
+    private func drawLayoutCardBackground(_ rect: CGRect) {
+        let path = NSBezierPath(roundedRect: rect, xRadius: 26 * scale, yRadius: 26 * scale)
+        NSColor.black.withAlphaComponent(0.62).setFill()
+        path.fill()
+        NSColor.white.withAlphaComponent(0.10).setStroke()
+        path.lineWidth = max(1, scale)
+        path.stroke()
+    }
+
+    private func drawLayoutHeading(_ text: String, in rect: CGRect) {
+        accent.setFill()
+        NSBezierPath(roundedRect: CGRect(
+            x: rect.minX,
+            y: rect.minY + 8 * scale,
+            width: 5 * scale,
+            height: rect.height - 16 * scale
+        ), xRadius: 2.5 * scale, yRadius: 2.5 * scale).fill()
+        drawFittedText(
+            text,
+            in: CGRect(
+                x: rect.minX + 16 * scale,
+                y: rect.minY,
+                width: rect.width - 16 * scale,
+                height: rect.height
+            ),
+            maxFont: 26 * scale,
+            minFont: 14 * scale,
+            weight: .bold,
+            color: NSColor.white.withAlphaComponent(0.9),
+            alignment: .left,
+            maxLines: 1,
+            shadow: false
+        )
+    }
+
+    private func drawCheckMark(in circle: CGRect, color: NSColor) {
+        let check = NSBezierPath()
+        check.move(to: CGPoint(x: circle.minX + circle.width * 0.28, y: circle.midY))
+        check.line(to: CGPoint(x: circle.minX + circle.width * 0.44, y: circle.midY + circle.height * 0.18))
+        check.line(to: CGPoint(x: circle.minX + circle.width * 0.74, y: circle.midY - circle.height * 0.18))
+        check.lineWidth = max(1.5, 2.4 * scale)
+        check.lineCapStyle = .round
+        check.lineJoinStyle = .round
+        color.setStroke()
+        check.stroke()
+    }
+
+    /// Pulls the first number token out of the scene line. Falls back to the
+    /// whole line when no digit is present so the layout never renders blank.
+    private func statParts(from text: String) -> (value: String, unit: String) {
+        let pattern = #"([$₩€£]?\s?\d[\d,\.]*)\s*([A-Za-z%가-힣]{0,4})"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else {
+            return (text, "")
+        }
+        let source = text as NSString
+        guard let match = regex.firstMatch(
+            in: text,
+            range: NSRange(location: 0, length: source.length)
+        ) else { return (text, "") }
+        let value = source.substring(with: match.range(at: 1))
+            .trimmingCharacters(in: .whitespaces)
+        let unit = match.range(at: 2).location == NSNotFound
+            ? ""
+            : source.substring(with: match.range(at: 2))
+        guard !value.isEmpty else { return (text, "") }
+        return (value, unit)
+    }
+
     private var isPortrait: Bool { height > width }
     private var margin: CGFloat { (isPortrait ? 60 : 96) * scale }
+
+    /// Bottom chapter rail. Product scenes reserve this band so subtitles and
+    /// information cards never sit on top of the scene number, keyword chip,
+    /// or segmented progress.
+    private var chapterRailHeight: CGFloat { (isPortrait ? 88 : 52) * scale }
+    private var chapterRailTop: CGFloat { height - chapterRailHeight }
 
     private func heroImage(for asset: MediaAsset?, scene: Scene, localTime: Double, progress: Double) -> NSImage? {
         guard let asset else { return nil }
@@ -596,23 +1112,42 @@ final class FrameComposer {
         }
     }
 
-    private func drawHero(_ image: NSImage, progress: Double, imageScale: Double = 1.0) {
+    private func drawHero(
+        _ image: NSImage,
+        progress: Double,
+        imageScale: Double = 1.0,
+        centerX: CGFloat? = nil,
+        top: CGFloat? = nil,
+        maxSide: CGFloat? = nil
+    ) {
         let baseWidth = isPortrait ? width - margin * 2 : width - margin * 2 - 200 * scale
         let baseHeight: CGFloat = (isPortrait ? 760 : 560) * scale
-        // Let the user grow the product card, but never past the stage margins.
-        let maxWidth = min(baseWidth * CGFloat(imageScale), width - margin * 2)
-        let maxHeight = min(baseHeight * CGFloat(imageScale), height - margin * 2)
+        let bottomLimit = chapterRailTop - 20 * scale
+        // Let the user grow the product card, but never past the stage margins
+        // or down onto the bottom chapter rail.
+        var maxWidth = min(baseWidth * CGFloat(imageScale), width - margin * 2)
+        var maxHeight = min(baseHeight * CGFloat(imageScale), bottomLimit - margin)
+        if let maxSide {
+            maxWidth = min(maxWidth, maxSide)
+            maxHeight = min(maxHeight, maxSide)
+        }
         let source = image.size
-        guard source.width > 0, source.height > 0 else { return }
+        guard source.width > 0, source.height > 0, maxWidth > 0, maxHeight > 0 else { return }
         let factor = min(maxWidth / source.width, maxHeight / source.height)
         let cardWidth = source.width * factor
         let cardHeight = source.height * factor
+        let preferredTop = top ?? ((isPortrait ? 900 : 500) * scale - cardHeight / 2)
+        let y = max(margin, min(preferredTop, bottomLimit - cardHeight))
         let rect = CGRect(
-            x: (width - cardWidth) / 2,
-            y: (isPortrait ? 900 : 500) * scale - cardHeight / 2,
+            x: (centerX ?? width / 2) - cardWidth / 2,
+            y: y,
             width: cardWidth,
             height: cardHeight
         )
+        drawHeroCard(image, in: rect, progress: progress)
+    }
+
+    private func drawHeroCard(_ image: NSImage, in rect: CGRect, progress: Double) {
         let radius = 26 * scale
 
         let shadow = NSShadow()
@@ -627,7 +1162,28 @@ final class FrameComposer {
 
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
-        drawFilled(image, in: rect, scale: 1.0 + 0.07 * max(0, min(1, progress)), fraction: 1)
+        // Each motion kind has to look different in the frame, not just in the
+        // picker: kenBurns is a slow zoom with a sideways drift, punchIn is a
+        // quick push that settles, none holds still.
+        let clamped = max(0, min(1, progress))
+        var target = rect
+        let fillScale: CGFloat
+        switch activeMotion {
+        case .none:
+            fillScale = 1.0
+        case .punchIn:
+            let t = min(1, clamped / 0.28)
+            let eased = 1 - pow(1 - t, 3)
+            fillScale = CGFloat(1 + 0.045 * eased)
+        case .kenBurns:
+            let eased = clamped * clamped * (3 - 2 * clamped)
+            let zoom = 0.08 * eased
+            fillScale = CGFloat(1 + zoom)
+            // Stay inside the zoom's overscan so no edge shows while panning.
+            let shift = rect.width * CGFloat(zoom) * 0.4 * activeDrift
+            target = rect.offsetBy(dx: shift, dy: 0)
+        }
+        drawFilled(image, in: target, scale: fillScale, fraction: 1)
         NSGraphicsContext.restoreGraphicsState()
 
         NSColor.white.withAlphaComponent(0.12).setStroke()
@@ -640,15 +1196,16 @@ final class FrameComposer {
 
     private func drawSubtitle(_ scene: Scene, localTime: Double, duration: Double) {
         let style = project.subtitle.style(for: aspect)
+        let progress = localTime / max(duration, 0.001)
         let text: String
         if project.subtitle.wordByWord {
             text = CaptionChunker.caption(
-                text: scene.text,
-                progress: localTime / max(duration, 0.001),
+                text: scene.captionText,
+                progress: progress,
                 wordsPerChunk: project.subtitle.wordsPerCaption
             )
         } else {
-            text = scene.text
+            text = scene.captionText
         }
         guard let output = SubtitleRenderer.shared.render(
             text: text,
@@ -656,23 +1213,75 @@ final class FrameComposer {
             style: style,
             aspect: aspect
         ) else { return }
+        let entrance = subtitleEntrance(
+            scene: scene,
+            progress: progress,
+            localTime: localTime,
+            duration: duration
+        )
+        guard entrance.alpha > 0.01 else { return }
         let position = project.subtitle.position(for: aspect)
         let displayWidth = output.size.width * scale
         let displayHeight = output.size.height * scale
+        // Keep the caption above the chapter rail; default positions already
+        // clear it, so only dragged or oversized captions move up.
+        let maxBottom = chapterRailTop - 8 * scale
+        let subtitleY = min(
+            height * position.y - displayHeight / 2,
+            maxBottom - displayHeight
+        )
         let rect = CGRect(
             x: width * position.x - displayWidth / 2,
-            y: height * position.y - displayHeight / 2,
+            y: subtitleY,
             width: displayWidth,
             height: displayHeight
         )
         let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(style.shadowOpacity)
+        shadow.shadowColor = NSColor.black.withAlphaComponent(style.shadowOpacity * entrance.alpha)
         shadow.shadowBlurRadius = style.shadowRadius * scale
         shadow.shadowOffset = NSSize(width: 0, height: 3 * scale)
         NSGraphicsContext.saveGraphicsState()
         shadow.set()
-        output.image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+        // Each caption chunk rises a few pixels and settles as it fades in.
+        // The transform is centred on the caption block so the text grows
+        // from its own middle instead of drifting.
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let transform = NSAffineTransform()
+        transform.translateX(by: center.x, yBy: center.y - entrance.rise)
+        transform.scale(by: entrance.scale)
+        transform.translateX(by: -center.x, yBy: -center.y)
+        transform.concat()
+        output.image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: entrance.alpha, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
         NSGraphicsContext.restoreGraphicsState()
+    }
+
+    /// Fade/rise/scale applied when a caption appears. Word-by-word captions
+    /// re-animate on every chunk using the chunk's own start fraction, so the
+    /// motion is identical in preview and export.
+    private func subtitleEntrance(
+        scene: Scene,
+        progress: Double,
+        localTime: Double,
+        duration: Double
+    ) -> (alpha: CGFloat, scale: CGFloat, rise: CGFloat) {
+        let start: Double
+        if project.subtitle.wordByWord {
+            start = CaptionChunker.chunkStart(
+                text: scene.captionText,
+                progress: progress,
+                wordsPerChunk: project.subtitle.wordsPerCaption
+            )
+        } else {
+            start = 0
+        }
+        let elapsed = localTime - start * duration
+        let raw = min(max(elapsed / 0.18, 0), 1)
+        // Ease-out cubic: quick attack, soft settle.
+        let eased = 1 - pow(1 - raw, 3)
+        let alpha = CGFloat(eased)
+        let zoom = CGFloat(0.965 + 0.035 * eased)
+        let rise = CGFloat((1 - eased) * 12 * scale)
+        return (alpha, zoom, rise)
     }
 
     private func drawCounter(index: Int, count: Int) {
@@ -707,6 +1316,155 @@ final class FrameComposer {
         NSBezierPath(rect: CGRect(x: 0, y: y, width: width, height: barHeight)).fill()
         fill.setFill()
         NSBezierPath(rect: CGRect(x: 0, y: y, width: width * progress, height: barHeight)).fill()
+    }
+
+    /// Persistent bottom chapter rail for every product and layout scene.
+    /// It carries the scene number, keyword chip, and a segment per scene so
+    /// preview and export share the same structure from FrameComposer.
+    private func drawChapterRail(scene: Scene, index: Int, count: Int, progress: Double) {
+        let total = max(count, 1)
+        let current = max(0, min(total - 1, index))
+        let railRect = CGRect(x: 0, y: chapterRailTop, width: width, height: chapterRailHeight)
+
+        NSColor.black.withAlphaComponent(0.78).setFill()
+        NSBezierPath(rect: railRect).fill()
+        NSColor.white.withAlphaComponent(0.10).setFill()
+        NSBezierPath(rect: CGRect(x: 0, y: chapterRailTop, width: width, height: max(1, scale))).fill()
+
+        let horizontal = margin
+        let contentWidth = width - horizontal * 2
+        let numberKey = "\(current + 1)/\(total)"
+        let number: (text: NSAttributedString, size: CGSize)
+        if let cached = railNumberCache[numberKey] {
+            number = cached
+        } else {
+            let formatted = String(format: "%02d / %02d", current + 1, total)
+            let fontSize = (isPortrait ? 21 : 16) * scale
+            let attributed = NSAttributedString(string: formatted, attributes: [
+                .font: NSFont.monospacedSystemFont(ofSize: fontSize, weight: .semibold),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.94),
+                .kern: 0.8 * scale
+            ])
+            number = (attributed, attributed.size())
+            railNumberCache[numberKey] = number
+        }
+
+        let rowCenterY: CGFloat
+        let segmentY: CGFloat
+        let segmentX: CGFloat
+        let segmentWidth: CGFloat
+        if isPortrait {
+            rowCenterY = chapterRailTop + 29 * scale
+            segmentY = chapterRailTop + 63 * scale
+            segmentX = horizontal
+            segmentWidth = contentWidth
+        } else {
+            rowCenterY = chapterRailTop + chapterRailHeight / 2
+            segmentWidth = min(contentWidth * 0.34, 560 * scale)
+            segmentX = width - horizontal - segmentWidth
+            segmentY = rowCenterY - 3 * scale
+        }
+
+        // Accent tick + scene number.
+        let tickHeight = min(18 * scale, number.size.height)
+        accent.setFill()
+        NSBezierPath(
+            roundedRect: CGRect(
+                x: horizontal,
+                y: rowCenterY - tickHeight / 2,
+                width: 3 * scale,
+                height: tickHeight
+            ),
+            xRadius: 1.5 * scale,
+            yRadius: 1.5 * scale
+        ).fill()
+        let numberX = horizontal + 11 * scale
+        number.text.draw(at: NSPoint(x: numberX, y: rowCenterY - number.size.height / 2))
+
+        // Keyword chip when the scene carries one.
+        let keyword = (scene.keyword ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !keyword.isEmpty {
+            let chipHeight = (isPortrait ? 30 : 26) * scale
+            let chipPadH = (isPortrait ? 15 : 12) * scale
+            let chipGap = (isPortrait ? 14 : 12) * scale
+            let chipX = numberX + number.size.width + chipGap
+            let maxChipX = isPortrait ? width - horizontal : segmentX - 24 * scale
+            let maxChipWidth = maxChipX - chipX
+            if maxChipWidth >= 44 * scale {
+                let chipKey = "\(keyword)|\(isPortrait ? "p" : "l")"
+                let chip: (text: NSAttributedString, size: CGSize)
+                if let cached = railChipCache[chipKey] {
+                    chip = cached
+                } else {
+                    let paragraph = NSMutableParagraphStyle()
+                    paragraph.lineBreakMode = .byTruncatingTail
+                    let attributed = NSAttributedString(string: keyword, attributes: [
+                        .font: NSFont.systemFont(ofSize: (isPortrait ? 15 : 13) * scale, weight: .bold),
+                        .foregroundColor: NSColor.white.withAlphaComponent(0.96),
+                        .kern: 0.3 * scale,
+                        .paragraphStyle: paragraph
+                    ])
+                    chip = (attributed, attributed.size())
+                    railChipCache[chipKey] = chip
+                }
+                let chipWidth = min(chip.size.width + chipPadH * 2, maxChipWidth)
+                let chipRect = CGRect(
+                    x: chipX,
+                    y: rowCenterY - chipHeight / 2,
+                    width: chipWidth,
+                    height: chipHeight
+                )
+                accent.withAlphaComponent(0.92).setFill()
+                NSBezierPath(
+                    roundedRect: chipRect,
+                    xRadius: chipHeight / 2,
+                    yRadius: chipHeight / 2
+                ).fill()
+                let textRect = CGRect(
+                    x: chipRect.minX + chipPadH,
+                    y: rowCenterY - chip.size.height / 2,
+                    width: max(1, chipRect.width - chipPadH * 2),
+                    height: chip.size.height
+                )
+                chip.text.draw(with: textRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            }
+        }
+
+        // Segmented progress: completed scenes are full, the current scene
+        // fills from its local progress, upcoming scenes stay as track.
+        let gap = (isPortrait ? 8 : 6) * scale
+        let segmentHeight = 6 * scale
+        let segmentWidthEach = max(1, (segmentWidth - gap * CGFloat(max(0, total - 1))) / CGFloat(total))
+        let fillFraction = CGFloat(max(0, min(1, progress)))
+        for segment in 0..<total {
+            let x = segmentX + CGFloat(segment) * (segmentWidthEach + gap)
+            let rect = CGRect(x: x, y: segmentY, width: segmentWidthEach, height: segmentHeight)
+            let radius = segmentHeight / 2
+            NSColor.white.withAlphaComponent(0.16).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+
+            let fraction: CGFloat
+            if segment < current {
+                fraction = 1
+            } else if segment == current {
+                fraction = fillFraction
+            } else {
+                fraction = 0
+            }
+            guard fraction > 0 else { continue }
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
+            accent.setFill()
+            NSBezierPath(
+                rect: CGRect(
+                    x: rect.minX,
+                    y: rect.minY,
+                    width: rect.width * fraction,
+                    height: rect.height
+                )
+            ).fill()
+            NSGraphicsContext.restoreGraphicsState()
+        }
     }
 
     // MARK: Intro / outro
@@ -1171,6 +1929,9 @@ final class VideoSource {
 
     @discardableResult
     private func restart(at localTime: Double) -> Bool {
+        // A failed restart used to blank the scene (black frames in the export).
+        // Holding the last decoded frame is a better fallback than nothing.
+        let previousImage = lastImage
         reader?.cancelReading()
         reader = nil
         output = nil
@@ -1181,9 +1942,13 @@ final class VideoSource {
         let begin = start + max(0, localTime)
         guard begin < duration else {
             finished = true
+            lastImage = previousImage
             return false
         }
-        guard let reader = try? AVAssetReader(asset: asset) else { return false }
+        guard let reader = try? AVAssetReader(asset: asset) else {
+            lastImage = previousImage
+            return false
+        }
         reader.timeRange = CMTimeRange(
             start: CMTime(seconds: begin, preferredTimescale: 600),
             end: CMTime(seconds: duration, preferredTimescale: 600)
@@ -1193,9 +1958,15 @@ final class VideoSource {
         ]
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
         output.alwaysCopiesSampleData = false
-        guard reader.canAdd(output) else { return false }
+        guard reader.canAdd(output) else {
+            lastImage = previousImage
+            return false
+        }
         reader.add(output)
-        guard reader.startReading() else { return false }
+        guard reader.startReading() else {
+            lastImage = previousImage
+            return false
+        }
         self.reader = reader
         self.output = output
         return true

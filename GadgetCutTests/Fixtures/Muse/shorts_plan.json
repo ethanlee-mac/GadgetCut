@@ -1,0 +1,165 @@
+{
+  "schema": "gadgetcut.shorts_plan.v1",
+  "mode": "product",
+  "promise": "작은 미니 PC로 책상 공간을 아끼면서 멀티미디어 작업을 처리한다.",
+  "title": "GMKtec K12 미니 PC, 책상 위 멀티미디어 작업",
+  "product": {
+    "pickRef": "/Users/lee/Documents/AGENTS-00/_workspace/sample/PicJson-Sample.json/GMKtec K12.json",
+    "name": "GMKtec K12 게이밍 미니 PC AMD Ryzen 7 H 255(업그레이드된 8745HS) 데스크탑 미니 컴퓨터 라데온 780M WiFi 6E/BT5.2, USB-C, 베어본"
+  },
+  "scenes": [
+    {
+      "id": 1,
+      "beat": "hook",
+      "kind": "hook",
+      "role": "hook",
+      "text": "책상 위에 올릴 미니 PC, GMKtec K12는 멀티미디어 작업까지 맡을까요?",
+      "subtitle": "GMKtec K12 미니 PC",
+      "keyword": "미니",
+      "visual": "책상 위 상품 전체 구도",
+      "mediaHint": "pick.videos[0]",
+      "sourceRef": "pick.title",
+      "durationHint": 3
+    },
+    {
+      "id": 2,
+      "beat": "proof1",
+      "kind": "feature",
+      "role": "proof",
+      "layout": "specCard",
+      "text": "프로세서는 AMD Ryzen 7 H 255, 최대 4.9GHz로 멀티미디어 작업을 처리합니다.",
+      "subtitle": "AMD Ryzen 7 H 255 · 4.9GHz",
+      "keyword": "4.9GHz",
+      "visual": "프로세서 스펙 카드",
+      "mediaHint": "pick.images[0]",
+      "sourceRef": "pick.aiSummary[0]",
+      "durationHint": 4
+    },
+    {
+      "id": 3,
+      "beat": "proof2",
+      "kind": "feature",
+      "role": "proof",
+      "layout": "specCard",
+      "text": "그래픽은 내장형 라데온 780M이라 고해상도 영상과 가벼운 게임을 다룹니다.",
+      "subtitle": "라데온 780M 내장 그래픽",
+      "keyword": "780M",
+      "visual": "그래픽 스펙 카드",
+      "mediaHint": "pick.images[1]",
+      "sourceRef": "pick.aiSummary[1]",
+      "durationHint": 4
+    },
+    {
+      "id": 4,
+      "beat": "proof",
+      "kind": "feature",
+      "role": "proof",
+      "text": "무선 연결은 Wi-Fi 6E와 블루투스 5.2를 지원해 기기를 잇습니다.",
+      "subtitle": "Wi-Fi 6E · 블루투스 5.2",
+      "keyword": "Wi-Fi",
+      "visual": "무선 연결 표기",
+      "mediaHint": "pick.images[2]",
+      "sourceRef": "pick.aiSummary[2]",
+      "durationHint": 4
+    },
+    {
+      "id": 5,
+      "beat": "proof",
+      "kind": "feature",
+      "role": "proof",
+      "text": "포트 쪽은 USB-C가 있어 최신 기기를 바로 잇습니다.",
+      "subtitle": "USB-C 포트",
+      "keyword": "USB-C",
+      "visual": "USB-C 포트 표기",
+      "mediaHint": "pick.images[3]",
+      "sourceRef": "pick.aiSummary[3]",
+      "durationHint": 4
+    },
+    {
+      "id": 6,
+      "beat": "proof",
+      "kind": "feature",
+      "role": "proof",
+      "text": "다만 베어본 구성이라 RAM과 저장장치는 따로 골라 조립해야 합니다.",
+      "subtitle": "베어본 · RAM·저장장치 미포함",
+      "keyword": "베어본",
+      "visual": "미포함 부품 표기",
+      "mediaHint": "pick.images[4]",
+      "sourceRef": "pick.aiSummary[4]",
+      "durationHint": 4
+    },
+    {
+      "id": 7,
+      "beat": "proof",
+      "kind": "feature",
+      "role": "proof",
+      "text": "형태는 컴팩트한 미니 데스크탑이라 사무실이나 홈 오피스 책상에 놓기 좋습니다.",
+      "subtitle": "미니 데스크탑 · 홈 오피스",
+      "keyword": "미니",
+      "visual": "책상 위 배치 구도",
+      "mediaHint": "pick.images[5]",
+      "sourceRef": "pick.aiSummary[5]",
+      "durationHint": 4
+    },
+    {
+      "id": 8,
+      "beat": "proof",
+      "kind": "feature",
+      "role": "proof",
+      "text": "CE 인증을 받아 안전 규격을 확인할 수 있습니다.",
+      "subtitle": "CE 인증",
+      "keyword": "CE",
+      "visual": "인증 표기",
+      "mediaHint": "pick.images[6]",
+      "sourceRef": "pick.aiSummary[6]",
+      "durationHint": 3
+    },
+    {
+      "id": 9,
+      "beat": "value",
+      "kind": "price",
+      "role": "price",
+      "layout": "statHighlight",
+      "text": "가격은 US $298.61로 표시돼 있습니다.",
+      "subtitle": "US $298.61",
+      "keyword": "$298.61",
+      "visual": "가격 표기",
+      "mediaHint": "pick.images[0]",
+      "sourceRef": "pick.priceText",
+      "durationHint": 3
+    },
+    {
+      "id": 10,
+      "beat": "loop",
+      "kind": "cta",
+      "role": "cta",
+      "text": "그래서 책상 위 미니 PC로 멀티미디어 작업을 맡길지, 설명란 링크에서 사양을 살펴보세요.",
+      "subtitle": "설명란 링크에서 확인",
+      "keyword": "책상",
+      "visual": "첫 씬과 같은 책상 위 구도",
+      "mediaHint": "pick.videos[0]",
+      "sourceRef": "framing.cta",
+      "durationHint": 4
+    }
+  ],
+  "hooks": [
+    "책상 위 미니 PC, 멀티미디어 작업까지 맡을까요?",
+    "GMKtec K12에 라데온 780M이 들어간 이유를 살펴봅니다.",
+    "작은 책상에 놓을 미니 PC, 작업용으로 어디까지 될까요?"
+  ],
+  "ctas": [
+    "설명란 링크에서 전체 사양을 확인해 보세요.",
+    "관심이 생기면 설명란 링크를 천천히 살펴보세요."
+  ],
+  "thumbnailCopy": [
+    "책상 위 미니 PC",
+    "멀티미디어 미니 PC",
+    "작은 책상, 미니 PC"
+  ],
+  "descriptionPoints": [
+    "AMD Ryzen 7 H 255와 최대 4.9GHz 주파수가 적힌 미니 PC입니다.",
+    "라데온 780M 내장 그래픽으로 고해상도 영상과 가벼운 게임을 다룬다고 적혀 있습니다.",
+    "Wi-Fi 6E, 블루투스 5.2, USB-C를 지원합니다.",
+    "베어본 구성이라 RAM과 저장장치는 미포함입니다."
+  ]
+}

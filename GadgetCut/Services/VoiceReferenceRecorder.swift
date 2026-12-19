@@ -18,6 +18,9 @@ enum VoiceReferenceStore {
     ) throws -> TimeInterval {
         guard let duration = TTSService.duration(of: temporaryURL),
               duration >= minimumDuration else {
+            // A recording that is too short never reaches the copy below, so the
+            // temporary capture would stay behind in the profile folder.
+            try? FileManager.default.removeItem(at: temporaryURL)
             throw AppError(
                 .audio, 7,
                 messageKey: "error.audio.referenceTooShort",
@@ -45,6 +48,169 @@ enum VoiceReferenceStore {
             try? manager.removeItem(at: temporaryURL)
             throw AppError(.audio, 3, messageKey: "error.audio.referenceSave", detail: error.localizedDescription)
         }
+    }
+}
+
+// MARK: - VoiceReferenceImporter
+
+/// Imports a user-chosen sample (WAV, MP3, M4A, AIFF, CAF, FLAC) and rewrites it
+/// as the same 24 kHz mono 16-bit WAV the recorder produces. Keeping one output
+/// format means the TTS sidecar never has to guess how a reference was made.
+enum VoiceReferenceImporter {
+    static let allowedExtensions: Set<String> = [
+        "wav", "mp3", "m4a", "m4b", "aiff", "aif", "caf", "flac"
+    ]
+    static let minimumDuration: TimeInterval = VoiceReferenceStore.minimumDuration
+    static let maximumDuration: TimeInterval = 20
+    static let outputSampleRate: Double = 24_000
+
+    /// Checks the extension and duration before any decoding happens, so a
+    /// long file or a wrong pick fails fast with a readable message. Passing a
+    /// `trimTo` limit accepts longer files because only the head is imported.
+    @discardableResult
+    static func validate(_ url: URL, trimTo: TimeInterval? = nil) throws -> TimeInterval {
+        let ext = url.pathExtension.lowercased()
+        guard allowedExtensions.contains(ext) else {
+            throw AppError(.audio, 10, messageKey: "error.audio.referenceFormat", detail: "unsupported extension \(ext)")
+        }
+        guard let duration = TTSService.duration(of: url), duration > 0 else {
+            throw AppError(.audio, 11, messageKey: "error.audio.referenceImport", detail: "cannot read duration")
+        }
+        guard duration >= minimumDuration else {
+            throw AppError(
+                .audio, 7,
+                messageKey: "error.audio.referenceTooShort",
+                detail: "sample shorter than \(Int(minimumDuration))s"
+            )
+        }
+        if let trimTo, trimTo > 0 {
+            // A long sample is cut to `trimTo`, so only the lower bound matters.
+        } else if duration > maximumDuration {
+            throw AppError(
+                .audio, 9,
+                messageKey: "error.audio.referenceTooLong",
+                detail: "sample longer than \(Int(maximumDuration))s"
+            )
+        }
+        return duration
+    }
+
+    /// Decodes the source with AVFoundation (MP3 included), converts it to the
+    /// recorder's format, then hands it to `VoiceReferenceStore.promote` so the
+    /// app-owned ref.wav/ref.txt pair stays the single source of truth.
+    @discardableResult
+    static func importSample(
+        from source: URL,
+        audioDestination: URL,
+        textDestination: URL,
+        script: String,
+        trimTo: TimeInterval? = nil
+    ) throws -> TimeInterval {
+        try validate(source, trimTo: trimTo)
+
+        let manager = FileManager.default
+        let directory = audioDestination.deletingLastPathComponent()
+        let temporary = directory.appendingPathComponent(".import-\(UUID().uuidString).wav")
+        do {
+            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+
+            let input = try AVAudioFile(forReading: source)
+            let inputFormat = input.processingFormat
+            var frameCount = input.length
+            if let trimTo, trimTo > 0 {
+                let limit = AVAudioFramePosition((trimTo * inputFormat.sampleRate).rounded())
+                frameCount = min(frameCount, limit)
+            }
+            frameCount = min(frameCount, AVAudioFramePosition(UInt32.max - 1))
+            let frameCapacity = AVAudioFrameCount(frameCount)
+            guard frameCapacity > 0,
+                  let inputBuffer = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: frameCapacity) else {
+                throw AppError(.audio, 11, messageKey: "error.audio.referenceImport", detail: "empty input buffer")
+            }
+            try input.read(into: inputBuffer, frameCount: frameCapacity)
+
+            guard let outputFormat = AVAudioFormat(
+                commonFormat: .pcmFormatInt16,
+                sampleRate: outputSampleRate,
+                channels: 1,
+                interleaved: true
+            ), let converter = AVAudioConverter(from: inputFormat, to: outputFormat) else {
+                throw AppError(.audio, 11, messageKey: "error.audio.referenceImport", detail: "cannot create converter")
+            }
+
+            let ratio = outputFormat.sampleRate / inputFormat.sampleRate
+            let capacity = AVAudioFrameCount((Double(inputBuffer.frameLength) * ratio).rounded(.up)) + 1024
+            guard let outputBuffer = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: capacity) else {
+                throw AppError(.audio, 11, messageKey: "error.audio.referenceImport", detail: "empty output buffer")
+            }
+
+            var conversionError: NSError?
+            var suppliedInput = false
+            converter.convert(to: outputBuffer, error: &conversionError) { _, status in
+                if suppliedInput {
+                    status.pointee = .endOfStream
+                    return nil
+                }
+                suppliedInput = true
+                status.pointee = .haveData
+                return inputBuffer
+            }
+            if let conversionError {
+                throw AppError(.audio, 11, messageKey: "error.audio.referenceImport", detail: conversionError.localizedDescription)
+            }
+
+            // The writer must be closed before `promote` reads the file back:
+            // AVAudioFile only finalizes the WAV header (including the frame
+            // count) when it deallocates, so reading it while this local is
+            // still alive reports a 0-second file and fails the 3s check.
+            try writeWav(outputBuffer, to: temporary)
+
+            return try VoiceReferenceStore.promote(
+                temporaryURL: temporary,
+                audioDestination: audioDestination,
+                textDestination: textDestination,
+                script: script
+            )
+        } catch let error as AppError {
+            discardFailedImport(directory: directory, audioDestination: audioDestination, temporary: temporary)
+            throw error
+        } catch {
+            discardFailedImport(directory: directory, audioDestination: audioDestination, temporary: temporary)
+            throw AppError(.audio, 11, messageKey: "error.audio.referenceImport", detail: error.localizedDescription)
+        }
+    }
+
+    /// `voices/{new-uuid}` only exists for this import attempt, so a failed run
+    /// must not leave an empty folder behind for a profile that was never added.
+    private static func discardFailedImport(directory: URL, audioDestination: URL, temporary: URL) {
+        let manager = FileManager.default
+        try? manager.removeItem(at: temporary)
+        guard !manager.fileExists(atPath: audioDestination.path) else { return }
+        var isDirectory: ObjCBool = false
+        guard manager.fileExists(atPath: directory.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else { return }
+        try? manager.removeItem(at: directory)
+    }
+
+    /// Writes a 24 kHz mono 16-bit WAV in a separate scope so the writer is
+    /// closed (and the header finalized) when this returns.
+    private static func writeWav(_ buffer: AVAudioPCMBuffer, to url: URL) throws {
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: outputSampleRate,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false
+        ]
+        let output = try AVAudioFile(
+            forWriting: url,
+            settings: settings,
+            commonFormat: .pcmFormatInt16,
+            interleaved: true
+        )
+        try output.write(from: buffer)
     }
 }
 
@@ -196,6 +362,14 @@ final class VoiceReferenceRecorder: NSObject, ObservableObject {
         lastError = nil
     }
 
+    /// Drops any leftover success/error state so the settings pane reflects the
+    /// reference that is actually on disk (for example right after an import).
+    func clearOutcome() {
+        lastRecording = nil
+        lastError = nil
+        permissionDenied = false
+    }
+
     // MARK: Private
 
     private func requestMicrophoneAccess() async -> Bool {
@@ -262,9 +436,11 @@ final class VoiceReferenceRecorder: NSObject, ObservableObject {
             DebugLogger.shared.info("Voice", String(format: "reference saved · %.2fs · %@", duration, pending.audioDestination.path))
             play(url: reference.url)
         } catch let error as AppError {
+            try? FileManager.default.removeItem(at: pending.temporaryURL)
             lastError = error
             DebugLogger.shared.error("Voice", "\(error.code) reference save failed: \(error.detail)")
         } catch {
+            try? FileManager.default.removeItem(at: pending.temporaryURL)
             lastError = AppError(.audio, 3, messageKey: "error.audio.referenceSave", detail: error.localizedDescription)
             DebugLogger.shared.error("Voice", "reference save failed: \(error.localizedDescription)")
         }

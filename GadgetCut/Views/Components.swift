@@ -112,6 +112,62 @@ struct Badge: View {
     }
 }
 
+// MARK: - Save status
+
+/// Truthful save indicator. Replaces the old static "자동 저장됨" label that
+/// stayed on screen even after a failed write.
+struct SaveStatusBadge: View {
+    let state: AppModel.SaveState
+    var translate: (String) -> String = { $0 }
+    var size: CGFloat = 9
+
+    private var tint: Color {
+        switch state {
+        case .idle: return Theme.text3
+        case .dirty: return Theme.warning
+        case .saving: return Theme.text2
+        case .saved: return Theme.success
+        case .failed: return Theme.danger
+        }
+    }
+
+    private var text: String {
+        switch state {
+        case .idle:
+            return translate("common.saveState.idle")
+        case .dirty:
+            return translate("common.saveState.dirty")
+        case .saving:
+            return translate("common.saveState.saving")
+        case .saved(let date):
+            return "\(translate("common.saveState.saved")) · \(date.formatted(date: .omitted, time: .shortened))"
+        case .failed:
+            return translate("common.saveState.failed")
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if case .saving = state {
+                ProgressView()
+                    .controlSize(.mini)
+                    .scaleEffect(0.55)
+                    .frame(width: 8, height: 8)
+            } else {
+                Circle()
+                    .fill(tint)
+                    .frame(width: 5, height: 5)
+            }
+            Text(text)
+                .font(.system(size: size))
+                .foregroundStyle(tint)
+                .lineLimit(1)
+        }
+        .help(text)
+        .accessibilityLabel(text)
+    }
+}
+
 // MARK: - Buttons
 
 struct IconButton: View {

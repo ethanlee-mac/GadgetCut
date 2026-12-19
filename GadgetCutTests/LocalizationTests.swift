@@ -56,6 +56,23 @@ final class LocalizationTests: XCTestCase {
         for key in ["import", "compose", "finish"] {
             used.insert("step.\(key)")
         }
+        for key in ["music.library.note", "music.licenseNote"] {
+            used.insert(key)
+        }
+        for section in ["library", "engine", "dictionary"] {
+            used.insert("settings.voice.section.\(section)")
+        }
+        for layout in SceneLayout.allCases {
+            used.insert(layout.localizationKey)
+            used.insert(layout.hintKey)
+        }
+        for layer in ["headline", "price", "label", "frame"] {
+            used.insert("thumbnail.studio.layer.\(layer)")
+        }
+        for style in SFXStyle.allCases {
+            used.insert(style.localizationKey)
+            used.insert(style.detailKey)
+        }
         for preset in StylePreset.all {
             used.insert(preset.nameKey)
             used.insert(preset.detailKey)
@@ -201,5 +218,76 @@ final class ScriptTests: XCTestCase {
         XCTAssertEqual(first.scenes.last?.kind, .cta)
         XCTAssertTrue(first.scenes.contains { $0.kind == .price })
         XCTAssertFalse(first.scenes.isEmpty)
+        // Shopping template: three hook lines, two CTAs, and a proof beat.
+        XCTAssertEqual(first.hookVariants?.count, 3)
+        XCTAssertEqual(first.ctaVariants?.count, 2)
+        XCTAssertEqual(first.scenes.first?.role, .hook)
+        XCTAssertEqual(first.scenes.last?.role, .cta)
+        XCTAssertTrue(first.scenes.contains { $0.role == .proof })
+        XCTAssertEqual(first.scenes.count, 5)
+    }
+
+    // MARK: Shopping template variants
+
+    func testDecodeDraftKeepsRolesAndSanitizesVariants() throws {
+        let longHook = String(repeating: "a", count: 150)
+        let json = """
+        {
+          "title": "x",
+          "hookVariants": [" First hook ", "first hook", "\(longHook)", "Another hook"],
+          "ctaVariants": ["", "  "],
+          "scenes": [
+            {"kind": "hook", "text": "First hook", "role": "hook"},
+            {"kind": "feature", "text": "140W output", "role": "feature"},
+            {"kind": "feature", "text": "TFT display", "role": "proof"},
+            {"kind": "price", "text": "$46", "role": "price"},
+            {"kind": "cta", "text": "Link below", "role": "cta"}
+          ]
+        }
+        """
+        let draft = try PromptLibrary.decodeDraft(json)
+        XCTAssertEqual(draft.scenes[2].role, .proof)
+        XCTAssertEqual(draft.hookVariants?.count, 3, "duplicate hooks are dropped")
+        XCTAssertEqual(draft.hookVariants?.first, "First hook")
+        XCTAssertEqual(draft.hookVariants?[1].count, NarrationText.scriptLimit)
+        XCTAssertEqual(draft.ctaVariants, ["Link below"], "empty CTA list falls back to the CTA scene")
+    }
+
+    func testApplyingVariantSwapsOnlyHookAndCTA() {
+        let hook = Scene(kind: .hook, text: "Hook one", role: .hook, duration: 2.0)
+        let price = Scene(kind: .price, text: "$46", role: .price, duration: 2.0)
+        let cta = Scene(kind: .cta, text: "CTA one", role: .cta, duration: 2.0)
+        var project = Project(title: "Station", products: [], scenes: [hook, price, cta])
+        project.variants = VariantSet(
+            hooks: ["Hook one", "Hook two", "Hook three"],
+            ctas: ["CTA one", "CTA two"]
+        )
+
+        let copy = project.applyingVariant(hookIndex: 2, ctaIndex: 1)
+
+        XCTAssertEqual(copy.scenes[0].text, "Hook three")
+        XCTAssertEqual(copy.scenes[1].text, "$46")
+        XCTAssertEqual(copy.scenes[2].text, "CTA two")
+        XCTAssertEqual(copy.scenes[0].duration, copy.scenes[0].estimatedDuration)
+        XCTAssertEqual(copy.variants?.selectedHook, 2)
+        XCTAssertEqual(copy.variants?.selectedCTA, 1)
+        XCTAssertEqual(project.scenes[0].text, "Hook one", "the original project must not mutate")
+
+        let set = project.variants!
+        XCTAssertEqual(set.combinations.count, 6)
+        XCTAssertEqual(set.label(hookIndex: 0, ctaIndex: 1), "H1C2")
+    }
+
+    func testEditingHookSceneUpdatesTheSelectedVariant() {
+        let hook = Scene(kind: .hook, text: "Hook one", role: .hook, duration: 2.0)
+        let cta = Scene(kind: .cta, text: "CTA one", role: .cta, duration: 2.0)
+        var project = Project(title: "Station", products: [], scenes: [hook, cta])
+        project.variants = VariantSet(hooks: ["Hook one", "Hook two"], ctas: ["CTA one"])
+
+        project.scenes[0].text = "Hook one, edited"
+        project.syncVariantText(for: hook.id)
+
+        XCTAssertEqual(project.variants?.hooks[0], "Hook one, edited")
+        XCTAssertEqual(project.variants?.hooks[1], "Hook two")
     }
 }

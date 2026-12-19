@@ -10,6 +10,7 @@
 - **선정 이유**: 상품 JSON → 대본 → 음성 → 자막 → 영상 파이프라인을 맥 네이티브에서 완결하고, 미리보기와 Export가 같은 컴포지션을 쓰도록 하기 위해
 - **design_profile**: `custom` — 다크 프로 편집 UI. 설정·디버그·시스템 다이얼로그만 native
 - **배포 채널**: GitHub Releases + Developer ID 서명/공증 DMG. **모든 앱 스토어 배포 금지** (`rules/hard.md` §11)
+- **로컬 설치 위치**: `~/Applications/GadgetCut.app` 한 곳. `/Applications`(시스템 전역)에 설치하지 않는다 — `rules/downloads.md` §6·`rules/hard.md` §2. 빌드·설치는 `./tools/install.sh`.
 - **라이선스**: MIT + 무료
 - **지원 언어**: en(기본) + ko — 앱 UI·README 동일 (`rules/i18n.md`)
 - **작업 모드 기본값**: 정식
@@ -19,6 +20,12 @@
 - 최소 버전: macOS 26.0 (Liquid Glass 아이콘·UI)
 - 개발팀: `6GPJQ7BQC9` (QuickSub/QuickTalk와 동일)
 
+## 2-1. 버전 관리
+- **정본은 `project.yml`**: `MARKETING_VERSION`(SemVer) + `CURRENT_PROJECT_VERSION`(빌드). `GadgetCut.xcodeproj/project.pbxproj`는 xcodegen 생성물이므로 직접 고치지 않는다.
+- **변경은 `./tools/version.sh`로만**: `./tools/version.sh 0.2.0`, `./tools/version.sh patch|minor|major`, `./tools/version.sh --build-only`. 스크립트가 `xcodegen generate`까지 실행한다.
+- **규칙**: 사용자에게 보이는 변경을 마무리할 때 버전을 올리고 `docs/CHANGELOG.md`에 같은 버전 헤더(`## YYYY-MM-DD — vX.Y.Z`)를 남긴다. 커밋만 쌓고 버전을 방치하지 않는다.
+- 릴리스 채널은 GitHub Releases + Developer ID 서명/공증 DMG만 사용한다(스토어 금지).
+
 ## 3. 성능 예산 Override
 - Cold Start ≤1.5s, idle 메모리 ≤300MB, UI 60fps 유지
 - 미리보기: 540p 프록시 30fps / Export: 1080p30
@@ -26,6 +33,7 @@
 - 60초 영상 Export ≤2× 길이(120초). 초과 시 `[PERF]` 기록
 - TTS RTF(실시간 배율) ≤0.8 목표(2026-11-14 조정, 구 0.3), 1.0 초과 시 문장 분할·캐시 재검토
   - 1.7B bf16 MLX 모델의 실측 워밍업 이후 0.59~0.81. 0.3은 약 2× 가속이 필요해 품질 리스크가 커서 목표를 현실화했다.
+  - **2026-12-13 재실측**: 같은 모델·같은 맥에서 steady RTF 1.03~1.05(긴 문단), 1.37~1.89(짧은 문장). batch/병렬 모두 이득 없음. 0.59~0.81은 재현되지 않았다 → `docs/analysis/TTS_RTF_2026-12-13.md`. 목표 0.8 유지하되 판정은 steady 로그로만 한다.
   - 0.6B/4-bit 모델 A/B 스파이크는 별도 승인 시에만 진행(선택 실험).
 
 ## 4. 프로젝트 특화 예외 규칙

@@ -38,17 +38,25 @@ final class BrollPlannerTests: XCTestCase {
 
     // MARK: Tests
 
-    func testOneVideoFillsThreeFeatureScenesWithSpreadOffsets() {
+    func testOneLongClipNeverReplaysTheSameSeconds() {
         let product = makeProduct(videoDurations: [45])
         let scenes = makeScenes(count: 4)
 
         let assignments = BrollPlanner.assignments(scenes: scenes, product: product)
 
-        XCTAssertEqual(assignments.count, 3)
-        XCTAssertEqual(assignments.map(\.mediaID), Array(repeating: product.media[2].id, count: 3))
-        XCTAssertEqual(assignments[0].mediaStart, 0, accuracy: 0.0001)
-        XCTAssertEqual(assignments[1].mediaStart, 12.92, accuracy: 0.0001)
-        XCTAssertEqual(assignments[2].mediaStart, 23.99, accuracy: 0.0001)
+        XCTAssertEqual(assignments.count, 4)
+        XCTAssertEqual(assignments.map(\.mediaStart), [0, 8, 16, 24])
+        for left in 0..<assignments.count {
+            for right in (left + 1)..<assignments.count {
+                let a = assignments[left]
+                let b = assignments[right]
+                XCTAssertFalse(
+                    a.mediaStart < b.mediaStart + b.takeLength
+                        && b.mediaStart < a.mediaStart + a.takeLength,
+                    "takes overlap: \(a) / \(b)"
+                )
+            }
+        }
     }
 
     func testNoReadyVideoLeavesScenesUntouched() {
@@ -67,22 +75,23 @@ final class BrollPlannerTests: XCTestCase {
         XCTAssertEqual(scenes, before)
     }
 
-    func testExplicitVideoOnASceneIsKept() {
+    func testExplicitVideoIsKeptAndItsFootageIsConsumed() {
         let product = makeProduct(videoDurations: [30, 20])
-        let explicit = product.media[3].id
-        let scenes = makeScenes(count: 2, mediaID: nil)
-        var first = scenes[0]
+        let explicit = product.media[2].id
+        var first = makeScenes(count: 1)[0]
         first.mediaID = explicit
-        let input = [first, scenes[1]]
+        let second = makeScenes(count: 1)[0]
+        let input = [first, second]
 
         let assignments = BrollPlanner.assignments(scenes: input, product: product)
 
-        XCTAssertEqual(assignments.count, 2)
-        XCTAssertEqual(assignments[0].mediaID, explicit)
+        XCTAssertEqual(assignments.count, 1)
+        XCTAssertEqual(assignments[0].sceneID, second.id)
+        XCTAssertEqual(assignments[0].mediaID, product.media[3].id)
         XCTAssertEqual(assignments[0].mediaStart, 0, accuracy: 0.0001)
     }
 
-    func testTwoVideosAlternateAcrossSlots() {
+    func testTwoVideosAlternateAndAdvance() {
         let product = makeProduct(videoDurations: [30, 20])
         let scenes = makeScenes(count: 3)
 
@@ -93,6 +102,7 @@ final class BrollPlannerTests: XCTestCase {
             product.media[3].id,
             product.media[2].id
         ])
+        XCTAssertEqual(assignments.map(\.mediaStart), [0, 0, 8])
     }
 
     func testApplyIsIdempotentAndReportsRealChanges() {
@@ -105,6 +115,8 @@ final class BrollPlannerTests: XCTestCase {
         XCTAssertEqual(first, 3)
         XCTAssertEqual(second, 0)
         XCTAssertTrue(scenes.allSatisfy { $0.mediaID == product.media[2].id })
+        XCTAssertEqual(scenes.map(\.mediaStartValue), [0, 8, 16])
+        XCTAssertTrue(scenes.allSatisfy { $0.motion == .none }, "video takes are hard cuts")
     }
 
     func testMaxScenesLimitAndNonFeatureKindsAreSkipped() {
@@ -120,13 +132,41 @@ final class BrollPlannerTests: XCTestCase {
         XCTAssertEqual(assignments[0].sceneID, scenes[1].id)
     }
 
-    func testShortVideoStartsAtZero() {
+    func testShortClipIsNotReplayedAcrossScenes() {
+        // 5s of footage cannot cover two 8s scenes. Replaying it from 0 was the
+        // "same clip three times" bug; the second scene must stay on its still.
         let product = makeProduct(videoDurations: [5])
         let scenes = makeScenes(count: 2, duration: 8)
 
         let assignments = BrollPlanner.assignments(scenes: scenes, product: product)
 
-        XCTAssertEqual(assignments.map(\.mediaStart), [0, 0])
+        XCTAssertEqual(assignments.count, 1)
+        XCTAssertEqual(assignments[0].mediaStart, 0, accuracy: 0.0001)
+    }
+
+    func testClipIsDroppedOnceCoverageFallsBelowTheFloor() {
+        // 4s scenes need 3.2s of footage. After two takes on a 9s clip only 1s
+        // is left, which would freeze for most of a scene.
+        let product = makeProduct(videoDurations: [9])
+        let scenes = makeScenes(count: 3, duration: 4)
+
+        let assignments = BrollPlanner.assignments(scenes: scenes, product: product)
+
+        XCTAssertEqual(assignments.map(\.mediaStart), [0, 4])
+    }
+
+    func testOverlappingLegacyTakesAreRepaired() {
+        let product = makeProduct(videoDurations: [45])
+        let video = product.media[2].id
+        var scenes = makeScenes(count: 2, duration: 4, mediaID: video)
+        scenes[0].mediaStart = 0
+        scenes[1].mediaStart = 0
+
+        let changed = BrollPlanner.apply(to: &scenes, product: product)
+
+        XCTAssertEqual(changed, 1)
+        XCTAssertEqual(scenes[0].mediaStart, 0)
+        XCTAssertEqual(scenes[1].mediaStart, 4)
     }
 
     func testSceneFactoryAutomaticallyUsesVideoForFeatureScenes() {

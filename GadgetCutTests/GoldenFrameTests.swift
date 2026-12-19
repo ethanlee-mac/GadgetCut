@@ -167,6 +167,55 @@ final class GoldenFrameTests: XCTestCase {
         }
     }
 
+    /// P1-2: the four information layouts. Korean copy exercises the wider
+    /// glyphs and the number extraction used by the stat layout.
+    func testLayoutGoldenFrames() throws {
+        let project = try makeLayoutProject()
+        let goldenDirectory = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("Golden", isDirectory: true)
+        try FileManager.default.createDirectory(at: goldenDirectory, withIntermediateDirectories: true)
+        let updateGoldens = FileManager.default.fileExists(
+            atPath: goldenDirectory.appendingPathComponent(".update-goldens").path
+        )
+
+        for aspect in Aspect.allCases {
+            for scene in project.scenes {
+                guard let layout = scene.layout else { continue }
+                let timeline = TimelineBuilder.build(scenes: [scene])
+                let composer = FrameComposer(
+                    project: project,
+                    aspect: aspect,
+                    timeline: timeline,
+                    size: aspect.previewSize,
+                    useVideoFrames: false,
+                    language: .ko,
+                    channelName: "GADGETCUT",
+                    drawsSubtitles: true
+                )
+                let image = try XCTUnwrap(
+                    composer.render(at: scene.duration * 0.5),
+                    "layout render failed for \(layout.rawValue)-\(aspect.rawValue)"
+                )
+                let name = "layout-\(layout.rawValue)-\(aspect.rawValue)"
+                let url = goldenDirectory.appendingPathComponent("\(name).png")
+
+                guard !updateGoldens, FileManager.default.fileExists(atPath: url.path) else {
+                    try writePNG(image, to: url)
+                    if !updateGoldens {
+                        XCTFail("Created missing golden \(name).png — review it, commit it, then rerun.")
+                    }
+                    continue
+                }
+
+                let golden = try loadPNG(url)
+                let diff = try compare(image, golden)
+                XCTAssertLessThan(diff.meanAbsoluteError, 1.0, "\(name): mean channel error too high")
+                XCTAssertLessThan(diff.changedFraction, 0.005, "\(name): too many changed pixels")
+            }
+        }
+    }
+
     // MARK: Fixture
 
     private func makeBannerProject() throws -> Project {
@@ -210,6 +259,51 @@ final class GoldenFrameTests: XCTestCase {
         overlay.priceTemplate = "약 {price} · 추가할인"
         project.overlay = overlay
         return project
+    }
+
+    private func makeLayoutProject() throws -> Project {
+        let heroURL = try XCTUnwrap(
+            TestFixtures.mediaURL("product-hero", extension: "jpg"),
+            "test fixture media missing"
+        )
+        var hero = MediaAsset(localPath: heroURL.path, kind: .image)
+        hero.status = .ready
+        hero.pixelWidth = 1200
+        hero.pixelHeight = 1200
+        hero.fileName = "product-hero.jpg"
+
+        var product = Product(source: TestFixtures.payload, media: [hero])
+        product.source.features = [
+            "140W total output with PD 3.1",
+            "7 USB-C + 1 USB-A, 8-in-1",
+            "Real-time power display",
+            "Foldable travel plug"
+        ]
+
+        let layoutScenes: [(SceneLayout, String)] = [
+            (.specCard, "한 번에 여덟 대를 충전하는 140W 데스크 충전기."),
+            (.comparison, "포트마다 PD 3.1을 지원해요. 노트북도 직결됩니다."),
+            (.statHighlight, "140W 고속 충전, 30분이면 노트북이 80%까지 차요."),
+            (.topHook, "이 가격에 140W 8포트라고?")
+        ]
+        let scenes = layoutScenes.map { layout, text -> Scene in
+            var scene = Scene(
+                productID: product.id,
+                kind: .feature,
+                text: text,
+                mediaID: hero.id,
+                duration: 3
+            )
+            scene.layout = layout
+            scene.motion = .none
+            scene.transition = .cut
+            return scene
+        }
+        return Project(
+            title: "ASOMETECH 140W 충전 스테이션",
+            products: [product],
+            scenes: scenes
+        )
     }
 
     private func makeCardProject() throws -> Project {
