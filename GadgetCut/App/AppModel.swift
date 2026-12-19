@@ -158,7 +158,7 @@ final class AppModel: ObservableObject {
     private var roundupURLs: [URL] = []
     /// The Muse plan file and decoded payload behind the current project, so
     /// retry re-imports the plan and later Pick linking can refresh checks.
-    private var sourcePlanURL: URL?
+    private(set) var sourcePlanURL: URL?
     private var sourcePlan: ShortsPlanPayload?
     /// Bumped whenever the window turns into a different document. A media
     /// download or LLM request that finishes afterwards must not write into

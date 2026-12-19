@@ -126,6 +126,21 @@ struct ImportView: View {
                     model.openMusePlanPanel()
                 }
                 .help(model.t("import.muse.selectFile.help"))
+                VStack(alignment: .leading, spacing: 3) {
+                    Hint(text: model.t("import.muse.roleHint"), size: 8.5)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 4) {
+                        Image(systemName: model.hasSourcePick ? "link" : "link.badge.plus")
+                            .font(.system(size: 8))
+                            .foregroundStyle(model.hasSourcePick ? Theme.success : Theme.text3)
+                        Text(model.t(model.hasSourcePick ? "import.muse.pickStatus.linked" : "import.muse.pickStatus.none"))
+                            .font(.system(size: 8.5))
+                            .foregroundStyle(Theme.text3)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 AppButton(title: model.t("import.button.sample"), systemName: "sparkles",
                           kind: .ghost, compact: true, wide: true) {
                     model.openSampleJSON()
@@ -201,12 +216,21 @@ struct ImportView: View {
             case .empty:
                 emptyCenter
             case .loading(let progress, let message):
+                museStatusStrip(planKey: "import.muse.status.importing", color: Theme.cyan)
                 // `importProgress` blends measured download counters into the
                 // phase's coarse placeholder, so the bar tracks real work.
                 loadingCenter(progress: model.mediaLibrary.downloadStats == nil ? progress : model.importProgress, message: message)
             case .failed(let error):
+                museStatusStrip(
+                    planKey: "import.muse.status.failed",
+                    color: Theme.danger,
+                    force: error.code.hasPrefix("E-IMP-PLAN")
+                )
                 errorCenter(error)
             case .ready:
+                if model.project?.planSchema == ShortsPlanImportService.schemaValue {
+                    museStatusStrip(planKey: "import.muse.status.done", color: Theme.success, force: true)
+                }
                 if let product = model.importProduct {
                     productCenter(product)
                 } else {
@@ -217,6 +241,36 @@ struct ImportView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onDrop(of: [.fileURL, .json], isTargeted: nil) { providers in
             handleDrop(providers)
+        }
+    }
+
+    /// Compact status row for the Muse plan import (queued → importing → done/failed).
+    /// Normal Pick imports (`force == false`, no plan URL) stay clean.
+    private func museStatusStrip(planKey: String, color: Color, force: Bool = false) -> some View {
+        Group {
+            if force || model.pendingMusePlanURL != nil || model.sourcePlanURL != nil {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(color)
+                        .frame(width: 6, height: 6)
+                    Text(model.t(planKey))
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(color)
+                    if let planURL = model.sourcePlanURL ?? model.pendingMusePlanURL {
+                        Text(planURL.lastPathComponent)
+                            .font(.system(size: 8.5, design: .monospaced))
+                            .foregroundStyle(Theme.text3)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 6).fill(color.opacity(0.08)))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(color.opacity(0.2), lineWidth: 1))
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+            }
         }
     }
 
@@ -306,6 +360,12 @@ struct ImportView: View {
                 }
                 .padding(.top, 2)
                 Hint(text: model.t("import.roundup.help"), size: 9)
+                Text(model.t("import.muse.status.line")
+                    .replacingOccurrences(of: "{plan}", with: model.t(model.pendingMusePlanURL != nil ? "import.muse.status.planQueued" : "import.muse.status.noPlan"))
+                    .replacingOccurrences(of: "{pick}", with: model.t(model.hasSourcePick ? "import.muse.status.pickLinked" : "import.muse.status.noPick")))
+                    .font(.system(size: 9))
+                    .foregroundStyle(Theme.text3)
+                    .multilineTextAlignment(.center)
             }
             .padding(28)
             .background(
@@ -1118,20 +1178,47 @@ struct ImportView: View {
     }
 
     private func planSummaryCard(_ project: Project) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let sceneCount = project.scenes.count
+        let layoutCount = project.scenes.filter { $0.layout != nil }.count
+        let mediaCount = project.scenes.filter { $0.mediaID != nil }.count
+        let keywordCount = project.scenes.filter { !($0.keyword ?? "").isEmpty }.count
+        let subtitleCount = project.scenes.filter { !($0.subtitle ?? "").isEmpty }.count
+        let mediaHintCount = project.scenes.filter { !($0.planMediaHint ?? "").isEmpty }.count
+        let reviewAttached = project.planReviewText != nil
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 SectionLabel(text: model.t("import.muse.summary.title"), color: Theme.cyan)
                 Spacer()
                 Badge(text: "plan v1", color: Theme.cyan)
             }
             Text(model.t("import.muse.summary.scenes")
-                .replacingOccurrences(of: "{n}", with: "\(project.scenes.count)"))
+                .replacingOccurrences(of: "{n}", with: "\(sceneCount)"))
                 .font(.system(size: 10))
                 .foregroundStyle(Theme.text2)
-            if project.planReviewText != nil {
-                Text(model.t("import.muse.summary.review"))
+            Text(model.t("import.muse.summary.layouts")
+                .replacingOccurrences(of: "{n}", with: "\(layoutCount)"))
+                .font(.system(size: 9.5))
+                .foregroundStyle(Theme.text3)
+            Text(model.t("import.muse.summary.media")
+                .replacingOccurrences(of: "{n}", with: "\(mediaCount)"))
+                .font(.system(size: 9.5))
+                .foregroundStyle(Theme.text3)
+            Text(model.t("import.muse.summary.fields")
+                .replacingOccurrences(of: "{kw}", with: "\(keywordCount)/\(sceneCount)")
+                .replacingOccurrences(of: "{sub}", with: "\(subtitleCount)/\(sceneCount)")
+                .replacingOccurrences(of: "{layout}", with: "\(layoutCount)/\(sceneCount)")
+                .replacingOccurrences(of: "{media}", with: "\(mediaHintCount)/\(sceneCount)"))
+                .font(.system(size: 9))
+                .foregroundStyle(Theme.text3)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(model.t("import.muse.summary.fields.learnMore"))
+            HStack(spacing: 4) {
+                Image(systemName: reviewAttached ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 9))
-                    .foregroundStyle(Theme.text3)
+                    .foregroundStyle(reviewAttached ? Theme.success : Theme.text3)
+                Text(model.t(reviewAttached ? "import.muse.summary.review.attached" : "import.muse.summary.review.none"))
+                    .font(.system(size: 9))
+                    .foregroundStyle(reviewAttached ? Theme.text2 : Theme.text3)
             }
             if !model.hasSourcePick {
                 Text(model.t("import.muse.noPickRef.message"))

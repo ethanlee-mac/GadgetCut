@@ -293,6 +293,23 @@
 "import.muse.summary.review" = "Plan review attached as reference.";
 "import.muse.noPickRef.message" = "No readable Pick JSON reference. Scene text and timing still import; link Pick JSON later to fill media.";
 "import.muse.linkPick" = "Link Pick JSON";
+"import.muse.roleHint" = "Pick JSON fills media. You can import a Muse plan first and link Pick JSON before or after.";
+"import.muse.pickStatus.linked" = "Pick JSON linked";
+"import.muse.pickStatus.none" = "Pick JSON not linked";
+"import.muse.status.line" = "Muse plan: {plan} · {pick}";
+"import.muse.status.planQueued" = "selected, ready to import";
+"import.muse.status.noPlan" = "not selected";
+"import.muse.status.pickLinked" = "Pick JSON linked";
+"import.muse.status.noPick" = "Pick JSON not linked";
+"import.muse.status.importing" = "Importing Muse plan…";
+"import.muse.status.failed" = "Muse plan import failed";
+"import.muse.status.done" = "Muse plan imported. Check the summary in the right panel.";
+"import.muse.summary.layouts" = "{n} layout scenes";
+"import.muse.summary.media" = "{n} media linked";
+"import.muse.summary.review.attached" = "Review attached";
+"import.muse.summary.review.none" = "No review attached";
+"import.muse.summary.fields" = "Scene details checked: keyword {kw} · subtitle {sub} · layout {layout} · media {media}";
+"import.muse.summary.fields.learnMore" = "Imported scenes keep keyword, subtitle and layout; mediaHint is used to match media.";
 "import.check.plan.schema" = "Plan schema";
 "import.check.plan.mode" = "Plan mode";
 "import.check.plan.scenes" = "Plan scenes";
@@ -315,9 +332,10 @@
 /* Muse reference panels */
 "finish.muse.badge" = "MUSE";
 "finish.muse.description.title" = "Description points";
-"finish.muse.description.hint" = "Pick points to add as bullets to the exported description.";
+"finish.muse.description.hint" = "Reference only. Pick points to add as bullets to the exported description; unpick to remove them.";
 "finish.muse.variants.title" = "Hook / CTA candidates";
-"finish.muse.variants.hint" = "Reference only. Apply replaces that scene's text; timing and media stay.";
+"finish.muse.variants.hint" = "Reference only. Apply replaces that scene's text only; timing, media, and other scenes stay. Apply another candidate or edit the text to revert.";
+"finish.muse.apply.help" = "Changes only this scene's text. Timing, media, and other scenes stay; revert by applying another candidate or editing the text.";
 "finish.muse.hooks" = "Hooks";
 "finish.muse.ctas" = "CTAs";
 "finish.muse.apply" = "Apply";
@@ -489,6 +507,7 @@
 "sfx.beatSnap.note" = "Moves each cut to the nearest BGM onset. Narration length is never shortened.";
 "sfx.note" = "Sounds are generated at export time, or use your own file. No SFX media is bundled.";
 "finish.preview.title" = "Preview";
+"finish.preview.ratioHint" = "Change ratio in the top bar";
 "finish.preview.dragHint" = "Drag the caption to move it. Position is stored per aspect ratio.";
 "finish.guides" = "Safe zone";
 "finish.inspector.title" = "Caption style";
@@ -881,6 +900,10 @@
 "export.hud.eta" = "About {t} left";
 "export.aspect.label" = "Export aspect";
 "export.aspect.hint" = "Only the selected ratio is rendered";
+"export.aspect.guidance" = "Only the selected ratio renders. For Shorts, switch the project to 9:16 in the top bar first.";
+"export.aspect.output" = "Folder: {path}";
+"export.aspect.outputHelp" = "Files save to the project's output folder. Change it in Settings > Output.";
+"aspect.toolbar.help" = "Switch the project between 16:9 and 9:16. Shorts use 9:16.";
 "export.variants.toggle" = "Export every hook × CTA cut";
 "export.variants.hint" = "Queues {n} videos with -H#C# filenames";
 "export.aspect.current" = "Current";

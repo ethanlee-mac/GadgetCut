@@ -84,6 +84,8 @@ final class FrameComposer {
     private var badgeCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
     private var priceCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
     private var counterCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
+    private var railNumberCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
+    private var railChipCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
     private var bannerTitleCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
     private var bannerPriceCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
     private var calloutCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
@@ -137,6 +139,8 @@ final class FrameComposer {
             badgeCache.removeAll()
             priceCache.removeAll()
             counterCache.removeAll()
+            railNumberCache.removeAll()
+            railChipCache.removeAll()
             fittedFontCache.removeAll()
         }
         self.project = project
@@ -208,10 +212,16 @@ final class FrameComposer {
             if (project.overlay ?? OverlaySettings.minimalDefault).showsCounter {
                 drawCounter(index: counterIndex ?? index, count: counterCount ?? timeline.scenes.count)
             }
+            drawChapterRail(
+                scene: scene,
+                index: counterIndex ?? index,
+                count: counterCount ?? timeline.scenes.count,
+                progress: progress
+            )
+        } else {
+            drawProgress(overall: overall, card: true)
         }
-        drawProgress(overall: overall, card: scene.kind == .intro || scene.kind == .outro)
         pruneVideoSources(keep: index, previous: index > 0 && localTime < transition)
-        _ = progress
     }
 
     private func drawContent(_ timed: TimedScene, localTime: Double, overall: Double) {
@@ -381,11 +391,16 @@ final class FrameComposer {
         }
         let y: CGFloat
         if isPortrait {
-            y = height - 70 * scale - cardHeight
+            // Keep the whole card above the bottom chapter rail; anchored at
+            // the rail instead of the raw frame edge.
+            y = max(150 * scale, height - chapterRailHeight - 20 * scale - cardHeight)
         } else {
             // Center the card against the hero column so landscape scenes do
-            // not leave the lower half of the frame empty.
-            y = (height - cardHeight) / 2
+            // not leave the lower half of the frame empty, but never let a
+            // tall card slide into the rail.
+            let centered = (height - cardHeight) / 2
+            let maxTop = height - chapterRailHeight - 20 * scale - cardHeight
+            y = max(96 * scale, min(centered, maxTop))
         }
         return CGRect(x: margin, y: y, width: cardWidth, height: cardHeight)
     }
@@ -552,27 +567,6 @@ final class FrameComposer {
         let parts = statParts(from: scene.text)
         let blockWidth = isPortrait ? width - margin * 2 : width * 0.30
         let blockX = isPortrait ? margin : width - margin - blockWidth
-        let top: CGFloat = isPortrait
-            ? 1340 * scale
-            : (height - 280 * scale) / 2
-
-        let eyebrow = product?.source.resolvedTitle ?? project.title
-        drawFittedText(
-            eyebrow,
-            in: CGRect(
-                x: blockX,
-                y: top,
-                width: blockWidth,
-                height: 36 * scale
-            ),
-            maxFont: 24 * scale,
-            minFont: 13 * scale,
-            weight: .semibold,
-            color: NSColor.white.withAlphaComponent(0.5),
-            alignment: isPortrait ? .center : .left,
-            maxLines: 1,
-            shadow: false
-        )
 
         let valueFont = (isPortrait ? 176 : 118) * scale
         let unitFont = (isPortrait ? 64 : 44) * scale
@@ -611,8 +605,37 @@ final class FrameComposer {
             }
         }
 
-        let numberY = top + 48 * scale
         let size = lines.size()
+        let captionHeight = (isPortrait ? 150 : 110) * scale
+        let blockHeight = 48 * scale + size.height + 12 * scale
+            + 6 * scale + 22 * scale + captionHeight
+        let preferredTop: CGFloat = isPortrait
+            ? 1340 * scale
+            : (height - 280 * scale) / 2
+        let top = max(
+            (isPortrait ? 110 : 90) * scale,
+            min(preferredTop, chapterRailTop - 20 * scale - blockHeight)
+        )
+
+        let eyebrow = product?.source.resolvedTitle ?? project.title
+        drawFittedText(
+            eyebrow,
+            in: CGRect(
+                x: blockX,
+                y: top,
+                width: blockWidth,
+                height: 36 * scale
+            ),
+            maxFont: 24 * scale,
+            minFont: 13 * scale,
+            weight: .semibold,
+            color: NSColor.white.withAlphaComponent(0.5),
+            alignment: isPortrait ? .center : .left,
+            maxLines: 1,
+            shadow: false
+        )
+
+        let numberY = top + 48 * scale
         let drawX = isPortrait
             ? blockX + (blockWidth - size.width) / 2
             : blockX
@@ -633,7 +656,7 @@ final class FrameComposer {
                 x: blockX,
                 y: underlineY + 22 * scale,
                 width: blockWidth,
-                height: (isPortrait ? 150 : 110) * scale
+                height: captionHeight
             ),
             maxFont: 36 * scale,
             minFont: 18 * scale,
@@ -762,6 +785,12 @@ final class FrameComposer {
 
     private var isPortrait: Bool { height > width }
     private var margin: CGFloat { (isPortrait ? 60 : 96) * scale }
+
+    /// Bottom chapter rail. Product scenes reserve this band so subtitles and
+    /// information cards never sit on top of the scene number, keyword chip,
+    /// or segmented progress.
+    private var chapterRailHeight: CGFloat { (isPortrait ? 88 : 52) * scale }
+    private var chapterRailTop: CGFloat { height - chapterRailHeight }
 
     private func heroImage(for asset: MediaAsset?, scene: Scene, localTime: Double, progress: Double) -> NSImage? {
         guard let asset else { return nil }
@@ -1093,21 +1122,25 @@ final class FrameComposer {
     ) {
         let baseWidth = isPortrait ? width - margin * 2 : width - margin * 2 - 200 * scale
         let baseHeight: CGFloat = (isPortrait ? 760 : 560) * scale
-        // Let the user grow the product card, but never past the stage margins.
+        let bottomLimit = chapterRailTop - 20 * scale
+        // Let the user grow the product card, but never past the stage margins
+        // or down onto the bottom chapter rail.
         var maxWidth = min(baseWidth * CGFloat(imageScale), width - margin * 2)
-        var maxHeight = min(baseHeight * CGFloat(imageScale), height - margin * 2)
+        var maxHeight = min(baseHeight * CGFloat(imageScale), bottomLimit - margin)
         if let maxSide {
             maxWidth = min(maxWidth, maxSide)
             maxHeight = min(maxHeight, maxSide)
         }
         let source = image.size
-        guard source.width > 0, source.height > 0 else { return }
+        guard source.width > 0, source.height > 0, maxWidth > 0, maxHeight > 0 else { return }
         let factor = min(maxWidth / source.width, maxHeight / source.height)
         let cardWidth = source.width * factor
         let cardHeight = source.height * factor
+        let preferredTop = top ?? ((isPortrait ? 900 : 500) * scale - cardHeight / 2)
+        let y = max(margin, min(preferredTop, bottomLimit - cardHeight))
         let rect = CGRect(
             x: (centerX ?? width / 2) - cardWidth / 2,
-            y: top ?? ((isPortrait ? 900 : 500) * scale - cardHeight / 2),
+            y: y,
             width: cardWidth,
             height: cardHeight
         )
@@ -1190,9 +1223,16 @@ final class FrameComposer {
         let position = project.subtitle.position(for: aspect)
         let displayWidth = output.size.width * scale
         let displayHeight = output.size.height * scale
+        // Keep the caption above the chapter rail; default positions already
+        // clear it, so only dragged or oversized captions move up.
+        let maxBottom = chapterRailTop - 8 * scale
+        let subtitleY = min(
+            height * position.y - displayHeight / 2,
+            maxBottom - displayHeight
+        )
         let rect = CGRect(
             x: width * position.x - displayWidth / 2,
-            y: height * position.y - displayHeight / 2,
+            y: subtitleY,
             width: displayWidth,
             height: displayHeight
         )
@@ -1276,6 +1316,155 @@ final class FrameComposer {
         NSBezierPath(rect: CGRect(x: 0, y: y, width: width, height: barHeight)).fill()
         fill.setFill()
         NSBezierPath(rect: CGRect(x: 0, y: y, width: width * progress, height: barHeight)).fill()
+    }
+
+    /// Persistent bottom chapter rail for every product and layout scene.
+    /// It carries the scene number, keyword chip, and a segment per scene so
+    /// preview and export share the same structure from FrameComposer.
+    private func drawChapterRail(scene: Scene, index: Int, count: Int, progress: Double) {
+        let total = max(count, 1)
+        let current = max(0, min(total - 1, index))
+        let railRect = CGRect(x: 0, y: chapterRailTop, width: width, height: chapterRailHeight)
+
+        NSColor.black.withAlphaComponent(0.78).setFill()
+        NSBezierPath(rect: railRect).fill()
+        NSColor.white.withAlphaComponent(0.10).setFill()
+        NSBezierPath(rect: CGRect(x: 0, y: chapterRailTop, width: width, height: max(1, scale))).fill()
+
+        let horizontal = margin
+        let contentWidth = width - horizontal * 2
+        let numberKey = "\(current + 1)/\(total)"
+        let number: (text: NSAttributedString, size: CGSize)
+        if let cached = railNumberCache[numberKey] {
+            number = cached
+        } else {
+            let formatted = String(format: "%02d / %02d", current + 1, total)
+            let fontSize = (isPortrait ? 21 : 16) * scale
+            let attributed = NSAttributedString(string: formatted, attributes: [
+                .font: NSFont.monospacedSystemFont(ofSize: fontSize, weight: .semibold),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.94),
+                .kern: 0.8 * scale
+            ])
+            number = (attributed, attributed.size())
+            railNumberCache[numberKey] = number
+        }
+
+        let rowCenterY: CGFloat
+        let segmentY: CGFloat
+        let segmentX: CGFloat
+        let segmentWidth: CGFloat
+        if isPortrait {
+            rowCenterY = chapterRailTop + 29 * scale
+            segmentY = chapterRailTop + 63 * scale
+            segmentX = horizontal
+            segmentWidth = contentWidth
+        } else {
+            rowCenterY = chapterRailTop + chapterRailHeight / 2
+            segmentWidth = min(contentWidth * 0.34, 560 * scale)
+            segmentX = width - horizontal - segmentWidth
+            segmentY = rowCenterY - 3 * scale
+        }
+
+        // Accent tick + scene number.
+        let tickHeight = min(18 * scale, number.size.height)
+        accent.setFill()
+        NSBezierPath(
+            roundedRect: CGRect(
+                x: horizontal,
+                y: rowCenterY - tickHeight / 2,
+                width: 3 * scale,
+                height: tickHeight
+            ),
+            xRadius: 1.5 * scale,
+            yRadius: 1.5 * scale
+        ).fill()
+        let numberX = horizontal + 11 * scale
+        number.text.draw(at: NSPoint(x: numberX, y: rowCenterY - number.size.height / 2))
+
+        // Keyword chip when the scene carries one.
+        let keyword = (scene.keyword ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !keyword.isEmpty {
+            let chipHeight = (isPortrait ? 30 : 26) * scale
+            let chipPadH = (isPortrait ? 15 : 12) * scale
+            let chipGap = (isPortrait ? 14 : 12) * scale
+            let chipX = numberX + number.size.width + chipGap
+            let maxChipX = isPortrait ? width - horizontal : segmentX - 24 * scale
+            let maxChipWidth = maxChipX - chipX
+            if maxChipWidth >= 44 * scale {
+                let chipKey = "\(keyword)|\(isPortrait ? "p" : "l")"
+                let chip: (text: NSAttributedString, size: CGSize)
+                if let cached = railChipCache[chipKey] {
+                    chip = cached
+                } else {
+                    let paragraph = NSMutableParagraphStyle()
+                    paragraph.lineBreakMode = .byTruncatingTail
+                    let attributed = NSAttributedString(string: keyword, attributes: [
+                        .font: NSFont.systemFont(ofSize: (isPortrait ? 15 : 13) * scale, weight: .bold),
+                        .foregroundColor: NSColor.white.withAlphaComponent(0.96),
+                        .kern: 0.3 * scale,
+                        .paragraphStyle: paragraph
+                    ])
+                    chip = (attributed, attributed.size())
+                    railChipCache[chipKey] = chip
+                }
+                let chipWidth = min(chip.size.width + chipPadH * 2, maxChipWidth)
+                let chipRect = CGRect(
+                    x: chipX,
+                    y: rowCenterY - chipHeight / 2,
+                    width: chipWidth,
+                    height: chipHeight
+                )
+                accent.withAlphaComponent(0.92).setFill()
+                NSBezierPath(
+                    roundedRect: chipRect,
+                    xRadius: chipHeight / 2,
+                    yRadius: chipHeight / 2
+                ).fill()
+                let textRect = CGRect(
+                    x: chipRect.minX + chipPadH,
+                    y: rowCenterY - chip.size.height / 2,
+                    width: max(1, chipRect.width - chipPadH * 2),
+                    height: chip.size.height
+                )
+                chip.text.draw(with: textRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            }
+        }
+
+        // Segmented progress: completed scenes are full, the current scene
+        // fills from its local progress, upcoming scenes stay as track.
+        let gap = (isPortrait ? 8 : 6) * scale
+        let segmentHeight = 6 * scale
+        let segmentWidthEach = max(1, (segmentWidth - gap * CGFloat(max(0, total - 1))) / CGFloat(total))
+        let fillFraction = CGFloat(max(0, min(1, progress)))
+        for segment in 0..<total {
+            let x = segmentX + CGFloat(segment) * (segmentWidthEach + gap)
+            let rect = CGRect(x: x, y: segmentY, width: segmentWidthEach, height: segmentHeight)
+            let radius = segmentHeight / 2
+            NSColor.white.withAlphaComponent(0.16).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+
+            let fraction: CGFloat
+            if segment < current {
+                fraction = 1
+            } else if segment == current {
+                fraction = fillFraction
+            } else {
+                fraction = 0
+            }
+            guard fraction > 0 else { continue }
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
+            accent.setFill()
+            NSBezierPath(
+                rect: CGRect(
+                    x: rect.minX,
+                    y: rect.minY,
+                    width: rect.width * fraction,
+                    height: rect.height
+                )
+            ).fill()
+            NSGraphicsContext.restoreGraphicsState()
+        }
     }
 
     // MARK: Intro / outro

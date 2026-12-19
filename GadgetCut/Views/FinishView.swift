@@ -301,6 +301,11 @@ struct FinishView: View {
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(Theme.text2)
                         Badge(text: model.aspect.label, color: Theme.accent)
+                        Text(model.t("finish.preview.ratioHint"))
+                            .font(.system(size: 8.5))
+                            .foregroundStyle(Theme.text3)
+                            .lineLimit(1)
+                            .help(model.t("export.aspect.guidance"))
                         Spacer()
                         AppButton(title: model.t("finish.guides"), systemName: showGuides ? "eye.fill" : "eye", kind: .ghost, compact: true) {
                             showGuides.toggle()
@@ -367,6 +372,16 @@ struct FinishView: View {
     private var localProgress: Double {
         guard let timed = model.timeline.scene(at: model.playhead) else { return 0 }
         return min(max((model.playhead - timed.start) / max(timed.duration, 0.001), 0), 1)
+    }
+
+    /// Project output folder (or the current default) with a `~` prefix,
+    /// so the export destination is visible before clicking Export.
+    private var exportFolderDisplay: String {
+        let path = model.project?.outputFolder ?? model.settingsStore.settings.outputFolder
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        if path == home { return "~" }
+        if path.hasPrefix(home + "/") { return "~/" + String(path.dropFirst(home.count + 1)) }
+        return path
     }
 
     private var transport: some View {
@@ -600,6 +615,23 @@ struct FinishView: View {
                         selection: $model.exportAspectChoice,
                         compact: true
                     )
+                    Text(model.t("export.aspect.guidance"))
+                        .font(.system(size: 8.5))
+                        .foregroundStyle(Theme.text3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 4) {
+                        Image(systemName: "folder")
+                            .font(.system(size: 8))
+                            .foregroundStyle(Theme.text3)
+                        Text(model.t("export.aspect.output")
+                            .replacingOccurrences(of: "{path}", with: exportFolderDisplay))
+                            .font(.system(size: 8.5, design: .monospaced))
+                            .foregroundStyle(Theme.text2)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: 0)
+                    }
+                    .help(model.t("export.aspect.outputHelp"))
                 }
                 if let variants = model.project?.variants,
                    variants.combinations.count > 1 {
@@ -1038,13 +1070,14 @@ struct FinishView: View {
     /// Muse hooks/CTAs stay reference-only until the user applies one. Applying
     /// changes only that scene's wording; timing, media and other scenes stay.
     private func museVariantReference(_ project: Project) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
                 SectionLabel(text: model.t("finish.muse.variants.title"))
                 Badge(text: model.t("finish.muse.badge"), color: Theme.accent)
                 Spacer()
-                Hint(text: model.t("finish.muse.variants.hint"), size: 8.5)
             }
+            Hint(text: model.t("finish.muse.variants.hint"), size: 8.5)
+                .fixedSize(horizontal: false, vertical: true)
             if let hooks = project.planHooks, !hooks.isEmpty {
                 museVariantGroup(
                     title: model.t("finish.muse.hooks"),
@@ -1068,10 +1101,10 @@ struct FinishView: View {
                 )
             }
         }
-        .padding(8)
+        .padding(10)
         .frame(maxWidth: 860, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.accent.opacity(0.04)))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.accent.opacity(0.14), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 9).fill(Theme.accent.opacity(0.09)))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.accent.opacity(0.4), lineWidth: 1))
     }
 
     private func museVariantGroup(
@@ -1099,9 +1132,10 @@ struct FinishView: View {
                         Badge(text: model.t("finish.muse.active"), color: Theme.success)
                             .scaleEffect(0.85)
                     }
-                    AppButton(title: model.t("finish.muse.apply"), systemName: "arrow.down.doc", kind: .ghost, compact: true) {
+                    AppButton(title: model.t("finish.muse.apply"), systemName: "arrow.down.doc", kind: .standard, compact: true) {
                         apply(index)
                     }
+                    .help(model.t("finish.muse.apply.help"))
                 }
             }
         }
@@ -1562,6 +1596,8 @@ struct FinishView: View {
                         showThumbnailStudio = true
                     }
                     Hint(text: model.t("finish.io.extras.note"), size: 8.5)
+                        .help(model.t("export.aspect.output")
+                            .replacingOccurrences(of: "{path}", with: exportFolderDisplay))
                     Spacer()
                 }
                 .frame(width: 190, alignment: .leading)
@@ -1581,8 +1617,10 @@ struct FinishView: View {
             HStack(spacing: 6) {
                 SectionLabel(text: model.t("finish.muse.description.title"))
                 Badge(text: model.t("finish.muse.badge"), color: Theme.accent)
+                Spacer()
             }
             Hint(text: model.t("finish.muse.description.hint"), size: 8.5)
+                .fixedSize(horizontal: false, vertical: true)
             ForEach(Array(points.enumerated()), id: \.offset) { index, point in
                 Toggle(isOn: Binding(
                     get: { model.isMuseDescriptionPointSelected(at: index) },
@@ -1603,9 +1641,9 @@ struct FinishView: View {
             }
         }
         .padding(10)
-        .frame(maxWidth: 640, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.elevated))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.stroke, lineWidth: 1))
+        .frame(maxWidth: 860, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Theme.accent.opacity(0.09)))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.accent.opacity(0.4), lineWidth: 1))
     }
 
     private func ioCard(title: String, asset: MediaAsset?, action: @escaping () -> Void) -> some View {

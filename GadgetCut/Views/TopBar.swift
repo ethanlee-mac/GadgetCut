@@ -38,6 +38,7 @@ struct TopBar: View {
                     compact: true
                 )
                 .frame(width: 104)
+                .help(model.t("aspect.toolbar.help"))
 
                 Rectangle().fill(Theme.stroke).frame(width: 1, height: 18)
 
