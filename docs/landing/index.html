@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GadgetCut — Gadget videos, cut in seconds.</title>
+<meta name="description" content="Turn a product JSON into a narrated gadget video on macOS — your cloned voice, your caption style, and both 16:9 and 9:16 output.">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230B0B10'/%3E%3Crect x='14' y='20' width='36' height='24' rx='6' fill='none' stroke='%236D5EF8' stroke-width='4'/%3E%3Cpath d='M28 26l10 6-10 6z' fill='%2322D3EE'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0B0B10;
+    --surface: #14141B;
+    --surface-elevated: #1C1C26;
+    --stroke: rgba(255, 255, 255, 0.08);
+    --stroke-strong: rgba(255, 255, 255, 0.14);
+    --text-primary: #F5F5F7;
+    --text-secondary: #A1A1AA;
+    --text-tertiary: #6B6B76;
+    --accent: #6D5EF8;
+    --accent-soft: rgba(109, 94, 248, 0.16);
+    --cyan: #22D3EE;
+    --success: #30D158;
+    --warning: #FFD60A;
+    --danger: #FF453A;
+    --canvas: #050507;
+    --radius-s: 8px;
+    --radius-m: 12px;
+    --radius-l: 16px;
+    --radius-pill: 999px;
+    --max: 1120px;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 84px; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1100px 520px at 78% -8%, rgba(109, 94, 248, 0.10), transparent 62%),
+      var(--bg);
+    color: var(--text-primary);
+    font-family: var(--font);
+    font-size: 16px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  img { display: block; max-width: 100%; height: auto; }
+  a { color: inherit; text-decoration: none; }
+  button { font: inherit; color: inherit; }
+  code, .mono { font-family: var(--mono); font-size: 0.9em; }
+  code {
+    padding: 0.12em 0.4em;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--stroke);
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .wrap { width: min(100% - 40px, var(--max)); margin: 0 auto; }
+  @media (max-width: 640px) { .wrap { width: min(100% - 28px, var(--max)); } }
+
+  .skip {
+    position: absolute; left: -9999px; top: 0;
+    background: var(--surface-elevated); color: var(--text-primary);
+    padding: 10px 14px; border-radius: var(--radius-s); z-index: 100;
+  }
+  .skip:focus { left: 12px; top: 12px; }
+
+  /* Header */
+  .site-header {
+    position: sticky; top: 0; z-index: 50;
+    background: rgba(11, 11, 16, 0.82);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    backdrop-filter: blur(18px) saturate(140%);
+    border-bottom: 1px solid var(--stroke);
+  }
+  .header-row {
+    display: flex; align-items: center; gap: 20px;
+    min-height: 64px;
+  }
+  .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -0.01em; font-size: 17px; }
+  .brand-mark {
+    width: 26px; height: 26px; border-radius: 8px;
+    border: 2px solid var(--accent);
+    background: var(--surface-elevated);
+    display: grid; place-items: center; flex: none;
+  }
+  .brand-mark::after {
+    content: ""; width: 0; height: 0;
+    border-top: 5px solid transparent; border-bottom: 5px solid transparent;
+    border-left: 8px solid var(--cyan); margin-left: 2px;
+  }
+  .nav { display: flex; gap: 4px; margin-left: auto; align-items: center; }
+  .nav a {
+    padding: 7px 11px; border-radius: var(--radius-pill);
+    color: var(--text-secondary); font-size: 14px; font-weight: 500;
+    transition: color 0.15s ease, background 0.15s ease;
+  }
+  .nav a:hover { color: var(--text-primary); background: rgba(255, 255, 255, 0.05); }
+  .nav .nav-download {
+    color: var(--text-primary);
+    border: 1px solid var(--stroke-strong);
+    background: rgba(255, 255, 255, 0.04);
+    margin-left: 6px;
+  }
+  .lang-toggle {
+    display: inline-flex; align-items: center;
+    padding: 3px; gap: 2px; margin-left: 8px;
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    border: 1px solid var(--stroke);
+  }
+  .lang-toggle button {
+    border: 0; background: transparent; cursor: pointer;
+    padding: 5px 10px; border-radius: var(--radius-pill);
+    font-size: 12px; font-weight: 600; letter-spacing: 0.02em;
+    color: var(--text-secondary);
+  }
+  .lang-toggle button[aria-pressed="true"] {
+    background: var(--surface-elevated);
+    color: var(--text-primary);
+    box-shadow: 0 0 0 1px var(--stroke) inset;
+  }
+  .lang-toggle button:focus-visible,
+  a:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--cyan); outline-offset: 2px;
+  }
+  @media (max-width: 860px) {
+    .nav a:not(.nav-download) { display: none; }
+    .header-row { gap: 10px; }
+    .lang-toggle { margin-left: 0; }
+  }
+  @media (max-width: 480px) {
+    .nav .nav-download { display: none; }
+    .lang-toggle { margin-left: auto; }
+  }
+
+  /* Shared */
+  section { padding: 88px 0; }
+  @media (max-width: 720px) { section { padding: 60px 0; } }
+  .section-head { max-width: 720px; margin-bottom: 36px; }
+  .section-head.center { margin-left: auto; margin-right: auto; text-align: center; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    margin: 0 0 12px;
+    font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
+    color: var(--text-secondary);
+  }
+  .eyebrow::before {
+    content: ""; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--cyan); flex: none;
+  }
+  h1, h2, h3 { margin: 0; letter-spacing: -0.02em; line-height: 1.15; }
+  h2 { font-size: clamp(28px, 3.8vw, 40px); font-weight: 700; }
+  h3 { font-size: 19px; font-weight: 650; line-height: 1.3; }
+  .lead { margin: 14px 0 0; color: var(--text-secondary); font-size: 17px; }
+  .muted { color: var(--text-secondary); }
+  .small { font-size: 14px; }
+  .tiny { font-size: 12.5px; color: var(--text-tertiary); }
+
+  .btn-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 46px; padding: 0 20px;
+    border-radius: var(--radius-pill);
+    font-weight: 650; font-size: 15px; letter-spacing: -0.01em;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+  }
+  .btn:hover { transform: translateY(-1px); }
+  .btn:active { transform: translateY(0); }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { background: #7d70fa; }
+  .btn-secondary {
+    background: var(--surface-elevated);
+    border-color: var(--stroke-strong);
+    color: var(--text-primary);
+  }
+  .btn-secondary:hover { background: #242431; }
+  .btn-ghost { padding: 0 14px; color: var(--text-secondary); min-height: 40px; font-size: 14px; }
+  .btn-ghost:hover { color: var(--text-primary); background: rgba(255, 255, 255, 0.05); }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px;
+    border-radius: var(--radius-pill);
+    font-size: 12px; font-weight: 700; letter-spacing: 0.02em;
+    border: 1px solid var(--stroke);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+  .pill-required { color: var(--warning); border-color: rgba(255, 214, 10, 0.28); background: rgba(255, 214, 10, 0.08); }
+  .pill-optional { color: var(--success); border-color: rgba(48, 209, 88, 0.28); background: rgba(48, 209, 88, 0.08); }
+  .pill-accent { color: #c9c3ff; border-color: rgba(109, 94, 248, 0.4); background: var(--accent-soft); }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--stroke);
+    border-radius: var(--radius-l);
+  }
+
+  /* Hero */
+  .hero { padding: 74px 0 56px; }
+  .hero-copy { max-width: 850px; margin: 0 auto; text-align: center; }
+  .hero h1 {
+    font-size: clamp(40px, 6.4vw, 72px);
+    font-weight: 750;
+    letter-spacing: -0.035em;
+    line-height: 1.05;
+  }
+  .hero .lead { font-size: clamp(17px, 2vw, 21px); max-width: 680px; margin: 20px auto 0; }
+  .hero .btn-row { justify-content: center; margin-top: 28px; }
+  .hero-meta {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+    margin: 24px 0 0; padding: 0; list-style: none;
+  }
+  .hero-visual { margin-top: 46px; }
+  .frame {
+    background: var(--surface);
+    border: 1px solid var(--stroke);
+    border-radius: var(--radius-l);
+    padding: 8px;
+    box-shadow: 0 26px 70px rgba(0, 0, 0, 0.45);
+  }
+  .frame-screen {
+    border-radius: calc(var(--radius-l) - 5px);
+    overflow: hidden;
+    background: var(--canvas);
+    border: 1px solid var(--stroke);
+  }
+  .frame img { width: 100%; }
+  .shot-caption {
+    margin: 14px 0 0;
+    font-size: 13.5px; color: var(--text-tertiary); text-align: center;
+  }
+  .shot-title {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    margin-bottom: 12px;
+  }
+  .shot-title h3 { font-size: 17px; }
+
+  /* Pipeline */
+  .pipeline-section { border-top: 1px solid var(--stroke); }
+  .pipeline {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 12px;
+    margin-top: 34px;
+  }
+  .pipe-step {
+    position: relative;
+    padding: 20px 18px 18px;
+    background: var(--surface);
+    border: 1px solid var(--stroke);
+    border-radius: var(--radius-m);
+  }
+  .pipe-num {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-tertiary);
+    display: block;
+    margin-bottom: 12px;
+  }
+  .pipe-step h3 { font-size: 16px; margin-bottom: 6px; }
+  .pipe-step p { margin: 0; color: var(--text-secondary); font-size: 13.5px; line-height: 1.55; }
+  @media (max-width: 960px) {
+    .pipeline { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 560px) {
+    .pipeline { grid-template-columns: 1fr; }
+  }
+
+  /* Features */
+  .features-section { border-top: 1px solid var(--stroke); }
+  .feature-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+  }
+  .feature {
+    padding: 22px;
+    background: var(--surface);
+    border: 1px solid var(--stroke);
+    border-radius: var(--radius-m);
+  }
+  .feature h3 { margin-bottom: 8px; font-size: 17px; }
+  .feature p { margin: 0; color: var(--text-secondary); font-size: 14.5px; }
+  .feature .tag {
+    display: inline-block; margin-bottom: 12px;
+    font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.04em;
+    color: var(--cyan); text-transform: uppercase;
+  }
+  @media (max-width: 900px) { .feature-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 580px) { .feature-grid { grid-template-columns: 1fr; } }
+
+  /* First run */
+  .first-run-section {
+    border-top: 1px solid var(--stroke);
+    background: linear-gradient(180deg, rgba(20, 20, 27, 0.65), rgba(20, 20, 27, 0) 70%);
+  }
+  .callout {
+    display: flex; gap: 12px; align-items: flex-start;
+    padding: 14px 16px;
+    border-radius: var(--radius-m);
+    border: 1px solid var(--stroke);
+    background: var(--surface);
+    color: var(--text-secondary);
+    font-size: 14px;
+    margin-bottom: 30px;
+  }
+  .callout strong { color: var(--text-primary); font-weight: 650; }
+  .callout .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); margin-top: 7px; }
+  .steps { display: grid; gap: 16px; }
+  .step {
+    display: grid;
+    grid-template-columns: 52px 1fr;
+    gap: 6px;
+    padding: 24px;
+    background: var(--surface);
+    border: 1px solid var(--stroke);
+    border-radius: var(--radius-l);
+  }
+  .step-index {
+    width: 38px; height: 38px;
+    display: grid; place-items: center;
+    border-radius: var(--radius-m);
+    background: var(--surface-elevated);
+    border: 1px solid var(--stroke-strong);
+    font-family: var(--mono);
+    font-size: 14px;
+    color: var(--text-primary);
+  }
+  .step-head {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    margin-bottom: 8px;
+  }
+  .step-head h3 { font-size: 20px; }
+  .step-body p { margin: 0 0 8px; color: var(--text-secondary); font-size: 15px; }
+  .step-body p:last-child { margin-bottom: 0; }
+  .step-body ul { margin: 8px 0 0; padding-left: 18px; color: var(--text-secondary); font-size: 14.5px; }
+  .step-body li + li { margin-top: 6px; }
+  .step-body strong { color: var(--text-primary); font-weight: 600; }
+  .step-split {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 14px;
+  }
+  .mini-card {
+    padding: 16px;
+    border-radius: var(--radius-m);
+    background: var(--bg);
+    border: 1px solid var(--stroke);
+  }
+  .mini-card h4 {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    margin: 0 0 8px; font-size: 15px; font-weight: 650;
+  }
+  .mini-card p { font-size: 13.5px; margin: 0 0 6px; }
+  .mini-card p:last-child { margin-bottom: 0; }
+  @media (max-width: 760px) {
+    .step-split { grid-template-columns: 1fr; }
+    .step { grid-template-columns: 1fr; gap: 14px; padding: 20px; }
+  }
+  .settings-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-top: 26px;
+  }
+  .settings-grid .frame { padding: 6px; }
+  @media (max-width: 860px) { .settings-grid { grid-template-columns: 1fr; } }
+
+  /* Gallery */
+  .gallery-section { border-top: 1px solid var(--stroke); }
+  .gallery-item { margin: 0 0 42px; }
+  .gallery-item:last-child { margin-bottom: 0; }
+  .gallery-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 860px) { .gallery-grid { grid-template-columns: 1fr; } }
+  .gallery-note {
+    margin: 0 0 12px;
+    font-size: 14px;
+    color: var(--text-secondary);
+  }
+
+  /* Requirements */
+  .requirements-section { border-top: 1px solid var(--stroke); }
+  .req-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 820px) { .req-grid { grid-template-columns: 1fr; } }
+  .req-card { padding: 24px; }
+  .req-card h3 { margin-bottom: 14px; }
+  .req-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+  .req-list li {
+    position: relative; padding-left: 20px;
+    color: var(--text-secondary); font-size: 14.5px;
+  }
+  .req-list li::before {
+    content: ""; position: absolute; left: 2px; top: 8px;
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--text-tertiary);
+  }
+  .req-list li strong { color: var(--text-primary); font-weight: 600; }
+  .req-foot { margin: 16px 0 0; font-size: 13px; color: var(--text-tertiary); }
+
+  /* Download */
+  .download-section { border-top: 1px solid var(--stroke); }
+  .download-card {
+    padding: clamp(24px, 4vw, 44px);
+    background:
+      radial-gradient(560px 240px at 88% 0%, rgba(109, 94, 248, 0.14), transparent 70%),
+      var(--surface);
+    border: 1px solid var(--stroke-strong);
+    border-radius: var(--radius-l);
+  }
+  .download-top {
+    display: grid;
+    grid-template-columns: 1.25fr 0.75fr;
+    gap: 28px;
+    align-items: start;
+  }
+  @media (max-width: 860px) { .download-top { grid-template-columns: 1fr; } }
+  .download-card h2 { font-size: clamp(26px, 3.4vw, 36px); }
+  .download-card .btn-row { margin-top: 24px; }
+  .release-facts {
+    padding: 18px;
+    border-radius: var(--radius-m);
+    background: rgba(11, 11, 16, 0.55);
+    border: 1px solid var(--stroke);
+    font-size: 13.5px;
+  }
+  .release-facts dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; }
+  .release-facts dt { color: var(--text-tertiary); }
+  .release-facts dd { margin: 0; color: var(--text-secondary); text-align: right; }
+  .release-facts code { font-size: 12px; }
+  .notice {
+    margin-top: 22px;
+    padding: 14px 16px;
+    border-radius: var(--radius-m);
+    border: 1px solid rgba(255, 214, 10, 0.22);
+    background: rgba(255, 214, 10, 0.06);
+    color: var(--text-secondary);
+    font-size: 13.5px;
+  }
+  .notice strong { color: var(--text-primary); font-weight: 600; }
+  .notice a { color: var(--text-primary); text-decoration: underline; text-underline-offset: 2px; }
+  .doc-links {
+    display: flex; flex-wrap: wrap; gap: 8px 18px;
+    margin-top: 24px; padding-top: 20px;
+    border-top: 1px solid var(--stroke);
+    font-size: 14px;
+  }
+  .doc-links a { color: var(--text-secondary); text-decoration: underline; text-decoration-color: var(--stroke-strong); text-underline-offset: 3px; }
+  .doc-links a:hover { color: var(--text-primary); }
+
+  /* Footer */
+  .site-footer {
+    border-top: 1px solid var(--stroke);
+    padding: 34px 0 44px;
+    color: var(--text-tertiary);
+    font-size: 13px;
+  }
+  .footer-row { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; }
+  .footer-brand { display: inline-flex; align-items: center; gap: 8px; color: var(--text-secondary); font-weight: 600; }
+  .footer-brand .brand-mark { width: 20px; height: 20px; border-radius: 6px; }
+  .footer-brand .brand-mark::after { border-top-width: 4px; border-bottom-width: 4px; border-left-width: 6px; }
+  .disclaimer { margin: 14px 0 0; max-width: 900px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<a class="skip" href="#main" data-en="Skip to content" data-ko="본문으로 건너뛰기">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="#top" aria-label="GadgetCut">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>GadgetCut</span>
+    </a>
+    <nav class="nav" aria-label="Primary">
+      <a href="#pipeline" data-en="Pipeline" data-ko="파이프라인">Pipeline</a>
+      <a href="#features" data-en="Features" data-ko="기능">Features</a>
+      <a href="#first-run" data-en="First run" data-ko="첫 실행">First run</a>
+      <a href="#gallery" data-en="Screenshots" data-ko="화면">Screenshots</a>
+      <a href="#requirements" data-en="Requirements" data-ko="요구 사항">Requirements</a>
+      <a class="nav-download" href="#download" data-en="Download" data-ko="다운로드">Download</a>
+      <div class="lang-toggle" role="group" aria-label="Language">
+        <button type="button" data-lang-btn="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang-btn="ko" aria-pressed="false">한국어</button>
+      </div>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero" id="top">
+    <div class="wrap">
+      <div class="hero-copy">
+        <p class="eyebrow" data-en="macOS 26+ · Apple Silicon · v0.7.3" data-ko="macOS 26+ · Apple Silicon · v0.7.3">macOS 26+ · Apple Silicon · v0.7.3</p>
+        <h1 data-en="Gadget videos, cut in seconds." data-ko="가젯 영상, 뚝딱.">Gadget videos, cut in seconds.</h1>
+        <p class="lead" data-en="Turn a product JSON into a narrated gadget video on macOS — with your own cloned voice, your caption style, and both 16:9 and 9:16 from one project." data-ko="상품 JSON 하나로, 내 목소리와 내 자막 스타일이 적용된 가젯 소개 영상을 만드는 macOS 앱입니다. 16:9와 9:16을 같은 프로젝트에서 뽑습니다.">Turn a product JSON into a narrated gadget video on macOS — with your own cloned voice, your caption style, and both 16:9 and 9:16 from one project.</p>
+        <div class="btn-row">
+          <a class="btn btn-primary" href="https://github.com/ethanlee-mac/GadgetCut/releases/download/v0.7.3/GadgetCut-0.7.3.dmg" data-en="Download v0.7.3 for macOS" data-ko="macOS용 v0.7.3 다운로드">Download v0.7.3 for macOS</a>
+          <a class="btn btn-secondary" href="https://github.com/ethanlee-mac/GadgetCut" data-en="View source on GitHub" data-ko="GitHub에서 소스 보기">View source on GitHub</a>
+          <a class="btn btn-ghost" href="#first-run" data-en="See first-run setup →" data-ko="첫 실행 준비 순서 보기 →">See first-run setup →</a>
+        </div>
+        <ul class="hero-meta" aria-label="Highlights">
+          <li class="pill" data-en="Local-first" data-ko="로컬 우선">Local-first</li>
+          <li class="pill" data-en="1080p30 MP4 · 16:9 and 9:16" data-ko="1080p30 MP4 · 16:9와 9:16">1080p30 MP4 · 16:9 and 9:16</li>
+          <li class="pill" data-en="MIT · Free" data-ko="MIT · 무료">MIT · Free</li>
+        </ul>
+      </div>
+      <figure class="hero-visual" style="margin-bottom:0">
+        <div class="frame">
+          <div class="frame-screen">
+            <img src="assets/library-en.jpg" data-en-src="assets/library-en.jpg" data-ko-src="assets/library-ko.jpg"
+                 width="1440" height="999"
+                 alt="GadgetCut project library on macOS showing demo project cards in English."
+                 data-en-alt="GadgetCut project library on macOS showing demo project cards in English."
+                 data-ko-alt="macOS에서 실행 중인 GadgetCut 프로젝트 라이브러리 한글 화면.">
+          </div>
+        </div>
+        <figcaption class="shot-caption" data-en="Project library — one window per project, stored in ~/Documents/GadgetCut." data-ko="프로젝트 라이브러리 — 프로젝트별 문서 창, ~/Documents/GadgetCut에 저장.">Project library — one window per project, stored in ~/Documents/GadgetCut.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="pipeline-section" id="pipeline">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow" data-en="The pipeline" data-ko="파이프라인">The pipeline</p>
+        <h2 data-en="One JSON in. A finished video out." data-ko="JSON 하나로 시작해 완성된 영상까지.">One JSON in. A finished video out.</h2>
+        <p class="lead" data-en="Pick JSON v2 is the only input format. Preview and export are driven by the same frame renderer, so what you approve is what gets written." data-ko="입력 형식은 Pick JSON v2 하나입니다. 미리보기와 Export가 같은 프레임 렌더러를 쓰므로, 확인한 화면이 그대로 영상이 됩니다.">Pick JSON v2 is the only input format. Preview and export are driven by the same frame renderer, so what you approve is what gets written.</p>
+      </div>
+      <div class="pipeline">
+        <article class="pipe-step">
+          <span class="pipe-num">01</span>
+          <h3 data-en="Import" data-ko="가져오기">Import</h3>
+          <p data-en="Pick JSON v2 brings title, price, media, features and description into a project." data-ko="Pick JSON v2로 제목·가격·미디어·스펙·설명을 프로젝트에 불러옵니다.">Pick JSON v2 brings title, price, media, features and description into a project.</p>
+        </article>
+        <article class="pipe-step">
+          <span class="pipe-num">02</span>
+          <h3 data-en="Script" data-ko="대본">Script</h3>
+          <p data-en="Generate a scene-based script with any OpenAI-compatible provider." data-ko="OpenAI 호환 프로바이더로 장면 기반 대본을 생성합니다.">Generate a scene-based script with any OpenAI-compatible provider.</p>
+        </article>
+        <article class="pipe-step">
+          <span class="pipe-num">03</span>
+          <h3 data-en="Voice" data-ko="목소리">Voice</h3>
+          <p data-en="Local narration with Qwen3-TTS or VoxCPM2 and your own voice reference; macOS say is the fallback." data-ko="Qwen3-TTS 또는 VoxCPM2와 내 목소리 레퍼런스로 로컬 내레이션을 합성하고, 없으면 macOS say로 대체합니다.">Local narration with Qwen3-TTS or VoxCPM2 and your own voice reference; macOS say is the fallback.</p>
+        </article>
+        <article class="pipe-step">
+          <span class="pipe-num">04</span>
+          <h3 data-en="Caption &amp; stage" data-ko="자막·연출">Caption &amp; stage</h3>
+          <p data-en="Edit sentences and scene order instead of a timeline; drag captions right on the preview." data-ko="타임라인 대신 문장과 장면 순서를 편집하고, 프리뷰에서 자막을 직접 옮깁니다.">Edit sentences and scene order instead of a timeline; drag captions right on the preview.</p>
+        </article>
+        <article class="pipe-step">
+          <span class="pipe-num">05</span>
+          <h3 data-en="Export" data-ko="내보내기">Export</h3>
+          <p data-en="1080p30 MP4 for 16:9 and 9:16, plus SRT, YouTube description and thumbnails — queued app-wide." data-ko="16:9·9:16용 1080p30 MP4와 SRT·YouTube 설명문·썸네일을 앱 전역 큐로 내보냅니다.">1080p30 MP4 for 16:9 and 9:16, plus SRT, YouTube description and thumbnails — queued app-wide.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="features-section" id="features">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow" data-en="Why GadgetCut" data-ko="GadgetCut의 방식">Why GadgetCut</p>
+        <h2 data-en="A narrow tool that finishes the job." data-ko="끝까지 해내는 좁고 선명한 도구.">A narrow tool that finishes the job.</h2>
+        <p class="lead" data-en="Not a general-purpose editor. Every screen is built around one product video at a time." data-ko="범용 영상 편집기가 아닙니다. 모든 화면이 상품 영상 하나를 완성하는 데 집중합니다.">Not a general-purpose editor. Every screen is built around one product video at a time.</p>
+      </div>
+      <div class="feature-grid">
+        <article class="feature">
+          <span class="tag">01 · Script is the timeline</span>
+          <h3 data-en="One sentence, one scene card." data-ko="1문장 = 1장면 카드.">One sentence, one scene card.</h3>
+          <p data-en="Reorder scenes, edit text and media, and adjust timing without a timeline UI." data-ko="타임라인 UI 없이 장면 순서·텍스트·미디어를 바꾸고 길이를 조정합니다.">Reorder scenes, edit text and media, and adjust timing without a timeline UI.</p>
+        </article>
+        <article class="feature">
+          <span class="tag">02 · Preview equals export</span>
+          <h3 data-en="The same frame renderer." data-ko="미리보기 = Export.">The same frame renderer.</h3>
+          <p data-en="Captions, chapter rail, safe-zone guides and layouts match the exported MP4." data-ko="자막·챕터 레일·세이프 존 가이드·레이아웃이 Export 결과와 같습니다.">Captions, chapter rail, safe-zone guides and layouts match the exported MP4.</p>
+        </article>
+        <article class="feature">
+          <span class="tag">03 · Local first</span>
+          <h3 data-en="Your media stays on your Mac." data-ko="미디어는 맥 안에 머뭅니다.">Your media stays on your Mac.</h3>
+          <p data-en="Voice synthesis, media and rendering run locally. API keys live in Keychain and are masked in logs." data-ko="음성 합성·미디어·렌더가 로컬에서 실행됩니다. API 키는 Keychain에 저장되고 로그에서 가려집니다.">Voice synthesis, media and rendering run locally. API keys live in Keychain and are masked in logs.</p>
+        </article>
+        <article class="feature">
+          <span class="tag">04 · Gadget formats</span>
+          <h3 data-en="Templates and layouts built in." data-ko="템플릿과 레이아웃 내장.">Templates and layouts built in.</h3>
+          <p data-en="Shopping template (hook → feature → proof → price → CTA), four informational layouts, Top N roundups from 2–10 JSONs, and hook/CTA variant exports." data-ko="쇼핑 템플릿(훅→특징→증거→가격→CTA), 정보형 레이아웃 4종, JSON 2~10개로 만드는 Top N 라운드업, 훅/CTA 변형 Export.">Shopping template (hook → feature → proof → price → CTA), four informational layouts, Top N roundups from 2–10 JSONs, and hook/CTA variant exports.</p>
+        </article>
+        <article class="feature">
+          <span class="tag">05 · Finish faster</span>
+          <h3 data-en="Captions, cards and extras." data-ko="자막·카드·부가 산출물.">Captions, cards and extras.</h3>
+          <p data-en="Style captions on the preview, add intro/outro cards, BGM with ducking and transition SFX, and make thumbnails at 1080×1920. v0.7.2 adds a dedicated Export tab." data-ko="프리뷰에서 자막을 꾸미고, 인트로·아웃트로 카드, 자동 덕킹 BGM, 전환 SFX, 1080×1920 썸네일을 만듭니다. v0.7.2에서 내보내기 탭을 분리했습니다.">Style captions on the preview, add intro/outro cards, BGM with ducking and transition SFX, and make thumbnails at 1080×1920. v0.7.2 adds a dedicated Export tab.</p>
+        </article>
+        <article class="feature">
+          <span class="tag">06 · v0.7.3</span>
+          <h3 data-en="Open the real product page." data-ko="실제 상품 페이지 바로 열기.">Open the real product page.</h3>
+          <p data-en="The new View product button opens originalUrl (or url) from the Pick JSON in your browser — only when the link is http/https. It follows the selected product in Import and the selected scene's product in Compose." data-ko="새 상품 보기 버튼은 Pick JSON의 originalUrl(없으면 url)을 브라우저에서 엽니다. http/https 주소일 때만 표시되며, 수집 단계에서는 선택한 상품, 구성 단계에서는 선택한 씬의 상품을 따릅니다.">The new View product button opens originalUrl (or url) from the Pick JSON in your browser — only when the link is http/https. It follows the selected product in Import and the selected scene's product in Compose.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="first-run-section" id="first-run">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow" data-en="First run" data-ko="첫 실행 준비">First run</p>
+        <h2 data-en="Four steps, in this order." data-ko="이 순서대로 네 단계.">Four steps, in this order.</h2>
+        <p class="lead" data-en="GadgetCut does not bundle external engines or models. Set these up once, then every project reuses them." data-ko="GadgetCut에는 외부 엔진과 모델이 포함되어 있지 않습니다. 한 번만 준비해 두면 모든 프로젝트에서 재사용합니다.">GadgetCut does not bundle external engines or models. Set these up once, then every project reuses them.</p>
+      </div>
+
+      <div class="callout">
+        <span class="dot" aria-hidden="true"></span>
+        <span data-en="Labels show what is required to produce a narrated video and what is optional. The app opens without the optional Muse skill, and macOS say can stand in for local voice models, but the full local experience needs steps 1–3." data-ko="배지는 내레이션 영상을 만드는 데 꼭 필요한 것과 선택 항목을 구분합니다. 선택 항목인 Muse 스킬 없이도 앱이 열리며, 로컬 음성 모델이 없으면 macOS say로 대체할 수 있습니다. 다만 완전한 로컬 경험에는 1~3단계가 필요합니다."><strong>Required vs. optional.</strong> Labels show what is required to produce a narrated video and what is optional. The app opens without the optional Muse skill, and macOS <code>say</code> can stand in for local voice models, but the full local experience needs steps 1–3.</span>
+      </div>
+
+      <div class="steps">
+        <article class="step">
+          <div class="step-index" aria-hidden="true">01</div>
+          <div class="step-body">
+            <div class="step-head">
+              <h3 data-en="Voice module" data-ko="음성 모듈">Voice module</h3>
+              <span class="pill pill-required" data-en="Required · local narration" data-ko="필수 · 로컬 내레이션">Required · local narration</span>
+            </div>
+            <p data-en="Prepare the local TTS runtime so GadgetCut can synthesize narration with your own voice reference. Install MLX-Audio plus Qwen3-TTS 1.7B (bf16) — or VoxCPM2-8bit — into GadgetCut's own Python environment." data-ko="GadgetCut이 내 목소리 레퍼런스로 내레이션을 합성하려면 로컬 TTS 런타임이 필요합니다. MLX-Audio와 Qwen3-TTS 1.7B(bf16) 또는 VoxCPM2-8bit를 GadgetCut 전용 Python 환경에 설치하세요.">Prepare the local TTS runtime so GadgetCut can synthesize narration with your own voice reference. Install MLX-Audio plus Qwen3-TTS 1.7B (bf16) — or VoxCPM2-8bit — into GadgetCut's own Python environment.</p>
+            <p data-en="The app auto-detects common paths, and you can set the model, venv and ffmpeg paths manually in Settings. Record or replace a 3–20 second voice reference (5–15 s recommended) in Settings → Voice; the app owns the reference at <code>~/Library/Application Support/GadgetCut/tts/voice-ref/</code>." data-ko="앱이 일반적인 경로를 자동 탐색하고, 설정에서 모델·venv·ffmpeg 경로를 직접 지정할 수도 있습니다. 설정 → 음성에서 3~20초(5~15초 권장) 목소리 레퍼런스를 녹음·교체하세요. 레퍼런스는 <code>~/Library/Application Support/GadgetCut/tts/voice-ref/</code>에 앱 소유로 저장됩니다.">The app auto-detects common paths, and you can set the model, venv and ffmpeg paths manually in Settings. Record or replace a 3–20 second voice reference (5–15 s recommended) in Settings → Voice; the app owns the reference at <code>~/Library/Application Support/GadgetCut/tts/voice-ref/</code>.</p>
+            <p class="small" data-en="No local model yet? macOS say is available as a fallback voice, without voice cloning." data-ko="로컬 모델이 아직 없나요? 목소리 복제 없이 macOS say로 대체할 수 있습니다.">No local model yet? macOS <code>say</code> is available as a fallback voice, without voice cloning.</p>
+          </div>
+        </article>
+
+        <article class="step">
+          <div class="step-index" aria-hidden="true">02</div>
+          <div class="step-body">
+            <div class="step-head">
+              <h3 data-en="AI provider" data-ko="AI 프로바이더">AI provider</h3>
+              <span class="pill pill-required" data-en="Required · script generation" data-ko="필수 · 대본 생성">Required · script generation</span>
+            </div>
+            <p data-en="In Settings → Script, connect any OpenAI-compatible provider: base URL, model name and API key. The key is stored in Keychain and masked in logs and the debug panel. A local OpenAI-compatible server also works — use its <code>/v1</code> base URL." data-ko="설정 → 대본에서 OpenAI 호환 프로바이더를 연결합니다. 베이스 URL, 모델 이름, API 키를 입력하며 키는 Keychain에 저장되고 로그·디버그 패널에서 가려집니다. 로컬 OpenAI 호환 서버도 <code>/v1</code> 베이스 URL로 사용할 수 있습니다.">In Settings → Script, connect any OpenAI-compatible provider: base URL, model name and API key. The key is stored in Keychain and masked in logs and the debug panel. A local OpenAI-compatible server also works — use its <code>/v1</code> base URL.</p>
+          </div>
+        </article>
+
+        <article class="step">
+          <div class="step-index" aria-hidden="true">03</div>
+          <div class="step-body">
+            <div class="step-head">
+              <h3 data-en="Product JSON and optional Muse plan" data-ko="상품 JSON과 선택 Muse 계획">Product JSON and optional Muse plan</h3>
+              <span class="pill pill-required" data-en="Required · Pick JSON v2" data-ko="필수 · Pick JSON v2">Required · Pick JSON v2</span>
+              <span class="pill pill-optional" data-en="Optional · Muse skill" data-ko="선택 · Muse 스킬">Optional · Muse skill</span>
+            </div>
+            <p data-en="Decide how product data enters the project. Pick JSON v2 is always the input; Muse is an optional layer on top." data-ko="상품 데이터가 프로젝트로 들어오는 방식을 정합니다. 입력은 항상 Pick JSON v2이며, Muse는 그 위에 얹는 선택 계층입니다.">Decide how product data enters the project. Pick JSON v2 is always the input; Muse is an optional layer on top.</p>
+            <div class="step-split">
+              <div class="mini-card">
+                <h4><span class="pill pill-required" data-en="Required input" data-ko="필수 입력">Required input</span> <span data-en="Pick JSON v2" data-ko="Pick JSON v2">Pick JSON v2</span></h4>
+                <p data-en="Bring title, price, images, videos, features and description as Pick JSON v2. Export it from a product page with the Userscript, or use the in-app link import / local draft flow — no Muse or Userscript required." data-ko="제목·가격·이미지·영상·스펙·설명을 Pick JSON v2로 가져옵니다. 상품 페이지에서 Userscript로 내보내거나, 앱 안의 링크 가져오기·로컬 초안 흐름을 써도 됩니다. Muse나 Userscript가 꼭 필요하지는 않습니다.">Bring title, price, images, videos, features and description as Pick JSON v2. Export it from a product page with the Userscript, or use the in-app link import / local draft flow — no Muse or Userscript required.</p>
+                <p class="tiny" data-en="Pick JSON v2 is the only supported input schema." data-ko="지원 입력 스키마는 Pick JSON v2 하나입니다.">Pick JSON v2 is the only supported input schema.</p>
+              </div>
+              <div class="mini-card">
+                <h4><span class="pill pill-optional" data-en="Optional" data-ko="선택">Optional</span> <span data-en="Muse shorts_plan.json" data-ko="Muse shorts_plan.json">Muse shorts_plan.json</span></h4>
+                <p data-en="If you use the Muse skill, drop its <code>shorts_plan.json</code> (schema <code>gadgetcut.shorts_plan.v1</code>) next to the Pick JSON or select it manually. GadgetCut can auto-detect the plan, apply scene order, keywords, subtitles and layouts, and link Pick JSON v2 for media." data-ko="Muse 스킬을 쓴다면 <code>shorts_plan.json</code>(스키마 <code>gadgetcut.shorts_plan.v1</code>)을 Pick JSON 옆에 두거나 직접 선택하세요. GadgetCut이 계획을 자동 인식해 장면 순서·키워드·자막·레이아웃을 반영하고, 미디어는 Pick JSON v2로 연결합니다.">If you use the Muse skill, drop its <code>shorts_plan.json</code> (schema <code>gadgetcut.shorts_plan.v1</code>) next to the Pick JSON or select it manually. GadgetCut can auto-detect the plan, apply scene order, keywords, subtitles and layouts, and link Pick JSON v2 for media.</p>
+                <p class="tiny" data-en="Skip it freely — projects work without it." data-ko="없어도 프로젝트는 그대로 동작합니다.">Skip it freely — projects work without it.</p>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="step">
+          <div class="step-index" aria-hidden="true">04</div>
+          <div class="step-body">
+            <div class="step-head">
+              <h3 data-en="Start a project" data-ko="프로젝트 시작">Start a project</h3>
+              <span class="pill" data-en="Ready" data-ko="준비 완료">Ready</span>
+            </div>
+            <p data-en="Create or open a project in the library (<code>~/Documents/GadgetCut</code>), import your Pick JSON (and optional Muse plan), choose 16:9 or 9:16, then move from Compose to Finish and Export. The v0.7.3 View product button in the toolbar opens the real product page whenever you need to check it." data-ko="라이브러리(<code>~/Documents/GadgetCut</code>)에서 프로젝트를 만들거나 연 뒤 Pick JSON(과 선택 Muse 계획)을 가져오고, 16:9 또는 9:16을 고른 다음 구성 → 다듬기 → 내보내기로 진행합니다. v0.7.3 상단의 상품 보기 버튼으로 언제든 실제 상품 페이지를 열 수 있습니다.">Create or open a project in the library (<code>~/Documents/GadgetCut</code>), import your Pick JSON (and optional Muse plan), choose 16:9 or 9:16, then move from Compose to Finish and Export. The v0.7.3 View product button in the toolbar opens the real product page whenever you need to check it.</p>
+          </div>
+        </article>
+      </div>
+
+      <div class="settings-grid">
+        <figure style="margin:0">
+          <div class="frame">
+            <div class="frame-screen">
+              <img src="assets/settings-script-en.jpg" data-en-src="assets/settings-script-en.jpg" data-ko-src="assets/settings-script-ko.jpg"
+                   width="1000" height="951"
+                   alt="GadgetCut Settings screen for the script AI provider, with API key masked."
+                   data-en-alt="GadgetCut Settings screen for the script AI provider, with API key masked."
+                   data-ko-alt="대본 AI 프로바이더 설정 화면. API 키는 가려져 있습니다.">
+            </div>
+          </div>
+          <figcaption class="shot-caption" data-en="Step 2 — Settings → Script: base URL, model, temperature and Keychain API key." data-ko="2단계 — 설정 → 대본: 베이스 URL·모델·온도·Keychain API 키.">Step 2 — Settings → Script: base URL, model, temperature and Keychain API key.</figcaption>
+        </figure>
+        <figure style="margin:0">
+          <div class="frame">
+            <div class="frame-screen">
+              <img src="assets/settings-engine-en.jpg" data-en-src="assets/settings-engine-en.jpg" data-ko-src="assets/settings-engine-ko.jpg"
+                   width="1000" height="951"
+                   alt="GadgetCut Settings screen for engine paths and local voice module, with user paths masked."
+                   data-en-alt="GadgetCut Settings screen for engine paths and local voice module, with user paths masked."
+                   data-ko-alt="엔진 경로와 로컬 음성 모듈 설정 화면. 사용자 경로는 ~로 가려져 있습니다.">
+            </div>
+          </div>
+          <figcaption class="shot-caption" data-en="Step 1 — Settings → Engine and Voice: auto-detected paths, model, venv and voice reference." data-ko="1단계 — 설정 → 엔진·음성: 자동 탐색 경로, 모델, venv, 목소리 레퍼런스.">Step 1 — Settings → Engine and Voice: auto-detected paths, model, venv and voice reference.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="gallery-section" id="gallery">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow" data-en="Screenshots" data-ko="화면">Screenshots</p>
+        <h2 data-en="Actual screens from v0.7.3." data-ko="v0.7.3 실제 앱 화면.">Actual screens from v0.7.3.</h2>
+        <p class="lead" data-en="Captured from GadgetCut v0.7.3 on macOS 26. Switch the language above to pair each screen with its localized UI." data-ko="macOS 26에서 실행한 GadgetCut v0.7.3 화면을 캡처했습니다. 위 언어를 바꾸면 같은 화면의 한글·영문 UI가 함께 바뀝니다.">Captured from GadgetCut v0.7.3 on macOS 26. Switch the language above to pair each screen with its localized UI.</p>
+      </div>
+
+      <figure class="gallery-item">
+        <div class="shot-title">
+          <h3 data-en="Import — Pick JSON and Muse plan" data-ko="가져오기 — Pick JSON과 Muse 계획">Import — Pick JSON and Muse plan</h3>
+          <span class="pill" data-en="v0.7.0 import flow" data-ko="v0.7.0 가져오기 흐름">v0.7.0 import flow</span>
+        </div>
+        <div class="frame">
+          <div class="frame-screen">
+            <img src="assets/import-en.jpg" data-en-src="assets/import-en.jpg" data-ko-src="assets/import-ko.jpg"
+                 width="1440" height="900"
+                 alt="GadgetCut Import screen showing Pick JSON import and optional Muse plan selection."
+                 data-en-alt="GadgetCut Import screen showing Pick JSON import and optional Muse plan selection."
+                 data-ko-alt="Pick JSON 가져오기와 선택 Muse 계획을 보여 주는 GadgetCut 가져오기 화면.">
+          </div>
+        </div>
+        <figcaption class="shot-caption" data-en="Pick JSON v2 feeds media and product data; an optional Muse shorts_plan.json shapes scenes and copy." data-ko="Pick JSON v2가 미디어와 상품 데이터를 채우고, 선택 Muse shorts_plan.json이 장면과 문구 구성을 잡아 줍니다.">Pick JSON v2 feeds media and product data; an optional Muse shorts_plan.json shapes scenes and copy.</figcaption>
+      </figure>
+
+      <figure class="gallery-item">
+        <div class="shot-title">
+          <h3 data-en="Compose — scene cards, not a timeline" data-ko="구성 — 타임라인이 아닌 장면 카드">Compose — scene cards, not a timeline</h3>
+          <span class="pill" data-en="16:9 and 9:16" data-ko="16:9와 9:16">16:9 and 9:16</span>
+        </div>
+        <div class="frame">
+          <div class="frame-screen">
+            <img src="assets/compose-en.jpg" data-en-src="assets/compose-en.jpg" data-ko-src="assets/compose-ko.jpg"
+                 width="1440" height="900"
+                 alt="GadgetCut Compose screen with scene list and preview."
+                 data-en-alt="GadgetCut Compose screen with scene list and preview."
+                 data-ko-alt="장면 목록과 프리뷰가 보이는 GadgetCut 구성 화면.">
+          </div>
+        </div>
+        <figcaption class="shot-caption" data-en="Each sentence is a scene card with its own media and timing; preview and export share the same renderer." data-ko="1문장이 미디어와 길이를 가진 장면 카드 하나가 되고, 미리보기와 Export가 같은 렌더러를 씁니다.">Each sentence is a scene card with its own media and timing; preview and export share the same renderer.</figcaption>
+      </figure>
+
+      <figure class="gallery-item">
+        <div class="shot-title">
+          <h3 data-en="Finish — captions, cards and export" data-ko="다듬기 — 자막·카드·내보내기">Finish — captions, cards and export</h3>
+          <span class="pill" data-en="v0.7.2 Export tab" data-ko="v0.7.2 내보내기 탭">v0.7.2 Export tab</span>
+        </div>
+        <div class="frame">
+          <div class="frame-screen">
+            <img src="assets/finish-en.jpg" data-en-src="assets/finish-en.jpg" data-ko-src="assets/finish-ko.jpg"
+                 width="1440" height="963"
+                 alt="GadgetCut Finish screen with caption styling, Muse points and export controls."
+                 data-en-alt="GadgetCut Finish screen with caption styling, Muse points and export controls."
+                 data-ko-alt="자막 스타일, Muse 포인트, 내보내기 컨트롤이 보이는 GadgetCut 다듬기 화면.">
+          </div>
+        </div>
+        <figcaption class="shot-caption" data-en="Style captions directly on the preview, apply optional Muse hooks/CTAs and description points, then export MP4, SRT, description and thumbnails." data-ko="프리뷰에서 자막을 직접 꾸미고 선택 Muse 훅·CTA·설명 포인트를 적용한 뒤 MP4·SRT·설명문·썸네일을 내보냅니다.">Style captions directly on the preview, apply optional Muse hooks/CTAs and description points, then export MP4, SRT, description and thumbnails.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="requirements-section" id="requirements">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow" data-en="Requirements" data-ko="요구 사항">Requirements</p>
+        <h2 data-en="What your Mac needs." data-ko="필요한 환경.">What your Mac needs.</h2>
+      </div>
+      <div class="req-grid">
+        <article class="card req-card">
+          <h3 data-en="Mac and OS" data-ko="맥과 OS">Mac and OS</h3>
+          <ul class="req-list">
+            <li data-en="macOS 26 or later, Apple Silicon." data-ko="macOS 26 이상, Apple Silicon.">macOS 26 or later, Apple Silicon.</li>
+            <li data-en="Xcode 26+ only if you build from source; the DMG does not need Xcode." data-ko="소스에서 직접 빌드할 때만 Xcode 26+가 필요합니다. DMG 실행에는 필요 없습니다.">Xcode 26+ only if you build from source; the DMG does not need Xcode.</li>
+            <li data-en="Disk space for projects, rendered MP4s and optional local TTS models." data-ko="프로젝트·렌더 MP4·선택 로컬 TTS 모델을 위한 디스크 공간.">Disk space for projects, rendered MP4s and optional local TTS models.</li>
+          </ul>
+          <p class="req-foot" data-en="Default project library: ~/Documents/GadgetCut · default output: ~/Movies/GadgetCut." data-ko="기본 프로젝트 라이브러리: ~/Documents/GadgetCut · 기본 출력: ~/Movies/GadgetCut.">Default project library: ~/Documents/GadgetCut · default output: ~/Movies/GadgetCut.</p>
+        </article>
+        <article class="card req-card">
+          <h3 data-en="Not bundled — connect your own" data-ko="번들에 없음 — 직접 연결">Not bundled — connect your own</h3>
+          <ul class="req-list">
+            <li data-en="ffmpeg is external and never bundled; GadgetCut auto-detects it and lets you set a path in Settings." data-ko="ffmpeg은 외부 도구로 번들에 포함되지 않습니다. 자동 탐색하며 설정에서 경로를 지정할 수 있습니다.">ffmpeg is external and never bundled; GadgetCut auto-detects it and lets you set a path in Settings.</li>
+            <li data-en="Local voice models, the Python venv and Ollama are not bundled either. The app owns its TTS venv and voice reference." data-ko="로컬 음성 모델·Python venv·Ollama도 번들에 없습니다. TTS venv와 목소리 레퍼런스는 앱 전용 폴더에서 관리합니다.">Local voice models, the Python venv and Ollama are not bundled either. The app owns its TTS venv and voice reference.</li>
+            <li data-en="Optional voice models: Qwen3-TTS 12Hz 1.7B Base or VoxCPM2-8bit + MLX-Audio. Fallback: macOS say." data-ko="선택 음성 모델: Qwen3-TTS 12Hz 1.7B Base 또는 VoxCPM2-8bit + MLX-Audio. 대체: macOS say.">Optional voice models: Qwen3-TTS 12Hz 1.7B Base or VoxCPM2-8bit + MLX-Audio. Fallback: macOS <code>say</code>.</li>
+            <li data-en="BGM uses your own audio files only — no bundled or stock music." data-ko="BGM은 사용자가 가진 오디오 파일만 사용하며 번들·스톡 음악은 넣지 않습니다.">BGM uses your own audio files only — no bundled or stock music.</li>
+          </ul>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="download-section" id="download">
+    <div class="wrap">
+      <div class="download-card">
+        <div class="download-top">
+          <div>
+            <p class="eyebrow" data-en="Download" data-ko="다운로드">Download</p>
+            <h2 data-en="GadgetCut v0.7.3 for macOS" data-ko="macOS용 GadgetCut v0.7.3">GadgetCut v0.7.3 for macOS</h2>
+            <p class="lead" data-en="The release DMG is about 9 MB and contains GadgetCut.app plus the standard Applications link. Requires macOS 26+ on Apple Silicon." data-ko="릴리스 DMG는 약 9MB이며 GadgetCut.app과 표준 Applications 링크가 들어 있습니다. macOS 26+ Apple Silicon이 필요합니다.">The release DMG is about 9 MB and contains GadgetCut.app plus the standard Applications link. Requires macOS 26+ on Apple Silicon.</p>
+            <div class="btn-row">
+              <a class="btn btn-primary" href="https://github.com/ethanlee-mac/GadgetCut/releases/download/v0.7.3/GadgetCut-0.7.3.dmg" data-en="Download GadgetCut-0.7.3.dmg" data-ko="GadgetCut-0.7.3.dmg 다운로드">Download GadgetCut-0.7.3.dmg</a>
+              <a class="btn btn-secondary" href="https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.7.3" data-en="Release notes on GitHub" data-ko="GitHub 릴리스 노트">Release notes on GitHub</a>
+            </div>
+          </div>
+          <aside class="release-facts" aria-label="Release facts">
+            <dl>
+              <dt data-en="Version" data-ko="버전">Version</dt>
+              <dd>v0.7.3</dd>
+              <dt data-en="Build" data-ko="빌드">Build</dt>
+              <dd>120</dd>
+              <dt data-en="Bundle" data-ko="번들">Bundle</dt>
+              <dd><code>GadgetCut-0.7.3.dmg</code></dd>
+              <dt data-en="Tests" data-ko="테스트">Tests</dt>
+              <dd data-en="459 run · 2 skipped · 0 failed" data-ko="459개 실행 · 2 스킵 · 0 실패">459 run · 2 skipped · 0 failed</dd>
+              <dt data-en="License" data-ko="라이선스">License</dt>
+              <dd>MIT</dd>
+              <dt data-en="Source" data-ko="소스">Source</dt>
+              <dd><a href="https://github.com/ethanlee-mac/GadgetCut" style="text-decoration:underline;text-underline-offset:2px" data-en="ethanlee-mac/GadgetCut" data-ko="ethanlee-mac/GadgetCut">ethanlee-mac/GadgetCut</a></dd>
+            </dl>
+          </aside>
+        </div>
+
+        <div class="notice">
+          <span data-en="Signing notice: this build is signed with an Apple Development certificate and is not notarized (no Developer ID Application certificate was available). On first launch, macOS Gatekeeper may block it — right-click GadgetCut.app and choose Open, or allow it in System Settings → Privacy &amp; Security. You can also build from source." data-ko="서명 안내: 이 빌드는 Apple Development 인증서로 서명되었으며 공증(notarization)되지 않았습니다(Developer ID Application 인증서가 없었습니다). 첫 실행 시 macOS Gatekeeper가 차단할 수 있으니 GadgetCut.app을 오른쪽 클릭해 열기를 선택하거나 시스템 설정 → 개인정보 보호 및 보안에서 허용하세요. 소스에서 직접 빌드할 수도 있습니다."><strong>Signing notice:</strong> this build is signed with an Apple Development certificate and is not notarized (no Developer ID Application certificate was available). On first launch, macOS Gatekeeper may block it — right-click GadgetCut.app and choose Open, or allow it in System Settings → Privacy &amp; Security. You can also build from source.</span>
+        </div>
+
+        <div class="doc-links">
+          <a href="https://github.com/ethanlee-mac/GadgetCut/blob/main/README.md" data-en-href="https://github.com/ethanlee-mac/GadgetCut/blob/main/README.md" data-ko-href="https://github.com/ethanlee-mac/GadgetCut/blob/main/README.ko.md" data-en="README" data-ko="README (한국어)">README</a>
+          <a href="https://github.com/ethanlee-mac/GadgetCut/blob/main/docs/CHANGELOG.md" data-en="Changelog" data-ko="변경 이력">Changelog</a>
+          <a href="https://github.com/ethanlee-mac/GadgetCut/blob/main/docs/DESIGN.md" data-en="Design system" data-ko="디자인 시스템">Design system</a>
+          <a href="https://github.com/ethanlee-mac/GadgetCut/blob/main/docs/IMPORT.md" data-en="Import guide" data-ko="가져오기 가이드">Import guide</a>
+          <a href="https://github.com/ethanlee-mac/GadgetCut/releases" data-en="All releases" data-ko="전체 릴리스">All releases</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-row">
+      <span class="footer-brand"><span class="brand-mark" aria-hidden="true"></span> GadgetCut</span>
+      <span data-en="Made for macOS 26+ on Apple Silicon · MIT · Free" data-ko="macOS 26+ Apple Silicon용 · MIT · 무료">Made for macOS 26+ on Apple Silicon · MIT · Free</span>
+    </div>
+    <p class="disclaimer" data-en="GadgetCut is not affiliated with AliExpress, Amazon, eBay, YouTube, or any marketplace. Product images and videos belong to their respective owners; you are responsible for the rights to the media you use. If you use affiliate links, disclose them in your video description. External tools and models (ffmpeg, MLX-Audio, Qwen3-TTS, VoxCPM2, Ollama) are separate projects with their own licenses." data-ko="GadgetCut은 AliExpress·Amazon·eBay·YouTube 및 어떤 마켓과도 제휴 관계가 없습니다. 상품 이미지·영상의 권리는 원권리자에게 있으며, 사용한 미디어의 권리와 책임은 사용자에게 있습니다. 제휴 링크를 사용하면 영상 설명란에 고지해 주세요. 외부 도구·모델(ffmpeg, MLX-Audio, Qwen3-TTS, VoxCPM2, Ollama)은 각자의 라이선스를 가진 별도 프로젝트입니다.">GadgetCut is not affiliated with AliExpress, Amazon, eBay, YouTube, or any marketplace. Product images and videos belong to their respective owners; you are responsible for the rights to the media you use. If you use affiliate links, disclose them in your video description. External tools and models (ffmpeg, MLX-Audio, Qwen3-TTS, VoxCPM2, Ollama) are separate projects with their own licenses.</p>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var STORAGE_KEY = 'gadgetcut-landing-lang';
+  var root = document.documentElement;
+  var metaDesc = document.querySelector('meta[name="description"]');
+
+  function normalize(lang) {
+    return lang === 'ko' ? 'ko' : 'en';
+  }
+
+  function detectLang() {
+    try {
+      var q = new URLSearchParams(window.location.search).get('lang');
+      if (q === 'ko' || q === 'en') return q;
+    } catch (e) {}
+    try {
+      var saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved === 'ko' || saved === 'en') return saved;
+    } catch (e) {}
+    return (navigator.language || '').toLowerCase().indexOf('ko') === 0 ? 'ko' : 'en';
+  }
+
+  function applyLang(lang) {
+    lang = normalize(lang);
+
+    document.querySelectorAll('[data-en]').forEach(function (el) {
+      el.innerHTML = el.getAttribute('data-' + lang);
+    });
+
+    document.querySelectorAll('[data-en-src][data-ko-src]').forEach(function (el) {
+      var src = el.getAttribute('data-' + lang + '-src');
+      if (src && el.getAttribute('src') !== src) el.setAttribute('src', src);
+      var alt = el.getAttribute('data-' + lang + '-alt');
+      if (alt) el.setAttribute('alt', alt);
+    });
+
+    document.querySelectorAll('[data-en-href][data-ko-href]').forEach(function (el) {
+      var href = el.getAttribute('data-' + lang + '-href');
+      if (href) el.setAttribute('href', href);
+    });
+
+    document.querySelectorAll('[data-lang-btn]').forEach(function (btn) {
+      btn.setAttribute('aria-pressed', btn.getAttribute('data-lang-btn') === lang ? 'true' : 'false');
+    });
+
+    root.setAttribute('lang', lang);
+    document.title = lang === 'ko'
+      ? 'GadgetCut — 가젯 영상, 뚝딱.'
+      : 'GadgetCut — Gadget videos, cut in seconds.';
+    if (metaDesc) {
+      metaDesc.setAttribute('content', lang === 'ko'
+        ? '상품 JSON 하나로 내 목소리와 자막 스타일이 적용된 가젯 소개 영상을 만드는 macOS 앱. 16:9와 9:16을 같은 프로젝트에서 Export합니다.'
+        : 'Turn a product JSON into a narrated gadget video on macOS — with your own cloned voice, your caption style, and both 16:9 and 9:16 from one project.');
+    }
+
+    try { window.localStorage.setItem(STORAGE_KEY, lang); } catch (e) {}
+  }
+
+  document.querySelectorAll('[data-lang-btn]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      applyLang(btn.getAttribute('data-lang-btn'));
+    });
+  });
+
+  applyLang(detectLang());
+})();
+</script>
+</body>
+</html>
