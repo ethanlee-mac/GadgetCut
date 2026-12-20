@@ -368,7 +368,51 @@
   }
   .mini-card p { font-size: 13.5px; margin: 0 0 6px; }
   .mini-card p:last-child { margin-bottom: 0; }
+  .downloads {
+    margin-top: 14px; padding-top: 14px;
+    border-top: 1px solid var(--stroke);
+  }
+  .downloads h4 { margin: 0 0 10px; font-size: 15px; font-weight: 650; }
+  .download-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .download-card {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+    padding: 14px 16px;
+    border-radius: var(--radius-m);
+    background: var(--bg);
+    border: 1px solid var(--stroke);
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .download-card:hover { border-color: var(--stroke-strong); background: rgba(109, 94, 248, 0.06); }
+  .download-card:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+  .download-card strong { font-size: 14.5px; font-weight: 650; line-height: 1.35; }
+  .download-card .tiny { margin: 0; }
+  .download-cta { margin-top: 2px; font-size: 13px; font-weight: 600; color: var(--cyan); }
+  .downloads > .tiny { margin: 10px 0 0; }
+  .voice-model {
+    margin-top: 14px; padding: 14px 16px;
+    border-radius: var(--radius-m);
+    background: var(--bg);
+    border: 1px solid var(--stroke);
+  }
+  .voice-model-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .voice-model-head strong { font-size: 14.5px; font-weight: 650; color: var(--text-primary); }
+  .voice-model p { margin: 0 0 8px; font-size: 13.5px; color: var(--text-secondary); }
+  .voice-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 8px; }
+  .voice-link {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 12px; border-radius: var(--radius-pill);
+    border: 1px solid var(--stroke-strong);
+    background: var(--surface-elevated);
+    font-size: 13px; font-weight: 600; color: var(--text-primary);
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .voice-link:hover { border-color: rgba(109, 94, 248, 0.5); background: var(--accent-soft); }
+  .voice-link:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+  .voice-link--primary { border-color: rgba(34, 211, 238, 0.35); color: #a5f3fc; }
+  .voice-link--primary:hover { background: rgba(34, 211, 238, 0.1); border-color: rgba(34, 211, 238, 0.55); }
+  .voice-model > .tiny { margin: 0; }
   @media (max-width: 760px) {
+    .download-grid { grid-template-columns: 1fr; }
     .step-split { grid-template-columns: 1fr; }
     .step { grid-template-columns: 1fr; gap: 14px; padding: 20px; }
   }
@@ -466,6 +510,91 @@
   .doc-links a { color: var(--text-secondary); text-decoration: underline; text-decoration-color: var(--stroke-strong); text-underline-offset: 3px; }
   .doc-links a:hover { color: var(--text-primary); }
 
+  /* Videos */
+  .videos-section { border-top: 1px solid var(--stroke); }
+  .video-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+  }
+  .video-grid--shorts { margin-top: 16px; }
+  .video-card {
+    background: var(--surface);
+    border: 1px solid var(--stroke);
+    border-radius: var(--radius-l);
+    overflow: hidden;
+  }
+  .video-link { display: block; height: 100%; }
+  .video-link:hover { background: rgba(255, 255, 255, 0.025); }
+  .video-link:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; border-radius: var(--radius-l); }
+  .video-thumb {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: var(--canvas);
+    border-bottom: 1px solid var(--stroke);
+  }
+  .video-thumb img {
+    width: 100%; height: 100%; object-fit: cover;
+    transition: transform 0.25s ease;
+  }
+  .video-link:hover .video-thumb img { transform: scale(1.025); }
+  .video-play {
+    position: absolute; inset: 50% auto auto 50%;
+    transform: translate(-50%, -50%);
+    width: 56px; height: 56px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: rgba(11, 11, 16, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+    transition: transform 0.15s ease, background 0.15s ease;
+  }
+  .video-play::after {
+    content: "";
+    width: 0; height: 0; margin-left: 3px;
+    border-top: 8px solid transparent;
+    border-bottom: 8px solid transparent;
+    border-left: 13px solid #fff;
+  }
+  .video-link:hover .video-play { transform: translate(-50%, -50%) scale(1.06); background: rgba(109, 94, 248, 0.92); }
+  .video-body { padding: 16px 18px 18px; }
+  .video-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .video-title { display: block; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.35; }
+  .video-desc { margin: 6px 0 0; color: var(--text-secondary); font-size: 14px; line-height: 1.55; }
+  .video-cta { display: inline-block; margin-top: 12px; color: var(--cyan); font-size: 13.5px; font-weight: 600; }
+  .video-link:hover .video-cta { text-decoration: underline; text-underline-offset: 3px; }
+  .video-card--short { display: block; }
+  .video-link--short {
+    display: grid;
+    grid-template-columns: 136px 1fr;
+    gap: 16px;
+    align-items: center;
+    padding: 12px;
+  }
+  .video-link--short .video-thumb {
+    aspect-ratio: 9 / 16;
+    border: 1px solid var(--stroke);
+    border-radius: var(--radius-m);
+  }
+  .video-link--short .video-play { width: 44px; height: 44px; }
+  .video-link--short .video-play::after { border-top-width: 6px; border-bottom-width: 6px; border-left-width: 10px; }
+  .video-link--short .video-body { padding: 0 6px 0 0; }
+  .shorts-note { margin: 26px 0 12px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; }
+  .shorts-note h3 { font-size: 18px; }
+  .shorts-note p { margin: 0; color: var(--text-tertiary); font-size: 13.5px; }
+  .video-disclosure { margin: 16px 0 0; color: var(--text-tertiary); font-size: 12.5px; }
+  .video-disclosure strong { color: var(--text-secondary); font-weight: 600; }
+  .video-disclosure a { color: var(--cyan); text-decoration: underline; text-underline-offset: 2px; }
+  .video-disclosure a:hover { color: #a5f3fc; }
+  @media (max-width: 820px) {
+    .video-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 460px) {
+    .video-link--short { grid-template-columns: 104px 1fr; gap: 12px; }
+  }
+
   /* Footer */
   .site-footer {
     border-top: 1px solid var(--stroke);
@@ -494,6 +623,7 @@
       <a href="#features" data-en="Features" data-ko="기능">Features</a>
       <a href="#first-run" data-en="First run" data-ko="첫 실행">First run</a>
       <a href="#gallery" data-en="Screenshots" data-ko="화면">Screenshots</a>
+      <a href="#videos" data-en="Videos" data-ko="영상">Videos</a>
       <a href="#requirements" data-en="Requirements" data-ko="요구 사항">Requirements</a>
       <a class="nav-download" href="#download" data-en="Download" data-ko="다운로드">Download</a>
       <div class="lang-toggle" role="group" aria-label="Language">
@@ -558,7 +688,7 @@
         <article class="pipe-step">
           <span class="pipe-num">03</span>
           <h3 data-en="Voice" data-ko="목소리">Voice</h3>
-          <p data-en="Local narration with Qwen3-TTS or VoxCPM2 and your own voice reference; macOS say is the fallback." data-ko="Qwen3-TTS 또는 VoxCPM2와 내 목소리 레퍼런스로 로컬 내레이션을 합성하고, 없으면 macOS say로 대체합니다.">Local narration with Qwen3-TTS or VoxCPM2 and your own voice reference; macOS say is the fallback.</p>
+          <p data-en="Local narration with Qwen3-TTS or VoxCPM2 and your own voice reference; macOS say is the fallback. Demo videos: Qwen3-TTS 12Hz 1.7B Base (MLX) + the creator's own recorded voice." data-ko="Qwen3-TTS 또는 VoxCPM2와 내 목소리 레퍼런스로 로컬 내레이션을 합성하고, 없으면 macOS say로 대체합니다. 데모 영상: Qwen3-TTS 12Hz 1.7B Base(MLX) + 제작자가 직접 녹음한 내 목소리.">Local narration with Qwen3-TTS or VoxCPM2 and your own voice reference; macOS say is the fallback. Demo videos: Qwen3-TTS 12Hz 1.7B Base (MLX) + the creator's own recorded voice.</p>
         </article>
         <article class="pipe-step">
           <span class="pipe-num">04</span>
@@ -640,6 +770,19 @@
             <p data-en="Prepare the local TTS runtime so GadgetCut can synthesize narration with your own voice reference. Install MLX-Audio plus Qwen3-TTS 1.7B (bf16) — or VoxCPM2-8bit — into GadgetCut's own Python environment." data-ko="GadgetCut이 내 목소리 레퍼런스로 내레이션을 합성하려면 로컬 TTS 런타임이 필요합니다. MLX-Audio와 Qwen3-TTS 1.7B(bf16) 또는 VoxCPM2-8bit를 GadgetCut 전용 Python 환경에 설치하세요.">Prepare the local TTS runtime so GadgetCut can synthesize narration with your own voice reference. Install MLX-Audio plus Qwen3-TTS 1.7B (bf16) — or VoxCPM2-8bit — into GadgetCut's own Python environment.</p>
             <p data-en="The app auto-detects common paths, and you can set the model, venv and ffmpeg paths manually in Settings. Record or replace a 3–20 second voice reference (5–15 s recommended) in Settings → Voice; the app owns the reference at <code>~/Library/Application Support/GadgetCut/tts/voice-ref/</code>." data-ko="앱이 일반적인 경로를 자동 탐색하고, 설정에서 모델·venv·ffmpeg 경로를 직접 지정할 수도 있습니다. 설정 → 음성에서 3~20초(5~15초 권장) 목소리 레퍼런스를 녹음·교체하세요. 레퍼런스는 <code>~/Library/Application Support/GadgetCut/tts/voice-ref/</code>에 앱 소유로 저장됩니다.">The app auto-detects common paths, and you can set the model, venv and ffmpeg paths manually in Settings. Record or replace a 3–20 second voice reference (5–15 s recommended) in Settings → Voice; the app owns the reference at <code>~/Library/Application Support/GadgetCut/tts/voice-ref/</code>.</p>
             <p class="small" data-en="No local model yet? macOS say is available as a fallback voice, without voice cloning." data-ko="로컬 모델이 아직 없나요? 목소리 복제 없이 macOS say로 대체할 수 있습니다.">No local model yet? macOS <code>say</code> is available as a fallback voice, without voice cloning.</p>
+            <div class="voice-model">
+              <div class="voice-model-head">
+                <span class="pill pill-accent" data-en="Voice model used in the videos" data-ko="영상에 사용한 Voice Model">Voice model used in the videos</span>
+                <strong>Qwen3-TTS 12Hz 1.7B Base (bf16, MLX)</strong>
+              </div>
+              <p data-en="The four YouTube videos on this page were narrated with <strong>Qwen3-TTS 12Hz 1.7B Base</strong> (<code>mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16</code>, running on MLX-Audio). The voice reference was recorded in the creator's own voice — not a stock or third-party voice — directly in Settings → Voice (3–20 s, profile &quot;내 목소리&quot;)." data-ko="이 페이지의 YouTube 영상 4개는 <strong>Qwen3-TTS 12Hz 1.7B Base</strong>(<code>mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16</code>, MLX-Audio 구동)로 내레이션을 합성했습니다. 목소리 레퍼런스는 스톡이나 다른 사람의 목소리가 아니라 제작자가 설정 → 음성에서 직접 녹음한 본인 목소리(3~20초, 프로필 &quot;내 목소리&quot;)입니다.">The four YouTube videos on this page were narrated with <strong>Qwen3-TTS 12Hz 1.7B Base</strong> (<code>mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16</code>, running on MLX-Audio). The voice reference was recorded in the creator's own voice — not a stock or third-party voice — directly in Settings → Voice (3–20 s, profile &quot;내 목소리&quot;).</p>
+              <div class="voice-links">
+                <a class="voice-link voice-link--primary" href="https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16" target="_blank" rel="noopener noreferrer" data-en="Download the model (MLX) ↗" data-ko="모델 다운로드 (MLX) ↗">Download the model (MLX) ↗</a>
+                <a class="voice-link" href="https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base" target="_blank" rel="noopener noreferrer" data-en="Original Qwen3-TTS 1.7B Base ↗" data-ko="원본 Qwen3-TTS 1.7B Base ↗">Original Qwen3-TTS 1.7B Base ↗</a>
+                <a class="voice-link" href="https://github.com/Blaizzy/mlx-audio" target="_blank" rel="noopener noreferrer" data-en="MLX-Audio runtime ↗" data-ko="MLX-Audio 런타임 ↗">MLX-Audio runtime ↗</a>
+              </div>
+              <p class="tiny" data-en="Qwen3-TTS is Apache-2.0 licensed. GadgetCut does not bundle models — download the weights separately, then point Settings → Voice at the local folder." data-ko="Qwen3-TTS는 Apache-2.0 라이선스입니다. GadgetCut은 모델을 번들에 포함하지 않으므로, 가중치를 별도로 내려받은 뒤 설정 → 음성에서 로컬 폴더를 지정하세요.">Qwen3-TTS is Apache-2.0 licensed. GadgetCut does not bundle models — download the weights separately, then point Settings → Voice at the local folder.</p>
+            </div>
           </div>
         </article>
 
@@ -674,6 +817,24 @@
                 <p data-en="If you use the Muse skill, drop its <code>shorts_plan.json</code> (schema <code>gadgetcut.shorts_plan.v1</code>) next to the Pick JSON or select it manually. GadgetCut can auto-detect the plan, apply scene order, keywords, subtitles and layouts, and link Pick JSON v2 for media." data-ko="Muse 스킬을 쓴다면 <code>shorts_plan.json</code>(스키마 <code>gadgetcut.shorts_plan.v1</code>)을 Pick JSON 옆에 두거나 직접 선택하세요. GadgetCut이 계획을 자동 인식해 장면 순서·키워드·자막·레이아웃을 반영하고, 미디어는 Pick JSON v2로 연결합니다.">If you use the Muse skill, drop its <code>shorts_plan.json</code> (schema <code>gadgetcut.shorts_plan.v1</code>) next to the Pick JSON or select it manually. GadgetCut can auto-detect the plan, apply scene order, keywords, subtitles and layouts, and link Pick JSON v2 for media.</p>
                 <p class="tiny" data-en="Skip it freely — projects work without it." data-ko="없어도 프로젝트는 그대로 동작합니다.">Skip it freely — projects work without it.</p>
               </div>
+            </div>
+            <div class="downloads">
+              <h4 data-en="Download sample files" data-ko="샘플 파일 다운로드">Download sample files</h4>
+              <div class="download-grid">
+                <a class="download-card" href="downloads/GadgetCut-samples.zip" download>
+                  <span class="pill pill-required" data-en="Sample pack · ZIP" data-ko="샘플 팩 · ZIP">Sample pack · ZIP</span>
+                  <strong data-en="Pick JSON v2 + Muse shorts_plan.json" data-ko="Pick JSON v2 + Muse shorts_plan.json">Pick JSON v2 + Muse shorts_plan.json</strong>
+                  <span class="tiny" data-en="Two sample projects from the YouTube videos: Pick JSON v2, optional shorts_plan.json, preview and review notes." data-ko="유튜브 영상에 쓴 예시 두 프로젝트: Pick JSON v2, 선택 shorts_plan.json, 미리보기·검토 노트.">Two sample projects from the YouTube videos: Pick JSON v2, optional shorts_plan.json, preview and review notes.</span>
+                  <span class="download-cta" data-en="Download samples ↓" data-ko="샘플 내려받기 ↓">Download samples ↓</span>
+                </a>
+                <a class="download-card" href="downloads/gadgetmaker-pick.user.js" download>
+                  <span class="pill pill-optional" data-en="Userscript · .user.js" data-ko="Userscript · .user.js">Userscript · .user.js</span>
+                  <strong data-en="GadgetMaker Pick v0.4.8 (MIT)" data-ko="GadgetMaker Pick v0.4.8 (MIT)">GadgetMaker Pick v0.4.8 (MIT)</strong>
+                  <span class="tiny" data-en="Userscript for Amazon, AliExpress and eBay product pages that copies Pick JSON v2 to your clipboard." data-ko="Amazon·AliExpress·eBay 상품 페이지에서 Pick JSON v2를 클립보드로 복사하는 Userscript.">Userscript for Amazon, AliExpress and eBay product pages that copies Pick JSON v2 to your clipboard.</span>
+                  <span class="download-cta" data-en="Download Userscript ↓" data-ko="Userscript 내려받기 ↓">Download Userscript ↓</span>
+                </a>
+              </div>
+              <p class="tiny" data-en="Files are served from this site — no account or external request. The Userscript is optional; in-app link import and JSON files work without it." data-ko="파일은 이 사이트에서 바로 내려받으며 계정이나 외부 요청이 없습니다. Userscript는 선택 사항이며, 앱의 링크 가져오기와 JSON 파일만으로도 동작합니다.">Files are served from this site — no account or external request. The Userscript is optional; in-app link import and JSON files work without it.</p>
             </div>
           </div>
         </article>
@@ -777,6 +938,98 @@
         </div>
         <figcaption class="shot-caption" data-en="Style captions directly on the preview, apply optional Muse hooks/CTAs and description points, then export MP4, SRT, description and thumbnails." data-ko="프리뷰에서 자막을 직접 꾸미고 선택 Muse 훅·CTA·설명 포인트를 적용한 뒤 MP4·SRT·설명문·썸네일을 내보냅니다.">Style captions directly on the preview, apply optional Muse hooks/CTAs and description points, then export MP4, SRT, description and thumbnails.</figcaption>
       </figure>
+    </div>
+  </section>
+
+  <section class="videos-section" id="videos">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow" data-en="Results" data-ko="결과물">Results</p>
+        <h2 data-en="Made with GadgetCut." data-ko="GadgetCut으로 만든 영상.">Made with GadgetCut.</h2>
+        <p class="lead" data-en="Gadget videos produced from Pick JSON v2 and published on YouTube by <a href=&quot;https://www.youtube.com/@Gift-to-Me-Jikgu&quot; style=&quot;text-decoration:underline;text-underline-offset:2px&quot;>Gift to Me | 직구로 가는길 Jikgu</a> — two long-form reviews and two 9:16 Shorts. Thumbnails load from this page; each video opens on YouTube in a new tab." data-ko="Pick JSON v2로 만들어 YouTube에 올린 가젯 영상입니다. Gift to Me | 직구로 가는길 채널의 롱폼 리뷰 2개와 9:16 Shorts 2개입니다. 썸네일은 이 페이지에 포함되어 있고, 영상은 새 탭에서 YouTube로 열립니다.">Gadget videos produced from Pick JSON v2 and published on YouTube by Gift to Me | 직구로 가는길 Jikgu — two long-form reviews and two 9:16 Shorts. Thumbnails load from this page; each video opens on YouTube in a new tab.</p>
+      </div>
+
+      <div class="video-grid">
+        <article class="video-card">
+          <a class="video-link" href="https://www.youtube.com/watch?v=jzn-d7jMgGk" target="_blank" rel="noopener noreferrer" aria-label="유그린 파인더 프로 나의 찾기 트래커 태그 — watch on YouTube">
+            <div class="video-thumb">
+              <img src="assets/video-tracker-long.jpg" width="1280" height="720" alt="Thumbnail: UGREEN FineTrack Pro Find My tracker tag long-form video.">
+              <span class="video-play" aria-hidden="true"></span>
+            </div>
+            <div class="video-body">
+              <div class="video-meta">
+                <span class="pill pill-accent" data-en="Long-form · 16:9" data-ko="롱폼 · 16:9">Long-form · 16:9</span>
+                <span class="pill" data-en="Tracker tag" data-ko="트래커 태그">Tracker tag</span>
+              </div>
+              <span class="video-title" data-en="UGREEN FineTrack Pro Find My Tracker Tag" data-ko="유그린 파인더 프로 나의 찾기 트래커 태그">유그린 파인더 프로 나의 찾기 트래커 태그</span>
+              <p class="video-desc" data-en="UGREEN FineTrack Pro Find My tracker tag — a full 16:9 review cut from Pick JSON." data-ko="유그린 파인더 프로 나의 찾기 트래커 태그 — Pick JSON으로 만든 16:9 롱폼 리뷰.">UGREEN FineTrack Pro Find My tracker tag — a full 16:9 review cut from Pick JSON.</p>
+              <span class="video-cta" data-en="Watch on YouTube ↗" data-ko="YouTube에서 보기 ↗">Watch on YouTube ↗</span>
+            </div>
+          </a>
+        </article>
+
+        <article class="video-card">
+          <a class="video-link" href="https://www.youtube.com/watch?v=m2EygKeebAI" target="_blank" rel="noopener noreferrer" aria-label="손대지 않고 여는 스테인레스 스틸 쓰레기통 — watch on YouTube">
+            <div class="video-thumb">
+              <img src="assets/video-bin-long.jpg" width="1280" height="720" alt="Thumbnail: hands-free stainless-steel trash can long-form video.">
+              <span class="video-play" aria-hidden="true"></span>
+            </div>
+            <div class="video-body">
+              <div class="video-meta">
+                <span class="pill pill-accent" data-en="Long-form · 16:9" data-ko="롱폼 · 16:9">Long-form · 16:9</span>
+                <span class="pill" data-en="Trash can" data-ko="쓰레기통">Trash can</span>
+              </div>
+              <span class="video-title" data-en="Hands-free Stainless-Steel Trash Can" data-ko="손대지 않고 여는 스테인레스 스틸 쓰레기통">손대지 않고 여는 스테인레스 스틸 쓰레기통</span>
+              <p class="video-desc" data-en="Hands-free stainless-steel trash can — a full 16:9 review with features, proof and price." data-ko="손대지 않고 여는 스테인레스 스틸 쓰레기통 — 스펙·증거·가격을 담은 16:9 롱폼 리뷰.">Hands-free stainless-steel trash can — a full 16:9 review with features, proof and price.</p>
+              <span class="video-cta" data-en="Watch on YouTube ↗" data-ko="YouTube에서 보기 ↗">Watch on YouTube ↗</span>
+            </div>
+          </a>
+        </article>
+      </div>
+
+      <div class="shorts-note">
+        <h3 data-en="Shorts · 9:16" data-ko="Shorts · 9:16">Shorts · 9:16</h3>
+        <p data-en="Same products, vertical cuts." data-ko="같은 상품을 세로 형식으로 다시 컷.">Same products, vertical cuts.</p>
+      </div>
+
+      <div class="video-grid video-grid--shorts">
+        <article class="video-card video-card--short">
+          <a class="video-link video-link--short" href="https://www.youtube.com/shorts/AjcduP2SrC8" target="_blank" rel="noopener noreferrer" aria-label="유그린 파인더 프로 나의 찾기 트래커 태그 Short — watch on YouTube">
+            <div class="video-thumb">
+              <img src="assets/video-tracker-short.jpg" width="1080" height="1920" alt="Vertical Shorts thumbnail: UGREEN FineTrack Pro tracker tag.">
+              <span class="video-play" aria-hidden="true"></span>
+            </div>
+            <div class="video-body">
+              <div class="video-meta">
+                <span class="pill pill-accent" data-en="Shorts · 9:16" data-ko="Shorts · 9:16">Shorts · 9:16</span>
+              </div>
+              <span class="video-title" data-en="UGREEN FineTrack Pro Find My Tracker Tag" data-ko="유그린 파인더 프로 나의 찾기 트래커 태그">유그린 파인더 프로 나의 찾기 트래커 태그</span>
+              <p class="video-desc" data-en="Vertical Short for the Find My tracker tag." data-ko="나의 찾기 트래커 태그 세로 Shorts.">Vertical Short for the Find My tracker tag.</p>
+              <span class="video-cta" data-en="Watch on YouTube ↗" data-ko="YouTube에서 보기 ↗">Watch on YouTube ↗</span>
+            </div>
+          </a>
+        </article>
+
+        <article class="video-card video-card--short">
+          <a class="video-link video-link--short" href="https://www.youtube.com/shorts/WG4IYZucqWM" target="_blank" rel="noopener noreferrer" aria-label="손대지 않고 여는 스테인레스 스틸 쓰레기통 Short — watch on YouTube">
+            <div class="video-thumb">
+              <img src="assets/video-bin-short.jpg" width="1080" height="1920" alt="Vertical Shorts thumbnail: hands-free stainless-steel trash can.">
+              <span class="video-play" aria-hidden="true"></span>
+            </div>
+            <div class="video-body">
+              <div class="video-meta">
+                <span class="pill pill-accent" data-en="Shorts · 9:16" data-ko="Shorts · 9:16">Shorts · 9:16</span>
+              </div>
+              <span class="video-title" data-en="Hands-free Stainless-Steel Trash Can" data-ko="손대지 않고 여는 스테인레스 스틸 쓰레기통">손대지 않고 여는 스테인레스 스틸 쓰레기통</span>
+              <p class="video-desc" data-en="Vertical Short for the hands-free stainless-steel trash can." data-ko="손대지 않고 여는 스테인레스 스틸 쓰레기통 세로 Shorts.">Vertical Short for the hands-free stainless-steel trash can.</p>
+              <span class="video-cta" data-en="Watch on YouTube ↗" data-ko="YouTube에서 보기 ↗">Watch on YouTube ↗</span>
+            </div>
+          </a>
+        </article>
+      </div>
+
+      <p class="video-disclosure" data-en="Videos on the channel include the 🎬 제작 노트 (production note) with a GadgetCut tool disclosure." data-ko="채널 영상에는 GadgetCut 사용 고지가 담긴 🎬 제작 노트가 포함됩니다.">Videos on the channel include the 🎬 제작 노트 (production note) with a GadgetCut tool disclosure.</p>
+      <p class="video-disclosure" data-en="Narration in all four videos: <strong>Qwen3-TTS 12Hz 1.7B Base (bf16, MLX)</strong> with a voice reference recorded in the creator's own voice. <a href=&quot;https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16&quot; target=&quot;_blank&quot; rel=&quot;noopener noreferrer&quot;>Download the model on Hugging Face ↗</a>" data-ko="네 영상 모두 내레이션: <strong>Qwen3-TTS 12Hz 1.7B Base(bf16, MLX)</strong> + 제작자가 직접 녹음한 본인 목소리 레퍼런스. <a href=&quot;https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16&quot; target=&quot;_blank&quot; rel=&quot;noopener noreferrer&quot;>Hugging Face에서 모델 다운로드 ↗</a>">Narration in all four videos: <strong>Qwen3-TTS 12Hz 1.7B Base (bf16, MLX)</strong> with a voice reference recorded in the creator's own voice. <a href="https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16" target="_blank" rel="noopener noreferrer">Download the model on Hugging Face ↗</a></p>
     </div>
   </section>
 
