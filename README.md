@@ -36,9 +36,9 @@ Turn a product JSON into a narrated gadget video on macOS — with your own clon
 
 GadgetCut does not bundle external engines or models. Set them up once; every project reuses them.
 
-1. **Voice module (required for local narration).** Prepare the local TTS runtime in GadgetCut's own Python environment (`~/Library/Application Support/GadgetCut/tts/venv`): install MLX-Audio plus Qwen3-TTS 1.7B (bf16) — or VoxCPM2-8bit. The app auto-detects common paths, and you can set the model, venv, and ffmpeg paths manually in Settings. Record or replace a 3–20 second voice reference (5–15 s recommended) in Settings → Voice. macOS `say` is available as a fallback voice without cloning.
+1. **Voice module (required for local narration).** Prepare the local TTS runtime in GadgetCut's own Python environment (`~/Library/Application Support/GadgetCut/tts/venv`): install MLX-Audio plus [Qwen3-TTS 12Hz 1.7B Base (bf16, MLX)](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16) — the voice model used in the demo videos — or VoxCPM2-8bit. The app auto-detects common paths, and you can set the model, venv, and ffmpeg paths manually in Settings. Record or replace a 3–20 second voice reference (5–15 s recommended) in Settings → Voice; the demo videos use the creator's own recorded voice. macOS `say` is available as a fallback voice without cloning.
 2. **AI provider (required for script generation).** In Settings → Script, connect any OpenAI-compatible provider: base URL, model name, and API key. The key is stored in Keychain and masked in logs and the debug panel.
-3. **Product JSON / Muse plan.** Pick JSON v2 is required. A Muse `shorts_plan.json` plan is optional — the app works without Muse or the browser userscript.
+3. **Product JSON / Muse plan.** Pick JSON v2 is required. A Muse `shorts_plan.json` plan is optional — the app works without Muse or the browser userscript. Sample Pick JSONs, the [Muse `gadget_plan` skill](https://ethanlee-mac.github.io/GadgetCut/downloads/GadgetCut-muse-skill.zip), and the [Pick JSON browser userscript](https://ethanlee-mac.github.io/GadgetCut/downloads/gadgetmaker-pick.user.js) are available on the [landing page](https://ethanlee-mac.github.io/GadgetCut/).
 4. **Start a project.** Import the JSON (and optionally attach a plan), then generate the script, voice, preview, and export.
 
 ## Design principles
