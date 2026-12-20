@@ -373,7 +373,7 @@
     border-top: 1px solid var(--stroke);
   }
   .downloads h4 { margin: 0 0 10px; font-size: 15px; font-weight: 650; }
-  .download-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .download-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
   .download-card {
     display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
     padding: 14px 16px;
@@ -815,17 +815,23 @@
               <div class="mini-card">
                 <h4><span class="pill pill-optional" data-en="Optional" data-ko="선택">Optional</span> <span data-en="Muse shorts_plan.json" data-ko="Muse shorts_plan.json">Muse shorts_plan.json</span></h4>
                 <p data-en="If you use the Muse skill, drop its <code>shorts_plan.json</code> (schema <code>gadgetcut.shorts_plan.v1</code>) next to the Pick JSON or select it manually. GadgetCut can auto-detect the plan, apply scene order, keywords, subtitles and layouts, and link Pick JSON v2 for media." data-ko="Muse 스킬을 쓴다면 <code>shorts_plan.json</code>(스키마 <code>gadgetcut.shorts_plan.v1</code>)을 Pick JSON 옆에 두거나 직접 선택하세요. GadgetCut이 계획을 자동 인식해 장면 순서·키워드·자막·레이아웃을 반영하고, 미디어는 Pick JSON v2로 연결합니다.">If you use the Muse skill, drop its <code>shorts_plan.json</code> (schema <code>gadgetcut.shorts_plan.v1</code>) next to the Pick JSON or select it manually. GadgetCut can auto-detect the plan, apply scene order, keywords, subtitles and layouts, and link Pick JSON v2 for media.</p>
-                <p class="tiny" data-en="Skip it freely — projects work without it." data-ko="없어도 프로젝트는 그대로 동작합니다.">Skip it freely — projects work without it.</p>
+                <p class="tiny" data-en="Skip it freely — projects work without it. The Muse skill itself is in the downloads below." data-ko="없어도 프로젝트는 그대로 동작합니다. Muse 스킬 파일은 아래 다운로드에서 받을 수 있습니다.">Skip it freely — projects work without it. The Muse skill itself is in the downloads below.</p>
               </div>
             </div>
             <div class="downloads">
-              <h4 data-en="Download sample files" data-ko="샘플 파일 다운로드">Download sample files</h4>
+              <h4 data-en="Download sample files &amp; Muse skill" data-ko="샘플 파일·Muse 스킬 다운로드">Download sample files &amp; Muse skill</h4>
               <div class="download-grid">
                 <a class="download-card" href="downloads/GadgetCut-samples.zip" download>
                   <span class="pill pill-required" data-en="Sample pack · ZIP" data-ko="샘플 팩 · ZIP">Sample pack · ZIP</span>
                   <strong data-en="Pick JSON v2 + Muse shorts_plan.json" data-ko="Pick JSON v2 + Muse shorts_plan.json">Pick JSON v2 + Muse shorts_plan.json</strong>
                   <span class="tiny" data-en="Two sample projects from the YouTube videos: Pick JSON v2, optional shorts_plan.json, preview and review notes." data-ko="유튜브 영상에 쓴 예시 두 프로젝트: Pick JSON v2, 선택 shorts_plan.json, 미리보기·검토 노트.">Two sample projects from the YouTube videos: Pick JSON v2, optional shorts_plan.json, preview and review notes.</span>
                   <span class="download-cta" data-en="Download samples ↓" data-ko="샘플 내려받기 ↓">Download samples ↓</span>
+                </a>
+                <a class="download-card" href="downloads/GadgetCut-muse-skill.zip" download>
+                  <span class="pill pill-optional" data-en="Muse skill · ZIP" data-ko="Muse 스킬 · ZIP">Muse skill · ZIP</span>
+                  <strong data-en="gadget_plan v0.2 for Muse + schema" data-ko="Muse용 gadget_plan v0.2 + 스키마">gadget_plan v0.2 for Muse + schema</strong>
+                  <span class="tiny" data-en="Installable Muse custom skill (SKILL.md + skill.yaml), shorts_plan schema, example and GadgetCut shorts rules — install steps in README." data-ko="Muse 커스텀 스킬(SKILL.md + skill.yaml), shorts_plan 스키마·예시, GadgetCut 쇼츠 규칙 — 설치 방법은 README 참고.">Installable Muse custom skill (SKILL.md + skill.yaml), shorts_plan schema, example and GadgetCut shorts rules — install steps in README.</span>
+                  <span class="download-cta" data-en="Download Muse skill ↓" data-ko="Muse 스킬 내려받기 ↓">Download Muse skill ↓</span>
                 </a>
                 <a class="download-card" href="downloads/gadgetmaker-pick.user.js" download>
                   <span class="pill pill-optional" data-en="Userscript · .user.js" data-ko="Userscript · .user.js">Userscript · .user.js</span>
@@ -834,7 +840,7 @@
                   <span class="download-cta" data-en="Download Userscript ↓" data-ko="Userscript 내려받기 ↓">Download Userscript ↓</span>
                 </a>
               </div>
-              <p class="tiny" data-en="Files are served from this site — no account or external request. The Userscript is optional; in-app link import and JSON files work without it." data-ko="파일은 이 사이트에서 바로 내려받으며 계정이나 외부 요청이 없습니다. Userscript는 선택 사항이며, 앱의 링크 가져오기와 JSON 파일만으로도 동작합니다.">Files are served from this site — no account or external request. The Userscript is optional; in-app link import and JSON files work without it.</p>
+              <p class="tiny" data-en="Files are served from this site — no account or external request. The Userscript and Muse skill are optional; in-app link import and JSON files work without them." data-ko="파일은 이 사이트에서 바로 내려받으며 계정이나 외부 요청이 없습니다. Userscript와 Muse 스킬은 선택 사항이며, 앱의 링크 가져오기와 JSON 파일만으로도 동작합니다.">Files are served from this site — no account or external request. The Userscript and Muse skill are optional; in-app link import and JSON files work without them.</p>
             </div>
           </div>
         </article>
