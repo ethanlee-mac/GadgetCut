@@ -206,6 +206,7 @@ final class PreviewRenderer {
             scene.mediaID?.uuidString ?? "-",
             String(format: "%.3f", scene.mediaStartValue),
             String(format: "%.3f", scene.imageScaleValue),
+            scene.fillsFrameValue ? "fill" : "card",
             asset?.localPath ?? "-",
             aspect.rawValue,
             language.rawValue,

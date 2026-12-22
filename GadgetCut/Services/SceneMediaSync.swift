@@ -55,6 +55,9 @@ enum SceneMediaSync {
             if let scale = old.imageScale {
                 copy.imageScale = scale
             }
+            if let fills = old.fillsFrame {
+                copy.fillsFrame = fills
+            }
             return copy
         }
         return resync(scenes: merged, products: products)

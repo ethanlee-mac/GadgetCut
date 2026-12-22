@@ -418,6 +418,12 @@
 "compose.inspector.imageScale" = "이미지 크기";
 "compose.inspector.imageScaleReset" = "100%";
 "compose.inspector.imageScaleHint" = "상품 이미지·영상 카드 크기입니다. 100%가 기본 크기입니다.";
+"compose.inspector.mediaFit" = "미디어 배치";
+"compose.inspector.mediaFitCard" = "카드";
+"compose.inspector.mediaFitFill" = "화면 가득";
+"compose.inspector.mediaFitFillHint" = "영상·이미지가 화면 전체를 덮고 제목·자막이 위에 올라갑니다. 카드 크기는 적용되지 않습니다.";
+"compose.inspector.mediaFitAll" = "모든 씬에 적용";
+"compose.inspector.mediaFitAllHint" = "현재 배치 방식을 모든 상품 씬에 적용합니다.";
 "compose.broll.auto" = "B-roll 자동";
 "compose.broll.help" = "상품 영상을 특징 장면에 배치하고, 장면마다 앞 장면이 끝난 지점에서 이어 써서 같은 구간이 반복되지 않게 합니다.";
 "compose.broll.applied" = "{count}개 장면에 영상을 배치했습니다.";

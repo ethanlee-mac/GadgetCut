@@ -251,8 +251,13 @@ final class FrameComposer {
         // card still so the scene does not have two things moving at once.
         let heroProgress = scene.motion == .none ? 0 : progress
         let hero = heroImage(for: asset, scene: scene, localTime: localTime, progress: progress)
+        // Full-bleed mode grows the selected image/video to cover the whole
+        // canvas behind the title and caption instead of floating it as a card.
+        let fillsFrame = scene.fillsFrameValue && hero != nil
 
-        if scene.motion != .none || asset?.kind == .image {
+        if fillsFrame, let hero {
+            drawFullBleedMedia(hero, progress: heroProgress)
+        } else if scene.motion != .none || asset?.kind == .image {
             if let asset, asset.kind == .image, let image = ImageStore.image(path: asset.localPath) {
                 drawBackground(image, key: asset.localPath ?? "")
             } else {
@@ -268,7 +273,7 @@ final class FrameComposer {
                 layout,
                 scene: scene,
                 product: scene.kind == .cta ? nil : product,
-                hero: hero,
+                hero: fillsFrame ? nil : hero,
                 progress: heroProgress
             )
             return
@@ -281,7 +286,7 @@ final class FrameComposer {
         if overlay.style == .banner {
             // Hero first: the banner and callouts must stay legible when a
             // large imageScale pushes the product card toward the top.
-            if let hero {
+            if !fillsFrame, let hero {
                 drawHero(
                     hero,
                     progress: heroProgress,
@@ -300,7 +305,7 @@ final class FrameComposer {
             drawBrandRow(product: product)
             drawTitle(product: labelProduct)
             drawPricePill(product: labelProduct)
-            if let hero {
+            if !fillsFrame, let hero {
                 drawHero(
                     hero,
                     progress: heroProgress,
@@ -805,6 +810,66 @@ final class FrameComposer {
     private func drawBackground(_ image: NSImage, key: String) {
         if let blurred = ImageStore.blurred(image, key: key, scale: scale) {
             drawFilled(blurred, in: CGRect(x: 0, y: 0, width: width, height: height), scale: 1.0, fraction: 0.55)
+        }
+    }
+
+    /// Covers the full frame with the scene image/video using the same motion
+    /// as the hero card, then adds top/bottom scrims so overlaid text stays
+    /// readable on bright footage.
+    private func drawFullBleedMedia(_ image: NSImage, progress: Double) {
+        let full = CGRect(x: 0, y: 0, width: width, height: height)
+        var target = full
+        let clamped = max(0, min(1, progress))
+        let fillScale: CGFloat
+        switch activeMotion {
+        case .none:
+            fillScale = 1.0
+        case .punchIn:
+            let t = min(1, clamped / 0.28)
+            let eased = 1 - pow(1 - t, 3)
+            fillScale = CGFloat(1 + 0.045 * eased)
+        case .kenBurns:
+            let eased = clamped * clamped * (3 - 2 * clamped)
+            let zoom = 0.08 * eased
+            fillScale = CGFloat(1 + zoom)
+            let shift = width * CGFloat(zoom) * 0.4 * activeDrift
+            target = full.offsetBy(dx: shift, dy: 0)
+        }
+        drawFilled(image, in: target, scale: fillScale, fraction: 1)
+        drawFullBleedScrim()
+    }
+
+    private func drawFullBleedScrim() {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let clear = NSColor.black.withAlphaComponent(0).cgColor
+        // Top scrim backs the brand row, title, price pill, and counter.
+        let topHeight = (isPortrait ? 460 : 320) * scale
+        if let top = CGGradient(
+            colorsSpace: colorSpace,
+            colors: [NSColor.black.withAlphaComponent(0.62).cgColor, clear] as CFArray,
+            locations: [0, 1]
+        ) {
+            context.drawLinearGradient(
+                top,
+                start: CGPoint(x: 0, y: 0),
+                end: CGPoint(x: 0, y: topHeight),
+                options: []
+            )
+        }
+        // Bottom scrim backs subtitles and blends into the chapter rail.
+        let bottomStart = height * (isPortrait ? 0.58 : 0.60)
+        if let bottom = CGGradient(
+            colorsSpace: colorSpace,
+            colors: [clear, NSColor.black.withAlphaComponent(0.86).cgColor] as CFArray,
+            locations: [0, 1]
+        ) {
+            context.drawLinearGradient(
+                bottom,
+                start: CGPoint(x: 0, y: bottomStart),
+                end: CGPoint(x: 0, y: height),
+                options: []
+            )
         }
     }
 

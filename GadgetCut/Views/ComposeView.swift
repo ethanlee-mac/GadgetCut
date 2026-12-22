@@ -1354,26 +1354,46 @@ struct ComposeView: View {
         if scene.kind != .intro, scene.kind != .outro {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                    SectionLabel(text: model.t("compose.inspector.imageScale"))
+                    SectionLabel(text: model.t("compose.inspector.mediaFit"))
                     Spacer()
-                    Text("\(Int((scene.imageScaleValue * 100).rounded()))%")
-                        .font(.system(size: 9, design: .monospaced))
-                        .foregroundStyle(Theme.text2)
-                    AppButton(title: model.t("compose.inspector.imageScaleReset"), compact: true) {
-                        model.updateSceneImageScale(scene.id, scale: 1.0)
+                    AppButton(title: model.t("compose.inspector.mediaFitAll"), compact: true) {
+                        model.applyFillsFrameToAllProductScenes(scene.fillsFrameValue)
+                    }
+                    .help(model.t("compose.inspector.mediaFitAllHint"))
+                }
+                HStack(spacing: 4) {
+                    layoutChip(title: model.t("compose.inspector.mediaFitCard"), selected: !scene.fillsFrameValue) {
+                        model.updateSceneFillsFrame(scene.id, fills: false)
+                    }
+                    layoutChip(title: model.t("compose.inspector.mediaFitFill"), selected: scene.fillsFrameValue) {
+                        model.updateSceneFillsFrame(scene.id, fills: true)
                     }
                 }
-                Slider(
-                    value: Binding(
-                        get: { scene.imageScaleValue },
-                        set: { model.updateSceneImageScale(scene.id, scale: $0) }
-                    ),
-                    in: 0.60...1.25,
-                    step: 0.05
-                )
-                .controlSize(.mini)
-                .tint(Theme.accent)
-                Hint(text: model.t("compose.inspector.imageScaleHint"), size: 9)
+                if scene.fillsFrameValue {
+                    Hint(text: model.t("compose.inspector.mediaFitFillHint"), size: 9)
+                } else {
+                    HStack(spacing: 6) {
+                        SectionLabel(text: model.t("compose.inspector.imageScale"))
+                        Spacer()
+                        Text("\(Int((scene.imageScaleValue * 100).rounded()))%")
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundStyle(Theme.text2)
+                        AppButton(title: model.t("compose.inspector.imageScaleReset"), compact: true) {
+                            model.updateSceneImageScale(scene.id, scale: 1.0)
+                        }
+                    }
+                    Slider(
+                        value: Binding(
+                            get: { scene.imageScaleValue },
+                            set: { model.updateSceneImageScale(scene.id, scale: $0) }
+                        ),
+                        in: 0.60...1.25,
+                        step: 0.05
+                    )
+                    .controlSize(.mini)
+                    .tint(Theme.accent)
+                    Hint(text: model.t("compose.inspector.imageScaleHint"), size: 9)
+                }
             }
         }
     }
