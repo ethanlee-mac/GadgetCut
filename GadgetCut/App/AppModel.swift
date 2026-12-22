@@ -1947,6 +1947,29 @@ final class AppModel: ObservableObject {
         self.project = project
     }
 
+    func updateSceneFillsFrame(_ id: UUID, fills: Bool) {
+        guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
+        project.scenes[index].fillsFrame = fills
+        project.touch()
+        self.project = project
+    }
+
+    func applyFillsFrameToAllProductScenes(_ fills: Bool) {
+        guard var project else { return }
+        var changed = false
+        for index in project.scenes.indices {
+            let kind = project.scenes[index].kind
+            guard kind != .intro, kind != .outro else { continue }
+            if project.scenes[index].fillsFrameValue != fills {
+                project.scenes[index].fillsFrame = fills
+                changed = true
+            }
+        }
+        guard changed else { return }
+        project.touch()
+        self.project = project
+    }
+
     func updateSceneMotion(_ id: UUID, motion: MotionKind) {
         guard var project, let index = project.scenes.firstIndex(where: { $0.id == id }) else { return }
         project.scenes[index].motion = motion

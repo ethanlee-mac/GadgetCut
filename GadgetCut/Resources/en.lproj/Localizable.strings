@@ -418,6 +418,12 @@
 "compose.inspector.imageScale" = "Image size";
 "compose.inspector.imageScaleReset" = "100%";
 "compose.inspector.imageScaleHint" = "Size of the product image/video card. 100% is the original layout.";
+"compose.inspector.mediaFit" = "Media placement";
+"compose.inspector.mediaFitCard" = "Card";
+"compose.inspector.mediaFitFill" = "Fill frame";
+"compose.inspector.mediaFitFillHint" = "The image or video covers the whole frame; the title and captions stay on top. Card size is ignored.";
+"compose.inspector.mediaFitAll" = "Apply to all scenes";
+"compose.inspector.mediaFitAllHint" = "Applies the current placement to every product scene.";
 "compose.broll.auto" = "Auto B-roll";
 "compose.broll.help" = "Places the product video across the feature scenes, each clip starting where the previous one ended so the same second never repeats.";
 "compose.broll.applied" = "{count} scenes now use video.";

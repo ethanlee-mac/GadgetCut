@@ -702,6 +702,10 @@ struct Scene: Identifiable, Codable, Equatable {
     /// Hero card size multiplier. Optional for the same backward-compatibility
     /// reason as `mediaStart`; 1.0 is the original layout.
     var imageScale: Double?
+    /// When true the scene's image/video covers the whole frame behind the
+    /// title and caption instead of sitting in a floating card. Optional so
+    /// older projects keep decoding and render as cards.
+    var fillsFrame: Bool?
     /// Narration before it was translated. Kept so a dubbing pass can be
     /// undone without regenerating the script.
     var originalText: String?
@@ -753,6 +757,8 @@ struct Scene: Identifiable, Codable, Equatable {
     var imageScaleValue: Double {
         min(max(imageScale ?? 1.0, 0.60), 1.25)
     }
+
+    var fillsFrameValue: Bool { fillsFrame ?? false }
 
     /// Last usable start offset. The scene may outlast the source; in that case
     /// the composer holds the final frame, which is still valid for a still-ish
