@@ -248,7 +248,7 @@ struct ThumbnailStudioView: View {
                 copySection
                 if let copies = model.project?.thumbnailCopy, !copies.isEmpty {
                     divider
-                    museCopySection(design: design, copies: copies)
+                    gadgetcutCopySection(design: design, copies: copies)
                 }
                 divider
                 backgroundSection(design: design)
@@ -260,15 +260,15 @@ struct ThumbnailStudioView: View {
         .frame(width: 300, alignment: .leading)
     }
 
-    /// Muse thumbnail copy candidates are reference-only; applying one rewrites
+    /// gadgetcut_plan thumbnail copy candidates are reference-only; applying one rewrites
     /// the selected design's headline and leaves positions, labels and frames.
-    private func museCopySection(design: ThumbnailDesign, copies: [String]) -> some View {
+    private func gadgetcutCopySection(design: ThumbnailDesign, copies: [String]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                SectionLabel(text: model.t("thumbnail.studio.muse.title"))
-                Badge(text: model.t("finish.muse.badge"), color: Theme.accent)
+                SectionLabel(text: model.t("thumbnail.studio.gadgetcut_plan.title"))
+                Badge(text: model.t("finish.gadgetcut_plan.badge"), color: Theme.accent)
             }
-            Hint(text: model.t("thumbnail.studio.muse.hint"), size: 8.5)
+            Hint(text: model.t("thumbnail.studio.gadgetcut_plan.hint"), size: 8.5)
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(copies.enumerated()), id: \.offset) { index, copy in
@@ -279,11 +279,11 @@ struct ThumbnailStudioView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             if design.headline == copy {
-                                Badge(text: model.t("finish.muse.active"), color: Theme.success)
+                                Badge(text: model.t("finish.gadgetcut_plan.active"), color: Theme.success)
                                     .scaleEffect(0.8)
                             } else {
                                 studioButton(model.t("thumbnail.studio.applyCopy")) {
-                                    applyMuseCopy(at: index)
+                                    applyGadgetcutCopy(at: index)
                                 }
                             }
                         }
@@ -296,9 +296,9 @@ struct ThumbnailStudioView: View {
         }
     }
 
-    private func applyMuseCopy(at index: Int) {
+    private func applyGadgetcutCopy(at index: Int) {
         commit()
-        model.applyMuseThumbnailCopy(at: index, to: selected)
+        model.applyGadgetcutThumbnailCopy(at: index, to: selected)
         designs = model.ensureThumbnailDesigns()
         selected = min(selected, max(designs.count - 1, 0))
         refreshPreview()

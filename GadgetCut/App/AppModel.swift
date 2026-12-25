@@ -59,12 +59,12 @@ final class AppModel: ObservableObject {
     @Published var report: ImportReport?
     @Published var sourceName: String?
     @Published var sourceURL: URL?
-    /// A Muse `shorts_plan.json` waiting for the explicit "Import Muse plan"
+    /// A gadgetcut_plan `shorts_plan.json` waiting for the explicit "Import gadgetcut_plan"
     /// click. Auto-detection and file selection only queue it here.
-    @Published var pendingMusePlanURL: URL?
+    @Published var pendingGadgetcutPlanURL: URL?
     /// Review attachment checkbox for the queued plan. Defaults ON and is
     /// reset whenever a new plan is queued.
-    @Published var attachMuseReview = true
+    @Published var attachGadgetcutReview = true
     @Published var importPhase: ImportPhase = .empty
     @Published var scriptPhase: ScriptPhase = .idle
     /// Live pipeline stage for the generating screen. Nil outside a run.
@@ -156,7 +156,7 @@ final class AppModel: ObservableObject {
     /// The files used by the last Top N import, so a retry does not ask the
     /// user to pick them again.
     private var roundupURLs: [URL] = []
-    /// The Muse plan file and decoded payload behind the current project, so
+    /// The gadgetcut_plan file and decoded payload behind the current project, so
     /// retry re-imports the plan and later Pick linking can refresh checks.
     private(set) var sourcePlanURL: URL?
     private var sourcePlan: ShortsPlanPayload?
@@ -631,13 +631,13 @@ final class AppModel: ObservableObject {
     }
 
     /// Retry button on the import error/check panel. Roundups remember their
-    /// file list; Muse plan imports re-run the plan bridge; single Pick
+    /// file list; gadgetcut_plan imports re-run the plan bridge; single Pick
     /// imports use the source file.
     func reloadSource() {
         if let sourcePlanURL {
             importShortsPlan(from: sourcePlanURL)
-        } else if case .failed = importPhase, let pendingMusePlanURL {
-            importShortsPlan(from: pendingMusePlanURL)
+        } else if case .failed = importPhase, let pendingGadgetcutPlanURL {
+            importShortsPlan(from: pendingGadgetcutPlanURL)
         } else if !roundupURLs.isEmpty {
             openRoundup(urls: roundupURLs)
         } else if let sourceURL {
@@ -646,10 +646,10 @@ final class AppModel: ObservableObject {
     }
 
     func openJSON(_ url: URL) {
-        if Self.isMusePlanFile(url) {
+        if Self.isGadgetcutPlanFile(url) {
             // A plan picked through the generic JSON panel still follows the
             // bridge and waits for the explicit import click.
-            queueMusePlan(url)
+            queueGadgetcutPlan(url)
             return
         }
         logger.info("Import", "[FEATURE] open JSON · \(url.lastPathComponent)")
@@ -670,7 +670,7 @@ final class AppModel: ObservableObject {
             }
             hasSourcePick = true
             load(payload: payload)
-            detectMusePlan(near: url)
+            detectGadgetcutPlan(near: url)
         } catch let error as AppError {
             failImport(error)
         } catch {
@@ -678,9 +678,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    // MARK: Muse shorts_plan bridge
+    // MARK: gadgetcut_plan shorts_plan bridge
 
-    static func isMusePlanFile(_ url: URL) -> Bool {
+    static func isGadgetcutPlanFile(_ url: URL) -> Bool {
         guard let data = try? Data(contentsOf: url),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
         return (object["schema"] as? String) == ShortsPlanImportService.schemaValue
@@ -689,53 +689,53 @@ final class AppModel: ObservableObject {
     /// Manual entry: choose a `shorts_plan.json` without waiting for
     /// auto-detection. Wrong-schema files still go through plan validation so
     /// they fail with `E-IMP-PLAN-0001`.
-    func openMusePlanPanel() {
+    func openGadgetcutPlanPanel() {
         let panel = NSOpenPanel()
-        panel.title = t("import.muse.panelTitle")
+        panel.title = t("import.gadgetcut_plan.panelTitle")
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         if panel.runModal() == .OK, let url = panel.url {
-            queueMusePlan(url)
+            queueGadgetcutPlan(url)
         }
     }
 
-    /// Queues a plan for the explicit "Muse plan import" click. Nothing is
+    /// Queues a plan for the explicit "gadgetcut_plan import" click. Nothing is
     /// applied and no existing project is touched here.
-    func queueMusePlan(_ url: URL) {
-        pendingMusePlanURL = url
-        attachMuseReview = true
+    func queueGadgetcutPlan(_ url: URL) {
+        pendingGadgetcutPlanURL = url
+        attachGadgetcutReview = true
         banner = nil
     }
 
     /// True when the queued plan folder has a readable `plan_check.md` or
     /// `plan_review.md` to attach as reference text.
-    var pendingMuseReviewAvailable: Bool {
-        guard let url = pendingMusePlanURL else { return false }
+    var pendingGadgetcutReviewAvailable: Bool {
+        guard let url = pendingGadgetcutPlanURL else { return false }
         return ShortsPlanImportService.reviewFileURL(in: url.deletingLastPathComponent()) != nil
     }
 
-    var pendingMuseReviewName: String? {
-        guard let url = pendingMusePlanURL else { return nil }
+    var pendingGadgetcutReviewName: String? {
+        guard let url = pendingGadgetcutPlanURL else { return nil }
         return ShortsPlanImportService.reviewFileURL(in: url.deletingLastPathComponent())?.lastPathComponent
     }
 
-    private func detectMusePlan(near fileURL: URL) {
+    private func detectGadgetcutPlan(near fileURL: URL) {
         guard let plan = ShortsPlanImportService.detectPlan(in: fileURL.deletingLastPathComponent()) else { return }
-        queueMusePlan(plan)
-        logger.info("Import", "Muse plan detected · \(plan.lastPathComponent)")
+        queueGadgetcutPlan(plan)
+        logger.info("Import", "gadgetcut_plan detected · \(plan.lastPathComponent)")
     }
 
-    /// Imports a Muse `shorts_plan.json`. Schema/parse/gate validation runs
+    /// Imports a gadgetcut_plan `shorts_plan.json`. Schema/parse/gate validation runs
     /// before `prepareForNewDocument()`, so a blocking `.error` never touches
     /// the open project or its file. Warnings are shown and the import goes on.
     func importShortsPlan(from url: URL) {
-        logger.info("Import", "[FEATURE] import Muse plan · \(url.lastPathComponent)")
+        logger.info("Import", "[FEATURE] import gadgetcut_plan · \(url.lastPathComponent)")
         let data: Data
         do {
             data = try Data(contentsOf: url)
         } catch {
-            presentMusePlanFailure(
+            presentGadgetcutPlanFailure(
                 AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription),
                 checks: nil
             )
@@ -754,10 +754,10 @@ final class AppModel: ObservableObject {
         do {
             plan = try ShortsPlanImportService.decode(data)
         } catch let error as AppError {
-            presentMusePlanFailure(error, checks: nil)
+            presentGadgetcutPlanFailure(error, checks: nil)
             return
         } catch {
-            presentMusePlanFailure(
+            presentGadgetcutPlanFailure(
                 AppError.shortsPlanInvalid(detail: "\(name): \(error.localizedDescription)"),
                 checks: nil
             )
@@ -777,17 +777,17 @@ final class AppModel: ObservableObject {
             pickData = loaded
         } else if let pickRef = plan.product?.pickRef,
                   !pickRef.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            logger.warn("Import", "Muse plan pickRef not usable · \(pickRef)")
+            logger.warn("Import", "gadgetcut_plan pickRef not usable · \(pickRef)")
         }
 
         let validation = ShortsPlanImportService.validate(plan, pick: pick)
         if let blocking = validation.blockingError {
-            presentMusePlanFailure(blocking, checks: validation.checks)
+            presentGadgetcutPlanFailure(blocking, checks: validation.checks)
             return
         }
 
         // Validation passed; only now is detaching the open document safe.
-        let includeReview = attachMuseReview
+        let includeReview = attachGadgetcutReview
         let reviewText = includeReview ? ShortsPlanImportService.loadReviewText(in: folder) : nil
         prepareForNewDocument()
 
@@ -818,7 +818,7 @@ final class AppModel: ObservableObject {
         scriptProgress = nil
         scriptSource = nil
         step = .importStep
-        logger.info("Import", "Muse plan loaded · \(newProject.scenes.count) scenes · hints \(newProject.scenes.filter { $0.mediaID != nil }.count) matched · pick \(pick != nil ? "linked" : "none") · review \(reviewText != nil ? "attached" : "none")")
+        logger.info("Import", "gadgetcut_plan loaded · \(newProject.scenes.count) scenes · hints \(newProject.scenes.filter { $0.mediaID != nil }.count) matched · pick \(pick != nil ? "linked" : "none") · review \(reviewText != nil ? "attached" : "none")")
         startMediaResolution()
     }
 
@@ -826,7 +826,7 @@ final class AppModel: ObservableObject {
     /// `pickRef`. Remaps media only; scene text, timing and settings stay put.
     func openPickLinkPanel() {
         let panel = NSOpenPanel()
-        panel.title = t("import.muse.linkPick.panelTitle")
+        panel.title = t("import.gadgetcut_plan.linkPick.panelTitle")
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -841,7 +841,7 @@ final class AppModel: ObservableObject {
         do {
             data = try Data(contentsOf: url)
         } catch {
-            presentMusePlanFailure(
+            presentGadgetcutPlanFailure(
                 AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription),
                 checks: nil
             )
@@ -856,10 +856,10 @@ final class AppModel: ObservableObject {
         do {
             payload = try PickImportService.decode(data)
         } catch let error as AppError {
-            presentMusePlanFailure(error, checks: nil)
+            presentGadgetcutPlanFailure(error, checks: nil)
             return
         } catch {
-            presentMusePlanFailure(
+            presentGadgetcutPlanFailure(
                 AppError(.input, 1, messageKey: "error.input.parse", detail: error.localizedDescription),
                 checks: nil
             )
@@ -867,7 +867,7 @@ final class AppModel: ObservableObject {
         }
         let pickValidation = PickImportService.validate(payload)
         if let blocking = pickValidation.blockingError {
-            presentMusePlanFailure(blocking, checks: pickValidation.checks)
+            presentGadgetcutPlanFailure(blocking, checks: pickValidation.checks)
             return
         }
 
@@ -887,12 +887,12 @@ final class AppModel: ObservableObject {
         banner = nil
         importPhase = .loading(progress: 0.05, message: t("import.loading.parse"))
         startMediaResolution()
-        logger.info("Import", "Muse plan linked Pick · \(name) · \(live.scenes.count) scenes")
+        logger.info("Import", "gadgetcut_plan linked Pick · \(name) · \(live.scenes.count) scenes")
     }
 
     /// A failed plan import must leave any open project, report and source
     /// untouched. With no project open, mirror the normal failure panel.
-    private func presentMusePlanFailure(_ error: AppError, checks: [ImportCheck]?) {
+    private func presentGadgetcutPlanFailure(_ error: AppError, checks: [ImportCheck]?) {
         banner = error
         logger.error("Import", "\(error.code) \(error.detail)")
         guard project == nil else { return }
@@ -1008,8 +1008,8 @@ final class AppModel: ObservableObject {
         roundupURLs = []
         sourcePlanURL = nil
         sourcePlan = nil
-        pendingMusePlanURL = nil
-        attachMuseReview = true
+        pendingGadgetcutPlanURL = nil
+        attachGadgetcutReview = true
         selectedSceneID = nil
         selectedMediaID = nil
         selectedImportProductID = nil
@@ -1738,11 +1738,11 @@ final class AppModel: ObservableObject {
         self.project = project
     }
 
-    // MARK: Muse plan manual apply (reference data never auto-overwrites)
+    // MARK: gadgetcut_plan manual apply (reference data never auto-overwrites)
 
-    /// Applies a Muse hook variant to the hook scene and selects it. Timing,
+    /// Applies a gadgetcut_plan hook variant to the hook scene and selects it. Timing,
     /// media and every other scene stay untouched.
-    func applyMuseHook(at index: Int) {
+    func applyGadgetcutHook(at index: Int) {
         guard var project, let variants = project.variants,
               variants.hooks.indices.contains(index),
               let sceneIndex = project.scenes.firstIndex(where: { $0.effectiveRole == .hook }) else { return }
@@ -1752,8 +1752,8 @@ final class AppModel: ObservableObject {
         self.project = project
     }
 
-    /// Applies a Muse CTA variant to the CTA scene and selects it.
-    func applyMuseCTA(at index: Int) {
+    /// Applies a gadgetcut_plan CTA variant to the CTA scene and selects it.
+    func applyGadgetcutCTA(at index: Int) {
         guard var project, let variants = project.variants,
               variants.ctas.indices.contains(index),
               let sceneIndex = project.scenes.firstIndex(where: { $0.effectiveRole == .cta }) else { return }
@@ -1763,22 +1763,22 @@ final class AppModel: ObservableObject {
         self.project = project
     }
 
-    /// Applies one Muse thumbnail copy candidate to the headline of a design.
+    /// Applies one gadgetcut_plan thumbnail copy candidate to the headline of a design.
     /// Every other layer, position and design stays untouched.
-    func applyMuseThumbnailCopy(at index: Int, to designIndex: Int) {
+    func applyGadgetcutThumbnailCopy(at index: Int, to designIndex: Int) {
         guard let project, let copies = project.thumbnailCopy,
               copies.indices.contains(index) else { return }
         var designs = thumbnailDesigns
         guard designs.indices.contains(designIndex) else { return }
         designs[designIndex].headline = copies[index]
         updateThumbnailDesigns(designs)
-        logger.info("Thumbnail", "Muse copy applied · \(index + 1) → design \(designIndex + 1)")
+        logger.info("Thumbnail", "gadgetcut_plan copy applied · \(index + 1) → design \(designIndex + 1)")
     }
 
-    /// Adds one Muse description point to the export description draft. The
+    /// Adds one gadgetcut_plan description point to the export description draft. The
     /// generated description keeps its existing block order; only the selected
     /// points are inserted before the chapters.
-    func applyMuseDescriptionPoint(at index: Int) {
+    func applyGadgetcutDescriptionPoint(at index: Int) {
         guard var project, let points = project.descriptionPoints,
               points.indices.contains(index) else { return }
         var selected = project.descriptionDraftPoints ?? []
@@ -1790,7 +1790,7 @@ final class AppModel: ObservableObject {
         self.project = project
     }
 
-    func removeMuseDescriptionPoint(at index: Int) {
+    func removeGadgetcutDescriptionPoint(at index: Int) {
         guard var project, let points = project.descriptionPoints,
               points.indices.contains(index),
               var selected = project.descriptionDraftPoints else { return }
@@ -1800,15 +1800,15 @@ final class AppModel: ObservableObject {
         self.project = project
     }
 
-    func isMuseDescriptionPointSelected(at index: Int) -> Bool {
+    func isGadgetcutDescriptionPointSelected(at index: Int) -> Bool {
         guard let project, let points = project.descriptionPoints,
               points.indices.contains(index) else { return false }
         return project.descriptionDraftPoints?.contains(points[index]) ?? false
     }
 
     /// Review attachment is chosen before the queued plan is imported.
-    func setMuseReviewAttached(_ attached: Bool) {
-        attachMuseReview = attached
+    func setGadgetcutReviewAttached(_ attached: Bool) {
+        attachGadgetcutReview = attached
     }
 
     /// Chooses an information layout for one scene. `nil` restores the plain

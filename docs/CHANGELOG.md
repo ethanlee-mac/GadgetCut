@@ -1,5 +1,15 @@
 # CHANGELOG — GadgetCut
 
+## 2026-12-25 — v0.7.5 gadgetcut_plan 스킬 명칭 전환
+
+### 변경
+- **계획 가져오기 명칭 통일**: 가져오기·다듬기·썸네일 스튜디오의 계획 관련 UI 문구, 로컬라이제이션 키(`import.gadgetcut_plan.*`, `finish.gadgetcut_plan.*`, `thumbnail.studio.gadgetcut_plan.*`), 오류 메시지(`E-IMP-PLAN-*`), 테스트·픽스처·문서·랜딩을 `gadgetcut_plan` 명칭으로 통일했다.
+- **단일 스킬 파일 포함**: `docs/skills/gadgetcut_plan.md`(frontmatter `name: gadgetcut_plan`, `scope: both`)를 프로젝트에 추가하고, 랜딩 다운로드를 같은 파일 `docs/landing/downloads/gadgetcut_plan.md`로 교체했다. 샘플 ZIP의 안내 문서도 새 명칭으로 갱신했다.
+
+### 검증
+- 전체 테스트 462개 실행·2 스킵·0 실패.
+- 프로젝트 내 기존 명칭 잔여 참조 0건(`grep`, `.git`·빌드 산출물 제외).
+
 ## 2026-12-22 — v0.7.4 씬 미디어 화면 가득 채우기
 
 ### 추가
@@ -22,7 +32,7 @@
 ## 2026-12-19 — v0.7.2 다듬기 내보내기 탭 분리
 
 ### 변경
-- **다듬기 하단 탭에 `내보내기` 추가**: `함께 내보내기`(자막 SRT·YouTube 설명문·썸네일 PNG·썸네일 스튜디오)와 Muse 계획의 `설명 포인트` 선택 패널을 `인트로·아웃트로` 탭에서 분리했다. 이제 `인트로·아웃트로` 탭은 인트로/아웃트로 카드와 포함 설정만 담당한다.
+- **다듬기 하단 탭에 `내보내기` 추가**: `함께 내보내기`(자막 SRT·YouTube 설명문·썸네일 PNG·썸네일 스튜디오)와 `gadgetcut_plan` 계획의 `설명 포인트` 선택 패널을 `인트로·아웃트로` 탭에서 분리했다. 이제 `인트로·아웃트로` 탭은 인트로/아웃트로 카드와 포함 설정만 담당한다.
 - 두 패널 모두 고정 높이 푸터(218pt) 안에서 세로 스크롤 영역을 유지하며, 설명 포인트 선택·Export 동작은 기존과 동일하다.
 
 ### 검증
@@ -32,39 +42,39 @@
 ## 2026-12-19 — v0.7.1 인트로·아웃트로 탭 넘침 수정
 
 ### 수정
-- **다듬기 인트로·아웃트로 탭 레이아웃**: Muse 계획에서 가져온 설명 포인트 패널이 고정 높이(218pt) 푸터를 넘어 위쪽 전송 바·타임라인과 겹치던 문제를 고쳤다. 인트로·아웃트로 패널을 세로 스크롤 영역으로 바꾸고 푸터를 클리핑해 다른 탭도 프리뷰 영역을 침범하지 않는다.
-- **Muse 프로젝트 인트로·아웃트로 동작 확인**: Muse `shorts_plan.json` 가져오기도 Pick JSON 가져오기와 동일하게 설정의 비율별 인트로·아웃트로 파일을 채우고(`applyIntroOutroDefaults`), `인트로·아웃트로 포함` 설정(`useIntroOutro`)을 미리보기·Export 타임라인에 공통 적용한다.
+- **다듬기 인트로·아웃트로 탭 레이아웃**: `gadgetcut_plan` 계획에서 가져온 설명 포인트 패널이 고정 높이(218pt) 푸터를 넘어 위쪽 전송 바·타임라인과 겹치던 문제를 고쳤다. 인트로·아웃트로 패널을 세로 스크롤 영역으로 바꾸고 푸터를 클리핑해 다른 탭도 프리뷰 영역을 침범하지 않는다.
+- **`gadgetcut_plan` 프로젝트 인트로·아웃트로 동작 확인**: `gadgetcut_plan` `shorts_plan.json` 가져오기도 Pick JSON 가져오기와 동일하게 설정의 비율별 인트로·아웃트로 파일을 채우고(`applyIntroOutroDefaults`), `인트로·아웃트로 포함` 설정(`useIntroOutro`)을 미리보기·Export 타임라인에 공통 적용한다.
 
 ### 검증
 - 전체 테스트 457개 실행·2 스킵·0 실패.
 - 빌드·설치: `./tools/install.sh` → `~/Applications/GadgetCut.app` (0.7.1, build 118).
 
-## 2026-12-19 — v0.7.0 하단 챕터 레일·Muse 가져오기 흐름·참고 패널 정리
+## 2026-12-19 — v0.7.0 하단 챕터 레일·`gadgetcut_plan` 가져오기 흐름·참고 패널 정리
 
 ### 추가
 - **하단 챕터 레일**: 모든 일반 씬과 레이아웃 씬의 아래쪽에 씬 번호(`02 / 10`)·`keyword` 칩·10분할 진행 세그먼트를 그린다. 미리보기와 Export가 같은 `FrameComposer`를 쓰므로 양쪽 결과가 동일하고, 기존 가는 진행선을 레일로 흡수했다.
 - **레이아웃 카드 안전 여백**: `specCard`·`comparison`·`statHighlight`·`topHook` 카드와 하단 UI가 레일 영역을 침범하지 않도록 `chapterRailTop` 기준으로 위로 올린다. 자막 기본 위치와 일반 히어로 프레이밍은 유지한다.
-- **가져오기 상태 한 줄**: 계획 파일 선택 여부·Pick JSON 연결 여부를 한 줄로 표시하고, `Muse 계획 파일 선택…`(계획 가져오기)과 `Pick JSON 연결`(미디어 채우기)의 역할 차이 및 계획 우선 가져오기 가능성을 안내한다.
+- **가져오기 상태 한 줄**: 계획 파일 선택 여부·Pick JSON 연결 여부를 한 줄로 표시하고, ``gadgetcut_plan` 계획 파일 선택…`(계획 가져오기)과 `Pick JSON 연결`(미디어 채우기)의 역할 차이 및 계획 우선 가져오기 가능성을 안내한다.
 - **가져오기 요약 카드**: 가져온 뒤 씬 수·레이아웃 씬 수·연결된 미디어 수·리뷰 첨부 여부와 씬별 `keyword`/`subtitle`/`layout`/`mediaHint` 반영 현황을 보여 준다. 가져오기 진행·완료·실패 상태는 같은 자리에 표시한다.
 
 ### 개선
-- **참고 패널 가시성**: Finish의 Muse 훅·CTA 후보와 설명 포인트 패널을 강조 배경·테두리로 구분하고 적용 버튼을 기본 버튼으로 바꿨다. 적용 시 해당 장면의 텍스트만 바뀌고 타이밍·미디어·다른 장면은 유지되며, 다른 후보 적용이나 텍스트 수정으로 되돌릴 수 있음을 명시했다. 설명 포인트는 체크한 항목만 설명문 불릿으로 들어간다.
+- **참고 패널 가시성**: Finish의 `gadgetcut_plan` 훅·CTA 후보와 설명 포인트 패널을 강조 배경·테두리로 구분하고 적용 버튼을 기본 버튼으로 바꿨다. 적용 시 해당 장면의 텍스트만 바뀌고 타이밍·미디어·다른 장면은 유지되며, 다른 후보 적용이나 텍스트 수정으로 되돌릴 수 있음을 명시했다. 설명 포인트는 체크한 항목만 설명문 불릿으로 들어간다.
 - **9:16 · 저장 위치 안내**: 상단 비율 전환 도움말, 미리보기 비율 안내, 내보내기 비율 영역에 9:16 전환과 선택 비율만 렌더링된다는 점을 추가했고, 실제 출력 폴더 경로를 내보내기 위치에 표시한다.
 - **문구 동기화**: 새 키와 수정 문구를 en/ko `Localizable.strings`에 함께 반영했다.
 
 ### 불변
-- Pick JSON v2 가져오기(`PickImportService`), LLM 대본, TTS, Export 동작은 변경하지 않았다. Muse 계획 스키마 검증·오류 코드(`E-IMP-PLAN-0001`/`0002`)·차단 시 기존 프로젝트 보존 규칙과 Side 필드 수동 적용 원칙도 그대로다.
+- Pick JSON v2 가져오기(`PickImportService`), LLM 대본, TTS, Export 동작은 변경하지 않았다. `gadgetcut_plan` 계획 스키마 검증·오류 코드(`E-IMP-PLAN-0001`/`0002`)·차단 시 기존 프로젝트 보존 규칙과 Side 필드 수동 적용 원칙도 그대로다.
 
 ### 검증
 - 전체 테스트 457개 실행·2 스킵·0 실패 (`ChapterRailTests` 신규 7개, `ShortsPlanImportTests`·`WordCaptionRenderTests`·`GoldenFrameTests`·`OverlayStyleTests` 포함). 골든 22장 갱신·검토.
 - 빌드·설치: `./tools/install.sh` → `~/Applications/GadgetCut.app` (0.7.0, build 117).
 
-## 2026-12-19 — v0.6.0 Muse `shorts_plan.json`을 프로젝트로 가져오는 브리지
+## 2026-12-19 — v0.6.0 `gadgetcut_plan` `shorts_plan.json`을 프로젝트로 가져오는 브리지
 
 ### 추가
-- **Muse 계획 가져오기**: `schema == "gadgetcut.shorts_plan.v1"`인 `shorts_plan.json`을 GadgetCut 프로젝트로 변환한다. `scenes[]`의 대사·길이·비트와 `specCard`/`statHighlight` 레이아웃을 매핑하고, `promise`·`hooks`·`ctas`·`thumbnailCopy`·`descriptionPoints`·`sourceRef`는 참고 데이터로 보존한다.
+- **`gadgetcut_plan` 계획 가져오기**: `schema == "gadgetcut.shorts_plan.v1"`인 `shorts_plan.json`을 GadgetCut 프로젝트로 변환한다. `scenes[]`의 대사·길이·비트와 `specCard`/`statHighlight` 레이아웃을 매핑하고, `promise`·`hooks`·`ctas`·`thumbnailCopy`·`descriptionPoints`·`sourceRef`는 참고 데이터로 보존한다.
 - **검증 게이트**: 스키마·파싱·씬 ID(G1)·`sourceRef`(G4) 오류는 `E-IMP-PLAN-0001`/`E-IMP-PLAN-0002`로 차단하고 기존 파일·프로젝트를 건드리지 않는다. 가격 누락(G2)·비트 순서(G3)·제목 차이(G5)·증거 역할(G6)·수치 토큰(G7)·미디어 힌트 범위(G8)·길이 합(G9)은 경고만 남기고 가져온다. 미지 `layout`·`mediaHint`·`role`·`kind`는 경고 후 기본값으로 폴백한다.
-- **자동 감지와 수동 가져오기**: Pick JSON과 같은 폴더에 조건을 만족하는 계획 후보가 정확히 1개면 "Muse 계획 감지됨" 카드를 띄우되 자동 적용하지 않는다. `Muse 계획 파일 선택…`·드래그앤드롭으로 언제든 가져올 수 있고, 편집이 있으면 기존 덮어쓰기 확인을 재사용한다.
+- **자동 감지와 수동 가져오기**: Pick JSON과 같은 폴더에 조건을 만족하는 계획 후보가 정확히 1개면 "`gadgetcut_plan` 계획 감지됨" 카드를 띄우되 자동 적용하지 않는다. ``gadgetcut_plan` 계획 파일 선택…`·드래그앤드롭으로 언제든 가져올 수 있고, 편집이 있으면 기존 덮어쓰기 확인을 재사용한다.
 - **Pick JSON 연결**: 계획만 먼저 가져오면 미디어 없는 프로젝트를 만들고 `Pick JSON 연결` 버튼을 표시한다. `product.pickRef`가 읽히면 자동 연결하고, 아니면 선택한 Pick JSON에서 미디어만 채워 장면 텍스트·길이·설정을 유지한다.
 - **참고 패널과 수동 적용**: 마무리·썸네일 화면에서 `hooks`·`ctas`·`thumbnailCopy`·설명문 포인트를 참고 패널로 보여 주고 버튼을 눌렀을 때만 반영한다. 같은 폴더의 `plan_check.md`(우선) 또는 `plan_review.md`는 첨부 체크박스 기본 ON이며 해제할 수 있고, 파싱에 실패해도 가져오기를 막지 않는다.
 

@@ -281,37 +281,37 @@
 "import.error.title" = "가져오기 실패";
 "import.error.retry" = "다시 시도";
 
-/* Muse shorts_plan.json 브리지 */
-"import.muse.selectFile" = "Muse 계획 파일 선택…";
-"import.muse.selectFile.help" = "Muse shorts_plan.json(schema gadgetcut.shorts_plan.v1) 가져오기";
-"import.muse.panelTitle" = "Muse 계획 JSON 선택";
-"import.muse.linkPick.panelTitle" = "연결할 Pick JSON 선택";
-"import.muse.detected.title" = "Muse 계획 감지됨";
-"import.muse.detected.subtitle" = "같은 폴더에 shorts_plan.json이 있습니다. 버튼을 누를 때만 가져옵니다.";
-"import.muse.importAction" = "Muse 계획 가져오기";
-"import.muse.review.attach" = "계획 리뷰를 참고 자료로 첨부";
-"import.muse.summary.title" = "Muse 계획";
-"import.muse.summary.scenes" = "계획에서 장면 {n}개를 매핑했습니다";
-"import.muse.summary.review" = "계획 리뷰를 참고 자료로 첨부했습니다.";
-"import.muse.noPickRef.message" = "읽을 수 있는 Pick JSON 참조가 없습니다. 장면 텍스트와 타이밍은 가져오며, 나중에 Pick JSON을 연결해 미디어를 채울 수 있습니다.";
-"import.muse.linkPick" = "Pick JSON 연결";
-"import.muse.roleHint" = "Pick JSON은 미디어를 채웁니다. Muse 계획을 먼저 가져와도 되며, Pick JSON은 전/후에 연결하면 됩니다.";
-"import.muse.pickStatus.linked" = "Pick JSON 연결됨";
-"import.muse.pickStatus.none" = "Pick JSON 연결 안 됨";
-"import.muse.status.line" = "Muse 계획: {plan} · {pick}";
-"import.muse.status.planQueued" = "선택됨 · 가져오기 대기";
-"import.muse.status.noPlan" = "선택 안 됨";
-"import.muse.status.pickLinked" = "Pick JSON 연결됨";
-"import.muse.status.noPick" = "Pick JSON 연결 안 됨";
-"import.muse.status.importing" = "Muse 계획 가져오는 중…";
-"import.muse.status.failed" = "Muse 계획 가져오기 실패";
-"import.muse.status.done" = "Muse 계획을 가져왔습니다. 오른쪽 요약을 확인하세요.";
-"import.muse.summary.layouts" = "레이아웃 장면 {n}개";
-"import.muse.summary.media" = "미디어 {n}개 연결됨";
-"import.muse.summary.review.attached" = "리뷰 첨부됨";
-"import.muse.summary.review.none" = "리뷰 없음";
-"import.muse.summary.fields" = "장면 확인: 키워드 {kw} · 자막 {sub} · 레이아웃 {layout} · 미디어 {media}";
-"import.muse.summary.fields.learnMore" = "가져온 장면은 키워드·자막·레이아웃을 유지하며, mediaHint는 미디어 매칭에 사용합니다.";
+/* gadgetcut_plan shorts_plan.json 브리지 */
+"import.gadgetcut_plan.selectFile" = "gadgetcut_plan 선택…";
+"import.gadgetcut_plan.selectFile.help" = "gadgetcut_plan shorts_plan.json(schema gadgetcut.shorts_plan.v1) 가져오기";
+"import.gadgetcut_plan.panelTitle" = "gadgetcut_plan JSON 선택";
+"import.gadgetcut_plan.linkPick.panelTitle" = "연결할 Pick JSON 선택";
+"import.gadgetcut_plan.detected.title" = "gadgetcut_plan 감지됨";
+"import.gadgetcut_plan.detected.subtitle" = "같은 폴더에 shorts_plan.json이 있습니다. 버튼을 누를 때만 가져옵니다.";
+"import.gadgetcut_plan.importAction" = "gadgetcut_plan 가져오기";
+"import.gadgetcut_plan.review.attach" = "계획 리뷰를 참고 자료로 첨부";
+"import.gadgetcut_plan.summary.title" = "gadgetcut_plan";
+"import.gadgetcut_plan.summary.scenes" = "계획에서 장면 {n}개를 매핑했습니다";
+"import.gadgetcut_plan.summary.review" = "계획 리뷰를 참고 자료로 첨부했습니다.";
+"import.gadgetcut_plan.noPickRef.message" = "읽을 수 있는 Pick JSON 참조가 없습니다. 장면 텍스트와 타이밍은 가져오며, 나중에 Pick JSON을 연결해 미디어를 채울 수 있습니다.";
+"import.gadgetcut_plan.linkPick" = "Pick JSON 연결";
+"import.gadgetcut_plan.roleHint" = "Pick JSON은 미디어를 채웁니다. gadgetcut_plan을 먼저 가져와도 되며, Pick JSON은 전/후에 연결하면 됩니다.";
+"import.gadgetcut_plan.pickStatus.linked" = "Pick JSON 연결됨";
+"import.gadgetcut_plan.pickStatus.none" = "Pick JSON 연결 안 됨";
+"import.gadgetcut_plan.status.line" = "gadgetcut_plan: {plan} · {pick}";
+"import.gadgetcut_plan.status.planQueued" = "선택됨 · 가져오기 대기";
+"import.gadgetcut_plan.status.noPlan" = "선택 안 됨";
+"import.gadgetcut_plan.status.pickLinked" = "Pick JSON 연결됨";
+"import.gadgetcut_plan.status.noPick" = "Pick JSON 연결 안 됨";
+"import.gadgetcut_plan.status.importing" = "gadgetcut_plan 가져오는 중…";
+"import.gadgetcut_plan.status.failed" = "gadgetcut_plan 가져오기 실패";
+"import.gadgetcut_plan.status.done" = "gadgetcut_plan을 가져왔습니다. 오른쪽 요약을 확인하세요.";
+"import.gadgetcut_plan.summary.layouts" = "레이아웃 장면 {n}개";
+"import.gadgetcut_plan.summary.media" = "미디어 {n}개 연결됨";
+"import.gadgetcut_plan.summary.review.attached" = "리뷰 첨부됨";
+"import.gadgetcut_plan.summary.review.none" = "리뷰 없음";
+"import.gadgetcut_plan.summary.fields" = "장면 확인: 키워드 {kw} · 자막 {sub} · 레이아웃 {layout} · 미디어 {media}";
+"import.gadgetcut_plan.summary.fields.learnMore" = "가져온 장면은 키워드·자막·레이아웃을 유지하며, mediaHint는 미디어 매칭에 사용합니다.";
 "import.check.plan.schema" = "계획 스키마";
 "import.check.plan.mode" = "계획 모드";
 "import.check.plan.scenes" = "계획 장면";
@@ -328,22 +328,22 @@
 "import.check.plan.gate.numeric" = "숫자 주장(G7)";
 "import.check.plan.gate.mediaHint" = "mediaHint 범위(G8)";
 "import.check.plan.gate.duration" = "durationHint 합계(G9)";
-"error.imp.plan.invalid" = "Muse 계획을 가져올 수 없습니다.";
-"error.imp.plan.empty" = "Muse 계획에 장면이 없습니다.";
+"error.imp.plan.invalid" = "gadgetcut_plan을 가져올 수 없습니다.";
+"error.imp.plan.empty" = "gadgetcut_plan에 장면이 없습니다.";
 
-/* Muse 참고 패널 */
-"finish.muse.badge" = "MUSE";
-"finish.muse.description.title" = "설명 포인트";
-"finish.muse.description.hint" = "참고용입니다. 내보낼 설명에 불릿으로 넣을 포인트를 선택하세요. 선택을 해제하면 빠집니다.";
-"finish.muse.variants.title" = "훅·CTA 후보";
-"finish.muse.variants.hint" = "참고용입니다. 적용하면 해당 장면의 텍스트만 바뀌고 타이밍·미디어·다른 장면은 유지됩니다. 다른 후보를 적용하거나 텍스트를 고치면 되돌릴 수 있습니다.";
-"finish.muse.apply.help" = "이 장면의 텍스트만 바꿉니다. 타이밍·미디어·다른 장면은 유지되며, 다른 후보를 적용하거나 텍스트를 고치면 되돌아갑니다.";
-"finish.muse.hooks" = "훅";
-"finish.muse.ctas" = "CTA";
-"finish.muse.apply" = "적용";
-"finish.muse.active" = "적용 중";
-"thumbnail.studio.muse.title" = "Muse 문구 후보";
-"thumbnail.studio.muse.hint" = "참고용입니다. 적용하면 선택한 디자인의 제목만 바뀝니다.";
+/* gadgetcut_plan 참고 패널 */
+"finish.gadgetcut_plan.badge" = "gadgetcut_plan";
+"finish.gadgetcut_plan.description.title" = "설명 포인트";
+"finish.gadgetcut_plan.description.hint" = "참고용입니다. 내보낼 설명에 불릿으로 넣을 포인트를 선택하세요. 선택을 해제하면 빠집니다.";
+"finish.gadgetcut_plan.variants.title" = "훅·CTA 후보";
+"finish.gadgetcut_plan.variants.hint" = "참고용입니다. 적용하면 해당 장면의 텍스트만 바뀌고 타이밍·미디어·다른 장면은 유지됩니다. 다른 후보를 적용하거나 텍스트를 고치면 되돌릴 수 있습니다.";
+"finish.gadgetcut_plan.apply.help" = "이 장면의 텍스트만 바꿉니다. 타이밍·미디어·다른 장면은 유지되며, 다른 후보를 적용하거나 텍스트를 고치면 되돌아갑니다.";
+"finish.gadgetcut_plan.hooks" = "훅";
+"finish.gadgetcut_plan.ctas" = "CTA";
+"finish.gadgetcut_plan.apply" = "적용";
+"finish.gadgetcut_plan.active" = "적용 중";
+"thumbnail.studio.gadgetcut_plan.title" = "gadgetcut_plan 문구 후보";
+"thumbnail.studio.gadgetcut_plan.hint" = "참고용입니다. 적용하면 선택한 디자인의 제목만 바뀝니다.";
 "thumbnail.studio.applyCopy" = "적용";
 
 /* Compose */

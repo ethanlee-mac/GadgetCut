@@ -9,9 +9,9 @@ struct ImportView: View {
     /// Regenerating would throw away every compose edit, so the CTA asks first
     /// once a script already exists.
     @State private var confirmRegenerate = false
-    /// When the confirmation is for a queued Muse plan, this holds its URL so
+    /// When the confirmation is for a queued gadgetcut_plan, this holds its URL so
     /// the destructive action imports the plan instead of the Pick source.
-    @State private var confirmMusePlanURL: URL?
+    @State private var confirmGadgetcutPlanURL: URL?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -32,19 +32,19 @@ struct ImportView: View {
             titleVisibility: .visible
         ) {
             Button(model.t("import.confirm.regenerate.action"), role: .destructive) {
-                if let planURL = confirmMusePlanURL {
-                    confirmMusePlanURL = nil
+                if let planURL = confirmGadgetcutPlanURL {
+                    confirmGadgetcutPlanURL = nil
                     model.importShortsPlan(from: planURL)
                 } else {
                     Task { await model.startFromImport() }
                 }
             }
             Button(model.t("import.confirm.keep")) {
-                confirmMusePlanURL = nil
+                confirmGadgetcutPlanURL = nil
                 model.keepEditsAndOpenCompose()
             }
             Button(model.t("common.cancel"), role: .cancel) {
-                confirmMusePlanURL = nil
+                confirmGadgetcutPlanURL = nil
             }
         } message: {
             Text(model.t("import.confirm.regenerate.message"))
@@ -53,9 +53,9 @@ struct ImportView: View {
 
     /// The queued plan waits for an explicit click. If the current project
     /// already has a script, ask before replacing it, same as regeneration.
-    private func requestMusePlanImport(_ url: URL) {
+    private func requestGadgetcutPlanImport(_ url: URL) {
         if model.hasExistingScript {
-            confirmMusePlanURL = url
+            confirmGadgetcutPlanURL = url
             confirmRegenerate = true
         } else {
             model.importShortsPlan(from: url)
@@ -121,19 +121,19 @@ struct ImportView: View {
                     model.openRoundupPanel()
                 }
                 .help(model.t("import.roundup.help"))
-                AppButton(title: model.t("import.muse.selectFile"), systemName: "doc.text.magnifyingglass",
+                AppButton(title: model.t("import.gadgetcut_plan.selectFile"), systemName: "doc.text.magnifyingglass",
                           kind: .ghost, compact: true, wide: true) {
-                    model.openMusePlanPanel()
+                    model.openGadgetcutPlanPanel()
                 }
-                .help(model.t("import.muse.selectFile.help"))
+                .help(model.t("import.gadgetcut_plan.selectFile.help"))
                 VStack(alignment: .leading, spacing: 3) {
-                    Hint(text: model.t("import.muse.roleHint"), size: 8.5)
+                    Hint(text: model.t("import.gadgetcut_plan.roleHint"), size: 8.5)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 4) {
                         Image(systemName: model.hasSourcePick ? "link" : "link.badge.plus")
                             .font(.system(size: 8))
                             .foregroundStyle(model.hasSourcePick ? Theme.success : Theme.text3)
-                        Text(model.t(model.hasSourcePick ? "import.muse.pickStatus.linked" : "import.muse.pickStatus.none"))
+                        Text(model.t(model.hasSourcePick ? "import.gadgetcut_plan.pickStatus.linked" : "import.gadgetcut_plan.pickStatus.none"))
                             .font(.system(size: 8.5))
                             .foregroundStyle(Theme.text3)
                             .lineLimit(1)
@@ -209,27 +209,27 @@ struct ImportView: View {
 
     private var center: some View {
         VStack(spacing: 0) {
-            if let planURL = model.pendingMusePlanURL {
-                musePlanQueueCard(planURL)
+            if let planURL = model.pendingGadgetcutPlanURL {
+                gadgetcutPlanQueueCard(planURL)
             }
             switch model.importPhase {
             case .empty:
                 emptyCenter
             case .loading(let progress, let message):
-                museStatusStrip(planKey: "import.muse.status.importing", color: Theme.cyan)
+                gadgetcutStatusStrip(planKey: "import.gadgetcut_plan.status.importing", color: Theme.cyan)
                 // `importProgress` blends measured download counters into the
                 // phase's coarse placeholder, so the bar tracks real work.
                 loadingCenter(progress: model.mediaLibrary.downloadStats == nil ? progress : model.importProgress, message: message)
             case .failed(let error):
-                museStatusStrip(
-                    planKey: "import.muse.status.failed",
+                gadgetcutStatusStrip(
+                    planKey: "import.gadgetcut_plan.status.failed",
                     color: Theme.danger,
                     force: error.code.hasPrefix("E-IMP-PLAN")
                 )
                 errorCenter(error)
             case .ready:
                 if model.project?.planSchema == ShortsPlanImportService.schemaValue {
-                    museStatusStrip(planKey: "import.muse.status.done", color: Theme.success, force: true)
+                    gadgetcutStatusStrip(planKey: "import.gadgetcut_plan.status.done", color: Theme.success, force: true)
                 }
                 if let product = model.importProduct {
                     productCenter(product)
@@ -244,11 +244,11 @@ struct ImportView: View {
         }
     }
 
-    /// Compact status row for the Muse plan import (queued → importing → done/failed).
+    /// Compact status row for the gadgetcut_plan import (queued → importing → done/failed).
     /// Normal Pick imports (`force == false`, no plan URL) stay clean.
-    private func museStatusStrip(planKey: String, color: Color, force: Bool = false) -> some View {
+    private func gadgetcutStatusStrip(planKey: String, color: Color, force: Bool = false) -> some View {
         Group {
-            if force || model.pendingMusePlanURL != nil || model.sourcePlanURL != nil {
+            if force || model.pendingGadgetcutPlanURL != nil || model.sourcePlanURL != nil {
                 HStack(spacing: 6) {
                     Circle()
                         .fill(color)
@@ -256,7 +256,7 @@ struct ImportView: View {
                     Text(model.t(planKey))
                         .font(.system(size: 9.5, weight: .medium))
                         .foregroundStyle(color)
-                    if let planURL = model.sourcePlanURL ?? model.pendingMusePlanURL {
+                    if let planURL = model.sourcePlanURL ?? model.pendingGadgetcutPlanURL {
                         Text(planURL.lastPathComponent)
                             .font(.system(size: 8.5, design: .monospaced))
                             .foregroundStyle(Theme.text3)
@@ -274,16 +274,16 @@ struct ImportView: View {
         }
     }
 
-    /// A detected or manually chosen Muse `shorts_plan.json` waits here until
+    /// A detected or manually chosen gadgetcut_plan `shorts_plan.json` waits here until
     /// the explicit import click; nothing is applied while it is queued.
-    private func musePlanQueueCard(_ url: URL) -> some View {
+    private func gadgetcutPlanQueueCard(_ url: URL) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "doc.text.magnifyingglass")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.cyan)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(model.t("import.muse.detected.title"))
+                    Text(model.t("import.gadgetcut_plan.detected.title"))
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(Theme.text)
                     Text(url.lastPathComponent)
@@ -294,22 +294,22 @@ struct ImportView: View {
                 Spacer(minLength: 0)
                 Badge(text: "PLAN", color: Theme.cyan)
             }
-            Text(model.t("import.muse.detected.subtitle"))
+            Text(model.t("import.gadgetcut_plan.detected.subtitle"))
                 .font(.system(size: 9.5))
                 .foregroundStyle(Theme.text3)
-            if model.pendingMuseReviewAvailable {
+            if model.pendingGadgetcutReviewAvailable {
                 HStack(spacing: 8) {
                     Toggle("", isOn: Binding(
-                        get: { model.attachMuseReview },
-                        set: { model.setMuseReviewAttached($0) }
+                        get: { model.attachGadgetcutReview },
+                        set: { model.setGadgetcutReviewAttached($0) }
                     ))
                     .toggleStyle(AppToggleStyle())
                     .labelsHidden()
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(model.t("import.muse.review.attach"))
+                        Text(model.t("import.gadgetcut_plan.review.attach"))
                             .font(.system(size: 10))
                             .foregroundStyle(Theme.text2)
-                        if let reviewName = model.pendingMuseReviewName {
+                        if let reviewName = model.pendingGadgetcutReviewName {
                             Text(reviewName)
                                 .font(.system(size: 9))
                                 .foregroundStyle(Theme.text3)
@@ -318,8 +318,8 @@ struct ImportView: View {
                     Spacer(minLength: 0)
                 }
             }
-            AppButton(title: model.t("import.muse.importAction"), systemName: "square.and.arrow.down", kind: .primary, compact: true) {
-                requestMusePlanImport(url)
+            AppButton(title: model.t("import.gadgetcut_plan.importAction"), systemName: "square.and.arrow.down", kind: .primary, compact: true) {
+                requestGadgetcutPlanImport(url)
             }
         }
         .padding(12)
@@ -360,9 +360,9 @@ struct ImportView: View {
                 }
                 .padding(.top, 2)
                 Hint(text: model.t("import.roundup.help"), size: 9)
-                Text(model.t("import.muse.status.line")
-                    .replacingOccurrences(of: "{plan}", with: model.t(model.pendingMusePlanURL != nil ? "import.muse.status.planQueued" : "import.muse.status.noPlan"))
-                    .replacingOccurrences(of: "{pick}", with: model.t(model.hasSourcePick ? "import.muse.status.pickLinked" : "import.muse.status.noPick")))
+                Text(model.t("import.gadgetcut_plan.status.line")
+                    .replacingOccurrences(of: "{plan}", with: model.t(model.pendingGadgetcutPlanURL != nil ? "import.gadgetcut_plan.status.planQueued" : "import.gadgetcut_plan.status.noPlan"))
+                    .replacingOccurrences(of: "{pick}", with: model.t(model.hasSourcePick ? "import.gadgetcut_plan.status.pickLinked" : "import.gadgetcut_plan.status.noPick")))
                     .font(.system(size: 9))
                     .foregroundStyle(Theme.text3)
                     .multilineTextAlignment(.center)
@@ -616,8 +616,8 @@ struct ImportView: View {
                 .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.stroke, lineWidth: 1))
                 HStack(spacing: 8) {
                     AppButton(title: model.t("import.error.retry"), systemName: "arrow.clockwise", kind: .primary) {
-                        if let planURL = model.pendingMusePlanURL {
-                            requestMusePlanImport(planURL)
+                        if let planURL = model.pendingGadgetcutPlanURL {
+                            requestGadgetcutPlanImport(planURL)
                         } else if model.project?.planSchema == ShortsPlanImportService.schemaValue {
                             model.reloadSource()
                         } else {
@@ -1187,23 +1187,23 @@ struct ImportView: View {
         let reviewAttached = project.planReviewText != nil
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                SectionLabel(text: model.t("import.muse.summary.title"), color: Theme.cyan)
+                SectionLabel(text: model.t("import.gadgetcut_plan.summary.title"), color: Theme.cyan)
                 Spacer()
                 Badge(text: "plan v1", color: Theme.cyan)
             }
-            Text(model.t("import.muse.summary.scenes")
+            Text(model.t("import.gadgetcut_plan.summary.scenes")
                 .replacingOccurrences(of: "{n}", with: "\(sceneCount)"))
                 .font(.system(size: 10))
                 .foregroundStyle(Theme.text2)
-            Text(model.t("import.muse.summary.layouts")
+            Text(model.t("import.gadgetcut_plan.summary.layouts")
                 .replacingOccurrences(of: "{n}", with: "\(layoutCount)"))
                 .font(.system(size: 9.5))
                 .foregroundStyle(Theme.text3)
-            Text(model.t("import.muse.summary.media")
+            Text(model.t("import.gadgetcut_plan.summary.media")
                 .replacingOccurrences(of: "{n}", with: "\(mediaCount)"))
                 .font(.system(size: 9.5))
                 .foregroundStyle(Theme.text3)
-            Text(model.t("import.muse.summary.fields")
+            Text(model.t("import.gadgetcut_plan.summary.fields")
                 .replacingOccurrences(of: "{kw}", with: "\(keywordCount)/\(sceneCount)")
                 .replacingOccurrences(of: "{sub}", with: "\(subtitleCount)/\(sceneCount)")
                 .replacingOccurrences(of: "{layout}", with: "\(layoutCount)/\(sceneCount)")
@@ -1211,21 +1211,21 @@ struct ImportView: View {
                 .font(.system(size: 9))
                 .foregroundStyle(Theme.text3)
                 .fixedSize(horizontal: false, vertical: true)
-                .help(model.t("import.muse.summary.fields.learnMore"))
+                .help(model.t("import.gadgetcut_plan.summary.fields.learnMore"))
             HStack(spacing: 4) {
                 Image(systemName: reviewAttached ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 9))
                     .foregroundStyle(reviewAttached ? Theme.success : Theme.text3)
-                Text(model.t(reviewAttached ? "import.muse.summary.review.attached" : "import.muse.summary.review.none"))
+                Text(model.t(reviewAttached ? "import.gadgetcut_plan.summary.review.attached" : "import.gadgetcut_plan.summary.review.none"))
                     .font(.system(size: 9))
                     .foregroundStyle(reviewAttached ? Theme.text2 : Theme.text3)
             }
             if !model.hasSourcePick {
-                Text(model.t("import.muse.noPickRef.message"))
+                Text(model.t("import.gadgetcut_plan.noPickRef.message"))
                     .font(.system(size: 9))
                     .foregroundStyle(Theme.text3)
                     .fixedSize(horizontal: false, vertical: true)
-                AppButton(title: model.t("import.muse.linkPick"), systemName: "link",
+                AppButton(title: model.t("import.gadgetcut_plan.linkPick"), systemName: "link",
                           kind: .standard, compact: true) {
                     model.openPickLinkPanel()
                 }

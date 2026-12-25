@@ -1,13 +1,13 @@
 # plan_check — GMKtec K12 `shorts_plan.json` 판정
 
-> 대상: `/Users/lee/Downloads/GMKtec K12/shorts_plan.json` (Muse `gadget_plan` 산출물, 2026-12-19)
-> 기준: `shorts_plan.schema.json` · GadgetCut `ScriptService.ScriptQuality` · `gadget_plan.md`
+> 대상: `/Users/lee/Downloads/GMKtec K12/shorts_plan.json` (`gadgetcut_plan` 산출물, 2026-12-19)
+> 기준: `shorts_plan.schema.json` · GadgetCut `ScriptService.ScriptQuality` · `gadgetcut_plan.md`
 > 검증: `jsonschema 4.26.0` + `ScriptQuality` 9종·`summaryBeats`/`summaryCoverage` Python 재현
 
-**변경 1줄:** Muse 산출물을 계약·게이트·기획 규칙에 대조해 **조건부 통과**로 판정하고, 고칠 곳을 **게이트 1 + 품질 2 + 규칙 1**로 확정했다.
+**변경 1줄:** `gadgetcut_plan` 산출물을 계약·게이트·기획 규칙에 대조해 **조건부 통과**로 판정하고, 고칠 곳을 **게이트 1 + 품질 2 + 규칙 1**로 확정했다.
 
 **영향:**
-- **참조 지점:** `shorts_plan.schema.json`(계약) / `GadgetCut/Services/ScriptService.swift` `summaryCoverage`(1053~1089)·`matchesTopic`(1136~1145) / `GadgetCut/Services/NarrationText.swift` `summaryBeats`·`phraseTopic`·`specToken` / `gadget_plan.md`(6비트 골격·숫자 1개) / `pilot/PILOT.md`(수동 입력 매핑)
+- **참조 지점:** `shorts_plan.schema.json`(계약) / `GadgetCut/Services/ScriptService.swift` `summaryCoverage`(1053~1089)·`matchesTopic`(1136~1145) / `GadgetCut/Services/NarrationText.swift` `summaryBeats`·`phraseTopic`·`specToken` / `gadgetcut_plan.md`(6비트 골격·숫자 1개) / `pilot/PILOT.md`(수동 입력 매핑)
 - **규칙·수치 정본 위치:** 씬 3~12개, `text`≤140자, `subtitle`≤80자, `durationHint` 1~10초, aiSummary 비트마다 별도 씬(`sceneSpread ≥ beats.count`), 가격은 price 씬 1회, 훅 첫 토큰 중복 금지
 - **예외 조항:** `tension`은 스키마 강제가 아니다(기본 골격의 권장 비트). `thumbnailCopy`는 씬 `text`와 문자 그대로 일치할 필요가 없다. 모델명·규격명에 붙은 숫자(`Ryzen 7 H 255`, `Wi-Fi 6E`)는 "씬당 숫자 1개" 규칙에 예외를 명시해야 한다.
 
@@ -19,7 +19,7 @@
 |---|---|
 | JSON Schema (`jsonschema`) | **통과** — 0건 |
 | ScriptQuality 9종 | **1건** — `missingSummary`(씬 0) |
-| gadget_plan 기획 규칙 | 위반 2건(씬 2·4 숫자) + 권장 1건(`tension` 없음) |
+| `gadgetcut_plan` 기획 규칙 | 위반 2건(씬 2·4 숫자) + 권장 1건(`tension` 없음) |
 | 길이·수량 | 통과 — `text` 최대 52자, `subtitle` 최대 26자, `durationHint` 합 37초 |
 
 **결론: 구조는 정상이고, GadgetCut 게이트에서 `summaryCoverage` 1건만 걸린다. 씬 7 한 줄만 고치면 게이트는 깨끗해진다.**
@@ -83,7 +83,7 @@
 
 ### 3-5. [선택] `tension` 비트 없음
 
-- 스키마·게이트 강제 아님. 다만 `gadget_plan.md` 기본 골격의 `tension`이 비어 있다.
+- 스키마·게이트 강제 아님. 다만 `gadgetcut_plan.md` 기본 골격의 `tension`이 비어 있다.
 - 씬 6(`다만 베어본 구성이라…`)이 이미 단점을 짚으므로 `beat`를 `proof` → `tension`으로 바꾸면 선언상 골격이 채워진다. 함께 `role`을 `proof` → `feature`로 바꿔야 스키마 조건을 만족한다.
 
 ### 3-6. 참고
@@ -93,6 +93,6 @@
 
 ## 4. 다음 순서
 
-1. 위 3-1(필수) + 3-2·3-3(권장)을 반영한다. 3-4는 `gadget_plan.md` 예외 조항 추가와 함께 처리한다.
+1. 위 3-1(필수) + 3-2·3-3(권장)을 반영한다. 3-4는 `gadgetcut_plan.md` 예외 조항 추가와 함께 처리한다.
 2. 수정본으로 `ScriptQuality`를 다시 돌려 `issues` 0건을 확인한다.
 3. GadgetCut에 수동 입력한다 — `pilot/PILOT.md` 매핑표대로 10씬(`kind`/`role`/`layout`/`text`/`subtitle`/`keyword`/`mediaHint`), 훅 3·CTA 2·썸네일 3·설명 포인트 4 반영, 9:16 1080×1920 30fps, `price-punch` 프리셋으로 TTS→Export.

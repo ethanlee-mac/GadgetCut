@@ -1,13 +1,13 @@
 # Pick JSON 가져오기
 
-GadgetCut의 시작점은 **Pick JSON v2** 한 개입니다. 아래 방법으로 가져오며, Muse가 만든 `shorts_plan.json`은 별도 브리지로 가져올 수 있습니다(§6).
+GadgetCut의 시작점은 **Pick JSON v2** 한 개입니다. 아래 방법으로 가져오며, gadgetcut_plan가 만든 `shorts_plan.json`은 별도 브리지로 가져올 수 있습니다(§6).
 
 | 방법 | 버튼 | 준비물 |
 | --- | --- | --- |
 | 링크에서 가져오기 (쉬움) | 수집 화면 좌측 하단 `링크에서 가져오기` | 상품 페이지 URL |
 | JSON 파일 열기 | 좌측 하단 `JSON 열기` 또는 파일 끌어다 놓기 | `.json` 파일 1개 |
 | 라운드업 | `라운드업` 버튼 | JSON 2~10개(파일명 순위) |
-| Muse 계획 | `Muse 계획 파일 선택…`·드롭, Pick JSON과 같은 폴더면 감지 카드 | `shorts_plan.json` 1개 |
+| `gadgetcut_plan` 계획 | `gadgetcut_plan 선택…`·드롭, Pick JSON과 같은 폴더면 감지 카드 | `shorts_plan.json` 1개 |
 
 ## 1. 링크에서 가져오기
 
@@ -99,12 +99,12 @@ open ~/Applications/GadgetCut.app
 | 이미지가 안 받아짐 | 로컬 경로이거나 401/403 | 공개 http(s) 링크로 교체 |
 | 사진이 4장만 보임 | 구버전(≤0.2.2) | v0.2.3 이상 사용 |
 | 대본이 빈약함 | `description`·`features` 없음 | 두 필드 보강 |
-| `E-IMP-PLAN-0001` | Muse 계획 스키마 불일치·파싱/구조 오류 | 최상위 `"schema": "gadgetcut.shorts_plan.v1"`과 `scenes[]` 확인 |
-| `E-IMP-PLAN-0002` | Muse 계획에 씬이 없음 | `text`가 있는 장면 1개 이상 추가 |
+| `E-IMP-PLAN-0001` | `gadgetcut_plan` 계획 스키마 불일치·파싱/구조 오류 | 최상위 `"schema": "gadgetcut.shorts_plan.v1"`과 `scenes[]` 확인 |
+| `E-IMP-PLAN-0002` | `gadgetcut_plan` 계획에 씬이 없음 | `text`가 있는 장면 1개 이상 추가 |
 
-## 6. Muse `shorts_plan.json` 가져오기 (v0.6.0)
+## 6. gadgetcut_plan `shorts_plan.json` 가져오기 (v0.6.0)
 
-Muse가 만든 `shorts_plan.json`을 GadgetCut 프로젝트로 변환해 들여온다. 기존 Pick JSON v2 경로는 그대로 둔다.
+gadgetcut_plan가 만든 `shorts_plan.json`을 GadgetCut 프로젝트로 변환해 들여온다. 기존 Pick JSON v2 경로는 그대로 둔다.
 
 ### 계약과 검증
 - 최상위 `"schema": "gadgetcut.shorts_plan.v1"`만 수용한다. `mode`가 비어 있지 않으면 `"product"`여야 한다.
@@ -114,7 +114,7 @@ Muse가 만든 `shorts_plan.json`을 GadgetCut 프로젝트로 변환해 들여�
 - `specCard`는 스펙 카드, `statHighlight`는 수치 강조 레이아웃으로 매핑한다. `promise`·`hooks`·`ctas`·`thumbnailCopy`·`descriptionPoints`·`sourceRef`는 참고용으로 보존한다.
 
 ### 가져오기 방법
-1. **자동 감지**: Pick JSON을 열었을 때 같은 폴더에 `shorts_plan.json` 후보가 **정확히 1개**이고 스키마가 맞으면 "Muse 계획 감지됨" 카드를 띄운다. 자동 적용하지 않고 `Muse 계획 가져오기`를 누를 때만 가져오며, 편집이 있으면 덮어쓰기 확인을 묻는다.
-2. **수동**: `Muse 계획 파일 선택…` 버튼 또는 드래그앤드롭. 감지가 안 되어도 항상 쓸 수 있다.
+1. **자동 감지**: Pick JSON을 열었을 때 같은 폴더에 `shorts_plan.json` 후보가 **정확히 1개**이고 스키마가 맞으면 "`gadgetcut_plan` 계획 감지됨" 카드를 띄운다. 자동 적용하지 않고 `gadgetcut_plan 가져오기`를 누를 때만 가져오며, 편집이 있으면 덮어쓰기 확인을 묻는다.
+2. **수동**: `gadgetcut_plan 선택…` 버튼 또는 드래그앤드롭. 감지가 안 되어도 항상 쓸 수 있다.
 3. **Pick JSON 연결**: 계획만 먼저 가져오면 미디어 없이 프로젝트를 만들고 `Pick JSON 연결` 버튼을 표시한다. `product.pickRef`가 읽히면 자동 연결하고, 아니면 선택한 Pick JSON에서 미디어만 채우며 장면 텍스트·길이·설정은 유지한다.
 4. **참고 필드**: `hooks`·`ctas`·`thumbnailCopy`·설명문 포인트는 마무리/썸네일 화면 참고 패널의 수동 적용 버튼으로만 반영한다. 같은 폴더의 `plan_check.md`(우선) 또는 `plan_review.md`는 첨부 체크박스가 기본 켜짐이고 해제할 수 있으며, 파싱에 실패해도 가져오기는 계속된다.

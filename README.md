@@ -4,15 +4,15 @@
 
 Turn a product JSON into a narrated gadget video on macOS — with your own cloned voice, your caption style, and both 16:9 and 9:16 from one project.
 
-[한국어](README.ko.md) · [Landing page](https://ethanlee-mac.github.io/GadgetCut/) · [Download v0.7.3](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.7.3)
+[한국어](README.ko.md) · [Landing page](https://ethanlee-mac.github.io/GadgetCut/) · [Download v0.7.5](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.7.5)
 
-> **Status: v0.7.3.** The full pipeline works end to end on macOS: import → script → voice → preview → 16:9/9:16 export. Pick JSON v2 import, optional Muse `shorts_plan.json` plan import, local Qwen3-TTS / VoxCPM2 narration, shopping templates, informational layouts, the thumbnail studio, transition SFX, the chapter rail, and the View product button are in. Remaining items are tracked in [TODO](docs/TODO.md); see [CHANGELOG](docs/CHANGELOG.md) for the full history.
+> **Status: v0.7.5.** The full pipeline works end to end on macOS: import → script → voice → preview → 16:9/9:16 export. Pick JSON v2 import, optional `gadgetcut_plan` `shorts_plan.json` plan import, local Qwen3-TTS / VoxCPM2 narration, shopping templates, informational layouts, the thumbnail studio, transition SFX, the chapter rail, and the View product button are in. Remaining items are tracked in [TODO](docs/TODO.md); see [CHANGELOG](docs/CHANGELOG.md) for the full history.
 
 ## Features
 
 - Import Pick JSON v2 product JSON (title, price, images, videos, features, description)
 - Paste a product link and let the app open the page and extract the data
-- Import an optional Muse `shorts_plan.json` plan as a project (scene dialogue, lengths, layouts, and reference hooks/CTAs/description points)
+- Import an optional `gadgetcut_plan` `shorts_plan.json` plan as a project (scene dialogue, lengths, layouts, and reference hooks/CTAs/description points)
 - Add images and videos directly in the import screen — file picker, drag and drop, or drag from a browser page
 - Assemble a Top N roundup from 2–10 product JSONs, one project per ranking
 - Generate a scene-based script with an OpenAI-compatible provider
@@ -38,7 +38,7 @@ GadgetCut does not bundle external engines or models. Set them up once; every pr
 
 1. **Voice module (required for local narration).** Prepare the local TTS runtime in GadgetCut's own Python environment (`~/Library/Application Support/GadgetCut/tts/venv`): install MLX-Audio plus [Qwen3-TTS 12Hz 1.7B Base (bf16, MLX)](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16) — the voice model used in the demo videos — or VoxCPM2-8bit. The app auto-detects common paths, and you can set the model, venv, and ffmpeg paths manually in Settings. Record or replace a 3–20 second voice reference (5–15 s recommended) in Settings → Voice; the demo videos use the creator's own recorded voice. macOS `say` is available as a fallback voice without cloning.
 2. **AI provider (required for script generation).** In Settings → Script, connect any OpenAI-compatible provider: base URL, model name, and API key. The key is stored in Keychain and masked in logs and the debug panel.
-3. **Product JSON / Muse plan.** Pick JSON v2 is required. A Muse `shorts_plan.json` plan is optional — the app works without Muse or the browser userscript. Sample Pick JSONs, the [Muse `gadget_plan` skill](https://ethanlee-mac.github.io/GadgetCut/downloads/GadgetCut-muse-skill.zip), and the [Pick JSON browser userscript](https://ethanlee-mac.github.io/GadgetCut/downloads/gadgetmaker-pick.user.js) are available on the [landing page](https://ethanlee-mac.github.io/GadgetCut/).
+3. **Product JSON / gadgetcut_plan.** Pick JSON v2 is required. A `gadgetcut_plan` `shorts_plan.json` plan is optional — the app works without `gadgetcut_plan` or the browser userscript. Sample Pick JSONs, the [`gadgetcut_plan` skill](https://ethanlee-mac.github.io/GadgetCut/downloads/gadgetcut_plan.md), and the [Pick JSON browser userscript](https://ethanlee-mac.github.io/GadgetCut/downloads/gadgetmaker-pick.user.js) are available on the [landing page](https://ethanlee-mac.github.io/GadgetCut/).
 4. **Start a project.** Import the JSON (and optionally attach a plan), then generate the script, voice, preview, and export.
 
 ## Design principles
@@ -56,9 +56,9 @@ GadgetCut does not bundle external engines or models. Set them up once; every pr
 
 ## Download
 
-Grab `GadgetCut-0.7.3.dmg` from [GitHub Releases](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.7.3).
+Grab `GadgetCut-0.7.5.dmg` from [GitHub Releases](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.7.5).
 
-> **Signing note:** the v0.7.3 DMG is signed with an Apple Development certificate and is not notarized. On first launch, right-click the app and choose **Open**, or allow it in System Settings → Privacy & Security.
+> **Signing note:** the v0.7.5 DMG is signed with an Apple Development certificate and is not notarized. On first launch, right-click the app and choose **Open**, or allow it in System Settings → Privacy & Security.
 
 ## Build
 

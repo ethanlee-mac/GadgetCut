@@ -1022,7 +1022,7 @@ struct FinishView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let project = model.project,
                    project.planHooks?.isEmpty == false || project.planCTAs?.isEmpty == false {
-                    museVariantReference(project)
+                    gadgetcutVariantReference(project)
                 }
                 LazyVStack(spacing: 0) {
                 ForEach(Array(model.scenes.enumerated()), id: \.element.id) { index, scene in
@@ -1070,37 +1070,37 @@ struct FinishView: View {
         }
     }
 
-    /// Muse hooks/CTAs stay reference-only until the user applies one. Applying
+    /// gadgetcut_plan hooks/CTAs stay reference-only until the user applies one. Applying
     /// changes only that scene's wording; timing, media and other scenes stay.
-    private func museVariantReference(_ project: Project) -> some View {
+    private func gadgetcutVariantReference(_ project: Project) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
-                SectionLabel(text: model.t("finish.muse.variants.title"))
-                Badge(text: model.t("finish.muse.badge"), color: Theme.accent)
+                SectionLabel(text: model.t("finish.gadgetcut_plan.variants.title"))
+                Badge(text: model.t("finish.gadgetcut_plan.badge"), color: Theme.accent)
                 Spacer()
             }
-            Hint(text: model.t("finish.muse.variants.hint"), size: 8.5)
+            Hint(text: model.t("finish.gadgetcut_plan.variants.hint"), size: 8.5)
                 .fixedSize(horizontal: false, vertical: true)
             if let hooks = project.planHooks, !hooks.isEmpty {
-                museVariantGroup(
-                    title: model.t("finish.muse.hooks"),
+                gadgetcutVariantGroup(
+                    title: model.t("finish.gadgetcut_plan.hooks"),
                     items: hooks,
                     isActive: { index, text in
                         project.scenes.first(where: { $0.effectiveRole == .hook })?.text == text
                             && project.variants?.selectedHook == index
                     },
-                    apply: { model.applyMuseHook(at: $0) }
+                    apply: { model.applyGadgetcutHook(at: $0) }
                 )
             }
             if let ctas = project.planCTAs, !ctas.isEmpty {
-                museVariantGroup(
-                    title: model.t("finish.muse.ctas"),
+                gadgetcutVariantGroup(
+                    title: model.t("finish.gadgetcut_plan.ctas"),
                     items: ctas,
                     isActive: { index, text in
                         project.scenes.first(where: { $0.effectiveRole == .cta })?.text == text
                             && project.variants?.selectedCTA == index
                     },
-                    apply: { model.applyMuseCTA(at: $0) }
+                    apply: { model.applyGadgetcutCTA(at: $0) }
                 )
             }
         }
@@ -1110,7 +1110,7 @@ struct FinishView: View {
         .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.accent.opacity(0.4), lineWidth: 1))
     }
 
-    private func museVariantGroup(
+    private func gadgetcutVariantGroup(
         title: String,
         items: [String],
         isActive: @escaping (Int, String) -> Bool,
@@ -1132,13 +1132,13 @@ struct FinishView: View {
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if isActive(index, text) {
-                        Badge(text: model.t("finish.muse.active"), color: Theme.success)
+                        Badge(text: model.t("finish.gadgetcut_plan.active"), color: Theme.success)
                             .scaleEffect(0.85)
                     }
-                    AppButton(title: model.t("finish.muse.apply"), systemName: "arrow.down.doc", kind: .standard, compact: true) {
+                    AppButton(title: model.t("finish.gadgetcut_plan.apply"), systemName: "arrow.down.doc", kind: .standard, compact: true) {
                         apply(index)
                     }
-                    .help(model.t("finish.muse.apply.help"))
+                    .help(model.t("finish.gadgetcut_plan.apply.help"))
                 }
             }
         }
@@ -1586,7 +1586,7 @@ struct FinishView: View {
         }
     }
 
-    /// Export extras and the Muse description-point opt-ins live together in
+    /// Export extras and the gadgetcut_plan description-point opt-ins live together in
     /// their own tab: both only affect the files generated alongside the video.
     private var exportPanel: some View {
         ScrollView {
@@ -1616,32 +1616,32 @@ struct FinishView: View {
                 if let project = model.project,
                    let points = project.descriptionPoints,
                    !points.isEmpty {
-                    museDescriptionSection(points)
+                    gadgetcutDescriptionSection(points)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    /// Muse plan description points are reference-only: the user opts each
+    /// gadgetcut_plan description points are reference-only: the user opts each
     /// point into the export description draft explicitly.
-    private func museDescriptionSection(_ points: [String]) -> some View {
+    private func gadgetcutDescriptionSection(_ points: [String]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                SectionLabel(text: model.t("finish.muse.description.title"))
-                Badge(text: model.t("finish.muse.badge"), color: Theme.accent)
+                SectionLabel(text: model.t("finish.gadgetcut_plan.description.title"))
+                Badge(text: model.t("finish.gadgetcut_plan.badge"), color: Theme.accent)
                 Spacer()
             }
-            Hint(text: model.t("finish.muse.description.hint"), size: 8.5)
+            Hint(text: model.t("finish.gadgetcut_plan.description.hint"), size: 8.5)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(Array(points.enumerated()), id: \.offset) { index, point in
                 Toggle(isOn: Binding(
-                    get: { model.isMuseDescriptionPointSelected(at: index) },
+                    get: { model.isGadgetcutDescriptionPointSelected(at: index) },
                     set: { enabled in
                         if enabled {
-                            model.applyMuseDescriptionPoint(at: index)
+                            model.applyGadgetcutDescriptionPoint(at: index)
                         } else {
-                            model.removeMuseDescriptionPoint(at: index)
+                            model.removeGadgetcutDescriptionPoint(at: index)
                         }
                     }
                 )) {

@@ -1,15 +1,15 @@
-# REFERENCE — Muse `shorts_plan.json` 가져오기 브리지 참고 자료
+# REFERENCE — gadgetcut_plan `shorts_plan.json` 가져오기 브리지 참고 자료
 
-> **대상**: GadgetCut v0.6.0 (`docs/plans/PLAN_muse_shorts_plan_import.md` 승인 v1.0 구현용)
+> **대상**: GadgetCut v0.6.0 (`docs/plans/PLAN_gadgetcut_plan_shorts_plan_import.md` 승인 v1.0 구현용)
 > **작성**: 2026-12-19
 > **성격**: 입력 계약·스키마·파일럿 데이터·모델 매핑·수용 기준 참고 자료 (새 요구사항 추가 아님)
-> **관련**: `AGENTS.local.md`, `docs/IMPORT.md`, `docs/plans/PLAN_muse_shorts_plan_import.md`, `docs/SCRIPT.md`
+> **관련**: `AGENTS.local.md`, `docs/IMPORT.md`, `docs/plans/PLAN_gadgetcut_plan_shorts_plan_import.md`, `docs/SCRIPT.md`
 
-**변경 1줄:** GadgetCut이 Muse `shorts_plan.json` v1을 프로젝트로 들여오는 브리지를 구현할 때 필요한 계약·예제·파일럿·매핑·수용 기준을 한 문서에 모은다.
+**변경 1줄:** GadgetCut이 gadgetcut_plan `shorts_plan.json` v1을 프로젝트로 들여오는 브리지를 구현할 때 필요한 계약·예제·파일럿·매핑·수용 기준을 한 문서에 모은다.
 
 **영향 3줄:**
 - **참조 지점:** `GadgetCut/Services/PickImportService.swift`(수정하지 않고 병렬로 `ShortsPlanImportService.swift` 추가), `GadgetCut/App/AppModel.swift`(`openJSONPanel`·`openJSON`·`load(payload:)` 옆에 `importShortsPlan(from:)`), `GadgetCut/Models/Project.swift`(`Scene`·`VariantSet`·`Project` 선택 필드와 `ImportReport`/`ImportCheck`), `GadgetCut/Views/ImportView.swift`(파일 선택·자동 감지 카드), `GadgetCut/Views/FinishView.swift`·`ThumbnailStudioView.swift`(참고 패널)
-- **규칙·수치 정본 위치:** 입력 계약은 Muse `shorts_plan.schema.json`(v1), 제작·Export·TTS·자막·BGM 정본은 GadgetCut `docs/IMPORT.md`·`docs/SCRIPT.md`·사용자 설정. 파일럿 요구사항 정본은 Muse `pilot/PILOT.md` §6. 렌더러·Remotion·TTS·Export 경로와 기존 Pick JSON v2 동작은 **변경하지 않는다**.
+- **규칙·수치 정본 위치:** 입력 계약은 gadgetcut_plan `shorts_plan.schema.json`(v1), 제작·Export·TTS·자막·BGM 정본은 GadgetCut `docs/IMPORT.md`·`docs/SCRIPT.md`·사용자 설정. 파일럿 요구사항 정본은 gadgetcut_plan `pilot/PILOT.md` §6. 렌더러·Remotion·TTS·Export 경로와 기존 Pick JSON v2 동작은 **변경하지 않는다**.
 - **예외 조항:** `promise`·`sourceRef`·`role: proof`·`beat`·`plan_check.md`는 참고 메타로 보존하되 GadgetCut 렌더 입력으로 강제하지 않는다. 미지 `layout`·`mediaHint`는 기본값으로 폴백하고 가져오기를 막지 않는다. 번들·외부 의존성 추가 금지, 새 화면/리디자인은 HTML 목업 승인 후 구현.
 
 **[NEXT]** 구현 순서: 모델 선택 필드 → `ShortsPlanImportService`(디코딩·검증·매핑) → `AppModel.importShortsPlan` → `ImportView` 자동 감지/파일 선택 + 결과 요약 → GMKtec K12 픽스처로 테스트.
@@ -22,10 +22,10 @@
 
 | 주체 | 담당 | 산출물 |
 |---|---|---|
-| Muse (`gadget_plan` 스킬) | 상품 조사 → 기획·대본·카피·검수 | `shorts_plan.json` (+ 검증 기록 `plan_check.md`) |
+| `gadgetcut_plan` 스킬 | 상품 조사 → 기획·대본·카피·검수 | `shorts_plan.json` (+ 검증 기록 `plan_check.md`) |
 | GadgetCut | 미디어·렌더·TTS·자막·BGM·Export | 프로젝트, MP4 + SRT + TXT + PNG |
 
-Muse 스킬을 GadgetCut 내부로 이식하지 않는다. GadgetCut은 `shorts_plan.json`을 **읽어서 프로젝트로 변환하는 얇은 브리지**만 추가한다.
+gadgetcut_plan 스킬을 GadgetCut 내부로 이식하지 않는다. GadgetCut은 `shorts_plan.json`을 **읽어서 프로젝트로 변환하는 얇은 브리지**만 추가한다.
 
 ### 0.2 참고 파일 절대 경로
 
@@ -35,9 +35,9 @@ Muse 스킬을 GadgetCut 내부로 이식하지 않는다. GadgetCut은 `shorts_
 | 형식 예시 (Aurora) | `/Users/lee/Documents/AGENTS-00/_workspace/development/prompts/shorts_studio_gadgetcut/shorts_plan.example.json` |
 | 설계 정본 v2.1 (§5 계약·§8 파일럿) | `/Users/lee/Documents/AGENTS-00/_workspace/development/prompts/shorts_studio_gadgetcut/shorts_studio_gadgetcut.md` |
 | 파일럿 안내·브리지 요구사항 §6 | `/Users/lee/Documents/AGENTS-00/_workspace/development/prompts/shorts_studio_gadgetcut/pilot/PILOT.md` |
-| **채택 GMKtec K12 10씬 계획** | `/Users/lee/Documents/AGENTS-00/_workspace/development/prompts/shorts_studio_gadgetcut/pilot/01_muse_plan/shorts_plan.json` |
-| 계획 검증·수정 판정 기록 | `/Users/lee/Documents/AGENTS-00/_workspace/development/prompts/shorts_studio_gadgetcut/pilot/01_muse_plan/plan_check.md` |
-| Muse 스킬 v0.2 (참고) | `/Users/lee/Documents/AGENTS-00/_workspace/development/prompts/shorts_studio_gadgetcut/gadget_plan.md` |
+| **채택 GMKtec K12 10씬 계획** | `GadgetCutTests/Fixtures/GadgetcutPlan/shorts_plan.json` |
+| 계획 검증·수정 판정 기록 | `GadgetCutTests/Fixtures/GadgetcutPlan/plan_check.md` |
+| `gadgetcut_plan` 스킬 (참고) | `/Users/lee/Documents/AGENTS-00/_workspace/development/prompts/shorts_studio_gadgetcut/gadgetcut_plan.md` |
 | 파일럿 입력 Pick JSON v2 | `/Users/lee/Documents/AGENTS-00/_workspace/sample/PicJson-Sample.json/GMKtec K12.json` |
 
 ### 0.3 변경 범위
@@ -58,10 +58,10 @@ Muse 스킬을 GadgetCut 내부로 이식하지 않는다. GadgetCut은 `shorts_
 
 ### 1.2 가져오기 진입점 (기존 PLAN v1.0 방향 유지)
 
-1. **수동 선택:** `ImportView`의 기존 JSON 열기와 분리된 항목(예: "Muse 계획 열기")으로 `shorts_plan.json`을 고른다.
+1. **수동 선택:** `ImportView`의 기존 JSON 열기와 분리된 항목(예: "`gadgetcut_plan` 계획 열기")으로 `shorts_plan.json`을 고른다.
 2. **자동 감지:** Pick JSON 옆(같은 폴더)에 `shorts_plan.json`이 있으면 감지 카드 + 가져오기 버튼을 **표시만** 한다. 자동 적용하지 않는다.
 3. **같은 폴더의 계획 검토문:** `plan_check.md`가 있으면 첨부 체크박스 기본 ON. 해제 가능. 읽기 실패·파싱 실패해도 가져오기는 계속한다.
-   - 주의: GadgetCut `PLAN_muse_shorts_plan_import.md`는 파일명을 `plan_review.md`로 적었지만, **채택본 폴더의 실제 파일명은 `plan_check.md`**다. 둘 다 인식하거나 `plan_check.md`로 맞춘다.
+   - 주의: GadgetCut `PLAN_gadgetcut_plan_shorts_plan_import.md`는 파일명을 `plan_review.md`로 적었지만, **채택본 폴더의 실제 파일명은 `plan_check.md`**다. 둘 다 인식하거나 `plan_check.md`로 맞춘다.
 4. **Pick JSON 연결:** `product.pickRef`가 가리키는 Pick JSON v2를 기존 `PickImportService` 경로로 1회 로드한다.
    - 해석 순서: `shorts_plan.json`이 있는 폴더 기준 상대 경로 → 절대 경로.
    - 못 찾으면 파일 선택 대화상자로 Pick JSON을 요청한다. 취소하면 가져오기 취소.
@@ -144,7 +144,7 @@ Muse 스킬을 GadgetCut 내부로 이식하지 않는다. GadgetCut은 `shorts_
 | G4 | `sourceRef` 실존 확인: `pick.<field>[i]`가 Pick JSON에 존재(인덱스 범위 포함), `scene.<id>`가 존재하는 씬을 가리킴, `framing.pain`/`framing.cta` 허용 | `.error` | 존재하지 않는 근거 인용 차단 |
 | G5 | `product.name` == Pick JSON `title` | `.warning` | 불일치 안내 |
 | G6 | `beat: proof` 씬의 `role`이 `proof`이고 `kind`가 `feature`인지 | `.warning` | 계획 규약 확인 |
-| G7 | R6 숫자 규칙: 씬 `text`에 숫자 토큰이 2개 이상이면 경고. 단 모델명·규격명에 붙은 숫자(`Ryzen 7 H 255`, `Wi-Fi 6E`, `블루투스 5.2`)는 이름 하나로 세어 제외 | `.warning` | Muse 검수 항목. 가져오기 차단 아님 |
+| G7 | R6 숫자 규칙: 씬 `text`에 숫자 토큰이 2개 이상이면 경고. 단 모델명·규격명에 붙은 숫자(`Ryzen 7 H 255`, `Wi-Fi 6E`, `블루투스 5.2`)는 이름 하나로 세어 제외 | `.warning` | `gadgetcut_plan` 검수 항목. 가져오기 차단 아님 |
 | G8 | `mediaHint` 인덱스가 Pick JSON의 images/videos 범위 안인지 | `.warning` | 초과·누락 시 `mediaID = nil`로 진행 |
 | G9 | `durationHint` 합계가 GadgetCut 허용 씬 길이 안인지 | `.warning` | 초과 시 기본 길이 사용 |
 
@@ -188,7 +188,7 @@ Muse 스킬을 GadgetCut 내부로 이식하지 않는다. GadgetCut은 `shorts_
 | `sourceRef` | 프로젝트 메타 또는 Scene 선택 필드 | 렌더 미사용. G4 검증 후 보존 |
 | `mediaHint` | `Scene.mediaID` | 아래 4.3 |
 
-`beat`·`sourceRef`·`visual`은 렌더러·LayoutEngine·Exporter가 읽지 않는다. GadgetCut `PLAN_muse_shorts_plan_import.md`처럼 `Scene` 선택 필드로 두어도 되고, 프로젝트 메타 sidecar에 두어도 된다. 둘 중 하나로 일관되게 보존하고 Codable 기본값으로 기존 프로젝트 파일과 하위 호환을 유지한다.
+`beat`·`sourceRef`·`visual`은 렌더러·LayoutEngine·Exporter가 읽지 않는다. GadgetCut `PLAN_gadgetcut_plan_shorts_plan_import.md`처럼 `Scene` 선택 필드로 두어도 되고, 프로젝트 메타 sidecar에 두어도 된다. 둘 중 하나로 일관되게 보존하고 Codable 기본값으로 기존 프로젝트 파일과 하위 호환을 유지한다.
 
 ### 4.3 `mediaHint` → `mediaID` 해석
 
@@ -219,14 +219,14 @@ Muse 스킬을 GadgetCut 내부로 이식하지 않는다. GadgetCut은 `shorts_
 | `GadgetCut/Services/PickImportService.swift` | `decode`·`validate`·`makeProduct`·`makeProject(from:)`·`sampleJSON`; `ImportReport`/`ImportCheck`(`titleKey: import.check.*`, severity `.ok/.warning/.error`) | 수정하지 않음. 병렬 `ShortsPlanImportService.swift`에 `decode`·`validate`·`makeProject(from:pick:)` 추가. 같은 `ImportReport`/`ImportCheck`·`Localizable.strings`(en/ko) 사용 |
 | `GadgetCut/Models/Project.swift` | `SceneKind`(hook/feature/price/cta/intro/outro), `SceneRole`(hook/feature/proof/price/cta/intro/outro), `SceneLayout`(specCard/comparison/statHighlight/topHook 등), `VariantSet`(hooks/ctas/selectedHook/selectedCTA/exportAllCombinations/label/combinations), `Scene`(text 140자, subtitle ≤80자, keyword, mediaID, mediaStart, imageScale 등), `Project`(title, aspect, stylePresetID, voiceProfileID, subtitle, overlay, variants, products, scenes, thumbnailDesigns, intro/outro, bgm, aspectContents 등) | 선택 필드·메타 필드를 Codable 기본값과 함께 추가(기존 파일 하위 호환). 렌더 필드 의미 변경 금지 |
 | `GadgetCut/App/AppModel.swift` | `openJSONPanel()`(NSOpenPanel, `.json`, 단일 선택), `openSampleJSON()`, `openRoundupPanel()`, `openJSON(_:)` → decode/validate → `load(payload:)` → `PickImportService.makeProduct`/`makeProject`, `prepareForNewDocument()`, 새 프로젝트에 `aspect`·`stylePresetID`·`outputFolder`·`voiceProfileID`·`applyIntroOutroDefaults` 적용 | `importShortsPlan(from:)` 추가 → `ShortsPlanImportService` 검증·Pick JSON 로드·프로젝트 생성·저장. 기존 JSON 가져오기 경로는 그대로 둠 |
-| `GadgetCut/Views/ImportView.swift` | `openJSONPanel`/`openRoundupPanel`/`openSampleJSON` 버튼 | "Muse 계획 열기" 파일 선택 + Pick JSON 옆 `shorts_plan.json` 자동 감지 카드 + 가져오기 결과 요약(오류·경고·매핑된 미디어 수) + `plan_check.md` 첨부 체크박스 |
+| `GadgetCut/Views/ImportView.swift` | `openJSONPanel`/`openRoundupPanel`/`openSampleJSON` 버튼 | "`gadgetcut_plan` 계획 열기" 파일 선택 + Pick JSON 옆 `shorts_plan.json` 자동 감지 카드 + 가져오기 결과 요약(오류·경고·매핑된 미디어 수) + `plan_check.md` 첨부 체크박스 |
 | `GadgetCut/Views/FinishView.swift`·`ThumbnailStudioView.swift` | 기존 편집 UI | Side 참고 패널(읽기 전용 + 변형 적용 버튼). 화면 재디자인 금지 |
 
 추가 규칙(`AGENTS.local.md`):
 - UI 문자열은 en/ko 동시에 `Localizable.strings`에 추가(`import.check.*` 네이밍 유지).
 - 외부 바이너리·패키지·모델 번들 추가 금지.
 - 신규 화면이나 리디자인이 필요하면 HTML 목업 승인 후 구현. 기존 `ImportView`에 항목 추가는 기존 패턴을 따른다.
-- 버전은 `project.yml` 정본, `./tools/version.sh`만 사용. `PLAN_muse_shorts_plan_import.md` 기준 v0.6.0 → `./tools/version.sh minor`.
+- 버전은 `project.yml` 정본, `./tools/version.sh`만 사용. `PLAN_gadgetcut_plan_shorts_plan_import.md` 기준 v0.6.0 → `./tools/version.sh minor`.
 - `docs/CHANGELOG.md`, `docs/IMPORT.md`(가져오기 절차), `pilot/PILOT.md`의 수동 절차 대체 안내를 마무리 단계에서 갱신.
 
 ---
@@ -237,7 +237,7 @@ Muse 스킬을 GadgetCut 내부로 이식하지 않는다. GadgetCut은 `shorts_
 
 - Pick JSON v2: `/Users/lee/Documents/AGENTS-00/_workspace/sample/PicJson-Sample.json/GMKtec K12.json`
   - `images` 7개, `videos` 1개, `aiSummary` 7개
-- 계획: `/Users/lee/Documents/AGENTS-00/_workspace/development/prompts/shorts_studio_gadgetcut/pilot/01_muse_plan/shorts_plan.json`
+- 계획: `GadgetCutTests/Fixtures/GadgetcutPlan/shorts_plan.json`
   - `schema`: `gadgetcut.shorts_plan.v1`, `mode`: `product`
   - 장면 **10개** (GadgetCut 허용 3~12 안), `durationHint` 합계 **37초**
   - `beat` 구성: `hook` 1, `proof1` 1, `proof2` 1, `proof` 5(`aiSummary` 7비트 확장), `value` 1, `loop` 1 — `tension` 없음(허용)
@@ -246,7 +246,7 @@ Muse 스킬을 GadgetCut 내부로 이식하지 않는다. GadgetCut은 `shorts_
   - 씬 1·10: `mediaHint: pick.videos[0]` / 씬 10: `kind: cta`, `sourceRef: framing.cta`
   - `mediaHint`: `pick.images[0]`~`pick.images[6]`, `pick.videos[0]` (씬 1·10이 영상 0 공유, 씬 9가 이미지 0 재사용)
   - `hooks` 3개, `ctas` 2개, `thumbnailCopy` 3개, `descriptionPoints` 4개
-- 검증 기록: `pilot/01_muse_plan/plan_check.md` (검증 0건으로 채택된 계획)
+- 검증 기록: `GadgetCutTests/Fixtures/GadgetcutPlan/plan_check.md` (검증 0건으로 채택된 계획)
 
 ### 6.2 기대 가져오기 결과
 
@@ -266,7 +266,7 @@ Muse 스킬을 GadgetCut 내부로 이식하지 않는다. GadgetCut은 `shorts_
 
 | # | 시나리오 | 기대 결과 |
 |---|---|---|
-| A1 | 채택 `pilot/01_muse_plan/shorts_plan.json` + `GMKtec K12.json` 가져오기 | 오류 0, 10씬 프로젝트 생성, 위 6.2 충족 |
+| A1 | 채택 `GadgetCutTests/Fixtures/GadgetcutPlan/shorts_plan.json` + `GMKtec K12.json` 가져오기 | 오류 0, 10씬 프로젝트 생성, 위 6.2 충족 |
 | A2 | 같은 폴더에 Pick JSON과 `shorts_plan.json` 배치 | ImportView에 감지 카드 표시, **자동 적용 안 함**, 버튼 클릭 시 가져오기 |
 | A3 | `plan_check.md` 존재 | 첨부 체크박스 기본 ON, 해제 시 미첨부; 내용은 보존만 |
 | A4 | 의도적 **스키마 오류** 1건(예: 필수 `sourceRef` 누락 또는 `schema` 값 오타) | 가져오기 차단, 필드 경로가 포함된 오류 목록 표시(en/ko) |
@@ -279,7 +279,7 @@ Muse 스킬을 GadgetCut 내부로 이식하지 않는다. GadgetCut은 `shorts_
 
 ### 7.1 자동 테스트 계획
 
-- **서비스 단위:** 실제 파일 픽스처(`pilot/01_muse_plan/shorts_plan.json`, `GMKtec K12.json`)로 10씬 매핑·미디어 7+1 매핑·훅 3/CTA 2/썸네일 3/설명 4 보존 검증.
+- **서비스 단위:** 실제 파일 픽스처(`GadgetCutTests/Fixtures/GadgetcutPlan/shorts_plan.json`, `GMKtec K12.json`)로 10씬 매핑·미디어 7+1 매핑·훅 3/CTA 2/썸네일 3/설명 4 보존 검증.
 - **검증 단위:** 스키마 오류(필드 누락·additionalProperties·enum·길이·배열 개수·hook/cta 누락), 게이트 오류(id 불연속/중복, sourceRef 범위 초과, 존재하지 않는 scene 참조, product.name 불일치), 경고 케이스(mediaHint 초과, 알 수 없는 layout 미지원, tension 없음 허용, aiSummary 비트 불일치).
 - **회귀:** 기존 `PickImportServiceTests`(있다면)와 ImportView/AppModel 테스트, 기존 프로젝트 디코딩 하위 호환.
 - **수동 체크:** A2·A3·A9 UI 흐름, 가져온 10씬 프로젝트로 대본 편집·미리보기·TTS·Export 1회 확인.
@@ -302,6 +302,6 @@ Muse 스킬을 GadgetCut 내부로 이식하지 않는다. GadgetCut은 `shorts_
 
 - **역할·워크플로:** `shorts_studio_gadgetcut.md` v2.1 §5(`shorts_plan` 계약)·§8(파일럿 절차·수락 기준).
 - **파일럿 진행·수동 절차·브리지 6항목:** `pilot/PILOT.md`(§2 수동 매핑표, §3 검수, §6 GadgetCut 지원 요구사항).
-- **Muse 생성 규칙·게이트 원문:** `gadget_plan.md` v0.2.
-- **GadgetCut 내부 승인안:** `/Users/lee/Documents/Apps/GadgetCut-07/docs/plans/PLAN_muse_shorts_plan_import.md` v1.0(옵션 B — 최소 브리지 + Pick JSON 옆 자동 감지).
+- **`gadgetcut_plan` 생성 규칙·게이트 원문:** `gadgetcut_plan.md` v0.2.
+- **GadgetCut 내부 승인안:** `/Users/lee/Documents/Apps/GadgetCut-07/docs/plans/PLAN_gadgetcut_plan_shorts_plan_import.md` v1.0(옵션 B — 최소 브리지 + Pick JSON 옆 자동 감지).
 - **GadgetCut 가져오기 정본:** `/Users/lee/Documents/Apps/GadgetCut-07/docs/IMPORT.md`.

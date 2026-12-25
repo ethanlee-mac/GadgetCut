@@ -1,8 +1,8 @@
 import Foundation
 
-// MARK: - Muse shorts_plan.json v1 models
+// MARK: - gadgetcut_plan shorts_plan.json v1 models
 
-/// Minimal, forward-compatible view of a Muse `shorts_plan.json` (v1).
+/// Minimal, forward-compatible view of a gadgetcut_plan `shorts_plan.json` (v1).
 /// Unknown top-level / scene fields are ignored by Codable; fields the bridge
 /// does not require are optional so valid plans with only `schema` + `scenes[]`
 /// still import.
@@ -154,7 +154,7 @@ struct ShortsPlanScene: Codable, Equatable {
 
 // MARK: - ShortsPlanImportService
 
-/// Bridge that imports a Muse `shorts_plan.json` (v1) into a GadgetCut project.
+/// Bridge that imports a gadgetcut_plan `shorts_plan.json` (v1) into a GadgetCut project.
 /// Kept next to `PickImportService` without changing it: Pick JSON v2 stays the
 /// source of product media/metadata, while the plan supplies scenes, variants
 /// and reference copy.
@@ -617,7 +617,7 @@ enum ShortsPlanImportService {
         return try? String(contentsOf: url, encoding: .utf8)
     }
 
-    /// Detects a single Muse plan in the same folder (any `.json` whose
+    /// Detects a single gadgetcut_plan in the same folder (any `.json` whose
     /// top-level `schema` matches v1). Zero or multiple candidates -> nil so
     /// nothing is applied automatically.
     static func detectPlan(in folder: URL) -> URL? {
