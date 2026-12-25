@@ -1,9 +1,9 @@
 import XCTest
 @testable import GadgetCut
 
-// Muse shorts_plan import bridge tests.
+// gadgetcut_plan shorts_plan import bridge tests.
 // Change: adds fixture, validation-gate, mapping, detection, review and AppModel bridge coverage.
-// Impact: fixtures Muse/shorts_plan.json + GMKtec K12.json + plan_check.md; rules docs/plans/PLAN_muse_shorts_plan_import.md §4, docs/REFERENCE_shorts_plan_import.md; exception PickImportService.swift untouched and existing E-MAC-* tests unchanged.
+// Impact: fixtures GadgetcutPlan/shorts_plan.json + GMKtec K12.json + plan_check.md; rules docs/plans/PLAN_gadgetcut_plan_shorts_plan_import.md §4, docs/REFERENCE_shorts_plan_import.md; exception PickImportService.swift untouched and existing E-MAC-* tests unchanged.
 // NEXT: run xcodegen generate + xcodebuild test and fix compile/test failures.
 
 @MainActor
@@ -24,12 +24,12 @@ final class ShortsPlanImportTests: XCTestCase {
 
     // MARK: - Fixture helpers
 
-    private static let museFolder = URL(fileURLWithPath: #filePath)
+    private static let gadgetcutFolder = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
-        .appendingPathComponent("Fixtures/Muse", isDirectory: true)
+        .appendingPathComponent("Fixtures/GadgetcutPlan", isDirectory: true)
 
     private func fixtureURL(_ name: String) -> URL {
-        Self.museFolder.appendingPathComponent(name)
+        Self.gadgetcutFolder.appendingPathComponent(name)
     }
 
     private func fixtureData(_ name: String) throws -> Data {
@@ -746,8 +746,8 @@ final class ShortsPlanImportTests: XCTestCase {
 
         model.openJSON(pickURL)
 
-        XCTAssertEqual(model.pendingMusePlanURL?.standardizedFileURL, planURL.standardizedFileURL)
-        XCTAssertTrue(model.attachMuseReview)
+        XCTAssertEqual(model.pendingGadgetcutPlanURL?.standardizedFileURL, planURL.standardizedFileURL)
+        XCTAssertTrue(model.attachGadgetcutReview)
         XCTAssertEqual(model.project?.title, "Detected")
         XCTAssertEqual(model.project?.scenes.count, 0)
     }
@@ -771,25 +771,25 @@ final class ShortsPlanImportTests: XCTestCase {
 
         model.openJSON(pickURL)
 
-        XCTAssertNil(model.pendingMusePlanURL)
+        XCTAssertNil(model.pendingGadgetcutPlanURL)
         XCTAssertNotNil(model.project)
     }
 
-    func testQueueMusePlanResetsReviewAttachmentAndReportsReviewName() throws {
+    func testQueueGadgetcutPlanResetsReviewAttachmentAndReportsReviewName() throws {
         let planURL = try write(
             #"{"schema":"gadgetcut.shorts_plan.v1","scenes":[{"text":"One"}]}"#,
             to: "queue/plan.json"
         )
         try write("review body", to: "queue/plan_check.md")
         let model = makeModel()
-        model.attachMuseReview = false
+        model.attachGadgetcutReview = false
 
-        model.queueMusePlan(planURL)
+        model.queueGadgetcutPlan(planURL)
 
-        XCTAssertEqual(model.pendingMusePlanURL?.standardizedFileURL, planURL.standardizedFileURL)
-        XCTAssertTrue(model.attachMuseReview)
-        XCTAssertTrue(model.pendingMuseReviewAvailable)
-        XCTAssertEqual(model.pendingMuseReviewName, "plan_check.md")
+        XCTAssertEqual(model.pendingGadgetcutPlanURL?.standardizedFileURL, planURL.standardizedFileURL)
+        XCTAssertTrue(model.attachGadgetcutReview)
+        XCTAssertTrue(model.pendingGadgetcutReviewAvailable)
+        XCTAssertEqual(model.pendingGadgetcutReviewName, "plan_check.md")
     }
 
     func testImportShortsPlanHonorsReviewCheckbox() throws {
@@ -801,12 +801,12 @@ final class ShortsPlanImportTests: XCTestCase {
         try write(review, to: "review-toggle/plan_check.md")
 
         let unchecked = makeModel()
-        unchecked.attachMuseReview = false
+        unchecked.attachGadgetcutReview = false
         unchecked.importShortsPlan(from: planURL)
         XCTAssertNil(unchecked.project?.planReviewText)
 
         let checked = makeModel()
-        checked.attachMuseReview = true
+        checked.attachGadgetcutReview = true
         checked.importShortsPlan(from: planURL)
         XCTAssertEqual(checked.project?.planReviewText, review)
     }
@@ -892,7 +892,7 @@ final class ShortsPlanImportTests: XCTestCase {
         XCTAssertNil(PickImportService.validate(pick).blockingError)
         XCTAssertEqual(PickImportService.makeProduct(from: pick).media.count, 8)
 
-        let detected = ShortsPlanImportService.detectPlan(in: Self.museFolder)
+        let detected = ShortsPlanImportService.detectPlan(in: Self.gadgetcutFolder)
         XCTAssertEqual(detected?.lastPathComponent, "shorts_plan.json")
     }
 }

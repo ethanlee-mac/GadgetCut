@@ -720,7 +720,7 @@ struct Scene: Identifiable, Codable, Equatable {
     var motion: MotionKind = .kenBurns
     var transition: TransitionKind = .crossDissolve
     var isMuted: Bool = false
-    /// Muse shorts_plan reference fields. Optional so Pick JSON projects keep
+    /// gadgetcut_plan shorts_plan reference fields. Optional so Pick JSON projects keep
     /// decoding unchanged; the mapped values live in `role` / `layout`.
     var beat: String?
     var planKind: String?
@@ -1021,7 +1021,7 @@ struct Project: Identifiable, Codable, Equatable {
     /// Language code the narration was translated into ("en" / "ko").
     /// `nil` means the project speaks its original language.
     var translationTarget: String?
-    /// Muse shorts_plan side data kept for reference and manual application.
+    /// gadgetcut_plan shorts_plan side data kept for reference and manual application.
     /// Optional so existing Pick JSON projects decode unchanged.
     var promise: String?
     var planSchema: String?
@@ -1029,7 +1029,7 @@ struct Project: Identifiable, Codable, Equatable {
     var planCTAs: [String]?
     var thumbnailCopy: [String]?
     var descriptionPoints: [String]?
-    /// Muse description points the user chose to include in the export draft.
+    /// gadgetcut_plan description points the user chose to include in the export draft.
     var descriptionDraftPoints: [String]?
     var planReviewText: String?
     /// `product.pickRef` and `product.name` from the imported plan, retained so

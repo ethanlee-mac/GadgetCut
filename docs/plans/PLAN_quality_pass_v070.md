@@ -1,7 +1,7 @@
 # PLAN — v0.7.0 결과물·가져오기 품질 패스
 
 > 상태: 완료 (v0.7.0 · 2026-12-19 전체 테스트 통과·설치 완료) · 날짜: 2026-12-19 · 대상: v0.7.0
-> 변경 1줄: 모든 영상 프레임 하단에 씬 번호·키워드·진행을 묶은 **챕터 레일**을 추가하고, Muse 가져오기 흐름·가져온 프로젝트 내용·관련 UI 문구를 한 번에 정리한다.
+> 변경 1줄: 모든 영상 프레임 하단에 씬 번호·키워드·진행을 묶은 **챕터 레일**을 추가하고, `gadgetcut_plan` 가져오기 흐름·가져온 프로젝트 내용·관련 UI 문구를 한 번에 정리한다.
 > 영향 3줄:
 > - 참조 지점: `GadgetCut/Services/FrameComposer.swift`(하단 레일·안전 영역), `GadgetCut/Views/ImportView.swift`(계획 카드·상태·연결 안내), `GadgetCut/Views/FinishView.swift`(Side 참고 패널·내보내기 안내), `GadgetCut/App/AppModel.swift`(가져오기 상태), `GadgetCut/Resources/*.lproj/Localizable.strings`(en/ko).
 > - 규칙·수치 정본: `PickImportService.swift`·Pick JSON v2·LLM 대본·TTS·Export 동작 불변. `hooks`/`ctas`/`thumbnailCopy`/`descriptionPoints`/리뷰는 계속 **수동 적용만** 하고 자동 덮어쓰기 금지. 버전은 `./tools/version.sh`만 사용하고 `docs/CHANGELOG.md`를 같은 버전으로 갱신한다.
@@ -15,7 +15,7 @@
 3. 가져온 프로젝트 내용이 계획만큼 풍부하게 느껴지지 않는다.
 4. UI·문구·디자인이 결과물의 완성도와 맞지 않는다.
 
-Muse 계획은 씬별 `layout`·`keyword`·`subtitle`·`durationHint`·`mediaHint`를 제공하지만, 일반 Pick JSON은 `ScriptService.localDraft`의 5비트 기본 템플릿을 써서 연출 정보가 적다. 이번 패스는 그 차이를 숨기지 않고, 두 경로 모두에 공통으로 적용되는 하단 구조와 가져오기 안내를 개선한다.
+`gadgetcut_plan` 계획은 씬별 `layout`·`keyword`·`subtitle`·`durationHint`·`mediaHint`를 제공하지만, 일반 Pick JSON은 `ScriptService.localDraft`의 5비트 기본 템플릿을 써서 연출 정보가 적다. 이번 패스는 그 차이를 숨기지 않고, 두 경로 모두에 공통으로 적용되는 하단 구조와 가져오기 안내를 개선한다.
 
 ## 2. 하단 챕터 레일
 
@@ -30,7 +30,7 @@ Muse 계획은 씬별 `layout`·`keyword`·`subtitle`·`durationHint`·`mediaHin
 ## 3. 가져오기 흐름/UX
 
 - 계획 파일이 없을 때와 Pick JSON 연결이 안 됐을 때의 상태를 한 줄로 명확히 표시한다.
-- `Muse 계획 파일 선택…`과 `Pick JSON 연결`의 역할을 구분하고, 계획만 먼저 가져와도 된다는 점을 안내한다.
+- `gadgetcut_plan 선택…`과 `Pick JSON 연결`의 역할을 구분하고, 계획만 먼저 가져와도 된다는 점을 안내한다.
 - 가져오기 후 요약 카드에 씬 수·레이아웃 수·미디어 연결 수·리뷰 첨부 여부를 표시한다.
 - 가져오기 진행 중/완료/실패 상태를 같은 위치에서 보여 주고, 실패 시 기존 프로젝트를 건드리지 않는다는 규칙을 유지한다.
 
