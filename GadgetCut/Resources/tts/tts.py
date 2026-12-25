@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""GadgetCut local TTS daemon (mlx-audio: Qwen3-TTS or VoxCPM2).
+"""GadgetCut local TTS daemon (mlx-audio: Qwen3-TTS).
 
 daemon:  tts.py daemon
 status:  tts.py status
 
-The model path, engine options and reference clip are sent with each request,
+The model path, sampling options and reference clip are sent with each request,
 so the daemon never assumes a directory layout and never writes outside the
-requested output. The engine is inferred from the model's config.json
-(`architecture`), which keeps the Swift side free of mlx-audio internals.
+requested output.
 """
 import contextlib
 import importlib.util
@@ -75,7 +74,6 @@ def cmd_status():
         "mlx_audio_version": ver,
         "engines": {
             "qwen3_tts": has_mlx and module_available("mlx_audio.tts.models.qwen3_tts"),
-            "voxcpm2": has_mlx and module_available("mlx_audio.tts.models.voxcpm2"),
         },
         "models_dir": MODELS_DIR,
         "models": models,
@@ -88,17 +86,6 @@ def resolve_source(model):
         return model
     local = os.path.join(MODELS_DIR, model.replace("/", "__"))
     return local if os.path.isdir(local) else model
-
-
-def read_architecture(path):
-    """Returns the model family from config.json, e.g. 'voxcpm2'."""
-    try:
-        with open(os.path.join(path, "config.json"), encoding="utf-8") as handle:
-            config = json.load(handle)
-    except Exception:
-        return ""
-    value = config.get("architecture") or config.get("model_type") or ""
-    return str(value).strip().lower()
 
 
 def ensure_model(source):
@@ -155,47 +142,16 @@ def qwen_kwargs(req, text):
     return kwargs, {"lang_code": lang_code}
 
 
-def voxcpm2_kwargs(req, text):
-    """VoxCPM2 clones from audio alone and has no language or sampling knobs.
-
-    `instruct` switches to voice-design mode; the reference clip is ignored
-    there so the description is not fighting the cloned timbre.
-    """
-    kwargs = {"text": text}
-    instruct = str(req.get("instruct") or "").strip()
-    if instruct:
-        kwargs["instruct"] = instruct
-    elif req.get("ref_audio"):
-        kwargs["ref_audio"] = req["ref_audio"]
-    steps = int(req.get("inference_steps") or 10)
-    kwargs["inference_timesteps"] = max(1, min(steps, 64))
-    # mlx-audio clamps cfg below 2.0 internally; do it here so the UI and the
-    # cache key agree with what actually runs.
-    kwargs["cfg_value"] = max(2.0, float(req.get("cfg_value") or 2.0))
-    warmup = int(req.get("warmup_patches") or 0)
-    if warmup > 0:
-        kwargs["warmup_patches"] = min(warmup, 8)
-    max_tokens = int(req.get("max_tokens") or 0)
-    if max_tokens > 0:
-        kwargs["max_tokens"] = max_tokens
-    return kwargs, {}
-
-
 def cmd_synth(req):
     try:
         model = req["model"]
         text = req["text"]
         out_path = req["out"]
         source = resolve_source(model)
-        architecture = read_architecture(source)
         loaded = ensure_model(source)
         sample_rate = getattr(loaded, "sample_rate", 24000)
-        if architecture.startswith("voxcpm"):
-            engine = "voxcpm2"
-            kwargs, extra = voxcpm2_kwargs(req, text)
-        else:
-            engine = "qwen3_tts"
-            kwargs, extra = qwen_kwargs(req, text)
+        engine = "qwen3_tts"
+        kwargs, extra = qwen_kwargs(req, text)
         with contextlib.redirect_stdout(sys.stderr):
             results = list(loaded.generate(**kwargs))
         if not results:

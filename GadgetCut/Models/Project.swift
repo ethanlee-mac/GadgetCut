@@ -812,9 +812,9 @@ struct VoiceProfile: Identifiable, Codable, Equatable {
     var refAudioURL: URL { URL(fileURLWithPath: refAudioPath) }
     var refTextURL: URL { URL(fileURLWithPath: refTextPath) }
 
-    /// The audio file still exists. Transcripts are optional (VoxCPM2 ignores
-    /// them, and Qwen can fall back to speaker embedding), so they are checked
-    /// separately by `hasTranscript`.
+    /// The audio file still exists. A transcript can be absent for a profile
+    /// that has not been transcribed yet, so it is checked separately by
+    /// `hasTranscript`.
     var referenceExists: Bool {
         FileManager.default.fileExists(atPath: refAudioPath)
     }

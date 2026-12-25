@@ -316,7 +316,6 @@ struct SettingsView: View {
     private var voiceTab: some View {
         let configuration = app.voiceConfiguration
         let report = TTSService().setupReport(configuration: configuration)
-        let engine = configuration.engine
         return VStack(spacing: 0) {
             Picker("", selection: $voiceSection) {
                 ForEach(VoiceSection.allCases) { section in
@@ -332,12 +331,7 @@ struct SettingsView: View {
             Form {
                 if voiceSection == .engine {
                     Section(app.t("settings.voice.engine")) {
-                Picker(app.t("settings.voice.engineLabel"), selection: binding(\.ttsEngine)) {
-                    ForEach(TTSEngine.allCases) { option in
-                        Text(option.displayName).tag(option)
-                    }
-                }
-                .pickerStyle(.segmented)
+                Text(TTSEngine.qwen.displayName)
                 Text(app.t("settings.voice.engineHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -345,19 +339,15 @@ struct SettingsView: View {
 
             Section(app.t("settings.voice.model")) {
                 pathRow(
-                    title: engine == .voxcpm2
-                        ? app.t("settings.voice.vox.modelPath")
-                        : app.t("settings.voice.modelPath"),
-                    path: engine == .voxcpm2 ? binding(\.ttsVoxModelPath) : binding(\.ttsModelPath),
+                    title: app.t("settings.voice.modelPath"),
+                    path: binding(\.ttsModelPath),
                     chooseDirectory: true,
                     exists: report.resolvedModelPath != nil
                 )
                 if let resolved = report.resolvedModelPath, report.usesFallbackModel {
                     Label(
-                        (engine == .voxcpm2 && app.settingsStore.settings.ttsVoxModelPath.isEmpty
-                            ? app.t("settings.voice.autoResolved")
-                            : app.t("settings.voice.modelFallback")
-                        ).replacingOccurrences(of: "{path}", with: resolved),
+                        app.t("settings.voice.modelFallback")
+                            .replacingOccurrences(of: "{path}", with: resolved),
                         systemImage: "arrow.triangle.branch"
                     )
                     .font(.caption)
@@ -373,14 +363,12 @@ struct SettingsView: View {
                     chooseDirectory: true,
                     exists: report.pythonPath != nil
                 )
-                Text(app.t(engine == .voxcpm2
-                    ? "settings.voice.vox.modelHint"
-                    : "settings.voice.modelHint"))
+                Text(app.t("settings.voice.modelHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            engineOptions(engine)
+            qwenOptionsSection
                 }
 
                 if voiceSection == .library {
@@ -795,16 +783,6 @@ struct SettingsView: View {
 
     // MARK: Engine options
 
-    @ViewBuilder
-    private func engineOptions(_ engine: TTSEngine) -> some View {
-        switch engine {
-        case .qwen:
-            qwenOptionsSection
-        case .voxcpm2:
-            voxOptionsSection
-        }
-    }
-
     private var qwenOptionsSection: some View {
         Section {
             Picker(app.t("settings.voice.qwen.language"), selection: binding(\.qwenLanguage)) {
@@ -868,64 +846,6 @@ struct SettingsView: View {
             Text(app.t("settings.voice.qwen.options"))
         } footer: {
             Text(app.t("settings.voice.qwen.optionsHint"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private var voxOptionsSection: some View {
-        Section {
-            Picker(app.t("settings.voice.vox.steps"), selection: binding(\.voxInferenceSteps)) {
-                ForEach([8, 10, 12, 16, 20, 24], id: \.self) { steps in
-                    Text("\(steps)").tag(steps)
-                }
-            }
-            sliderRow(
-                title: app.t("settings.voice.vox.cfg"),
-                value: binding(\.voxCFG),
-                range: 2.0...4.0,
-                step: 0.1,
-                format: "%.1f"
-            )
-            Stepper(value: binding(\.voxWarmupPatches), in: 0...4) {
-                HStack {
-                    Text(app.t("settings.voice.vox.warmup"))
-                    Spacer()
-                    Text(app.settingsStore.settings.voxWarmupPatches == 0
-                        ? app.t("settings.voice.off")
-                        : "\(app.settingsStore.settings.voxWarmupPatches)")
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Stepper(value: binding(\.voxMaxTokens), in: 0...4096, step: 128) {
-                HStack {
-                    Text(app.t("settings.voice.vox.maxTokens"))
-                    Spacer()
-                    Text(app.settingsStore.settings.voxMaxTokens == 0
-                        ? app.t("settings.voice.auto")
-                        : "\(app.settingsStore.settings.voxMaxTokens)")
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Toggle(app.t("settings.voice.vox.design"), isOn: binding(\.voxVoiceDesignEnabled))
-            if app.settingsStore.settings.voxVoiceDesignEnabled {
-                TextField(
-                    app.t("settings.voice.vox.designPrompt"),
-                    text: binding(\.voxVoiceDesign),
-                    axis: .vertical
-                )
-                .textFieldStyle(.roundedBorder)
-                .lineLimit(2...4)
-                Text(app.t("settings.voice.vox.designHint"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        } header: {
-            Text(app.t("settings.voice.vox.options"))
-        } footer: {
-            Text(app.t("settings.voice.vox.optionsHint"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

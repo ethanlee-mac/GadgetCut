@@ -54,25 +54,30 @@ final class AppSettingsTests: XCTestCase {
         let settings = try JSONDecoder().decode(AppSettings.self, from: json)
 
         XCTAssertEqual(settings.ttsEngine, .qwen)
-        XCTAssertEqual(settings.ttsVoxModelPath, "")
         XCTAssertEqual(settings.qwenLanguage, "app")
         XCTAssertEqual(settings.qwenTemperature, 0.70, accuracy: 0.001)
         XCTAssertEqual(settings.qwenTopP, 0.90, accuracy: 0.001)
         XCTAssertEqual(settings.qwenRepetitionPenalty, 1.5, accuracy: 0.001)
-        XCTAssertEqual(settings.voxInferenceSteps, 10)
-        XCTAssertEqual(settings.voxCFG, 2.0, accuracy: 0.001)
-        XCTAssertFalse(settings.voxVoiceDesignEnabled)
+    }
+
+    /// Settings saved while the removed VoxCPM2 engine was selected must fall
+    /// back to Qwen instead of failing the decode and resetting every setting.
+    func testLegacyVoxEnginePayloadFallsBackToQwen() throws {
+        let json = """
+        {"ttsEngine":"voxcpm2","ttsVoxModelPath":"/tmp/vox","voxInferenceSteps":16,"qwenTopK":40,"llmModel":"glm-test"}
+        """.data(using: .utf8)!
+        let settings = try JSONDecoder().decode(AppSettings.self, from: json)
+
+        XCTAssertEqual(settings.ttsEngine, .qwen)
+        XCTAssertEqual(settings.qwenTopK, 40)
+        XCTAssertEqual(settings.llmModel, "glm-test")
     }
 
     func testEngineOptionsRoundTrip() throws {
         var original = AppSettings()
-        original.ttsEngine = .voxcpm2
-        original.ttsVoxModelPath = "/tmp/vox"
-        original.voxInferenceSteps = 16
-        original.voxCFG = 2.4
-        original.voxVoiceDesignEnabled = true
-        original.voxVoiceDesign = "차분한 남성 리뷰어"
+        original.ttsEngine = .qwen
         original.qwenTopK = 40
+        original.qwenTemperature = 0.85
 
         let decoded = try JSONDecoder().decode(
             AppSettings.self,

@@ -1,5 +1,15 @@
 # CHANGELOG — GadgetCut
 
+## 2026-12-25 — VoxCPM2 엔진 제거
+
+### 변경
+- **VoxCPM2 제거**: 불용 모델 정리로 `VoxCPM2-8bit-MLX` 모델을 삭제하면서 GadgetCut의 VoxCPM2 엔진(`TTSEngine.voxcpm2`), Vox 전용 옵션·모델 탐색·캐시 prefix(`vox-`), 설정 UI 세그먼트·옵션 섹션, 사이드카 분기(`tts.py`), 검증 스크립트·테스트·현행 문서·랜딩을 정리했다. 로컬 TTS 엔진은 Qwen3-TTS 1.7B 단일이다.
+- **설정 호환**: 이전에 `ttsEngine: "voxcpm2"`로 저장된 설정은 전체 디코드 실패 없이 Qwen으로 폴백한다.
+
+### 검증
+- 전체 테스트 461개 실행·2 스킵·0 실패.
+- `tools/verify/tts_engines.py`: status `{"qwen3_tts": true}`, qwen 합성 통과(3.68초 오디오, 샘플레이트 24000).
+
 ## 2026-12-25 — v0.7.5 gadgetcut_plan 스킬 명칭 전환
 
 ### 변경

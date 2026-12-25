@@ -1371,12 +1371,6 @@ struct FinishView: View {
                 let message: String
                 if result.usedFallback {
                     message = String(format: model.t("finish.voice.status.say"), duration)
-                } else if result.engine == .voxcpm2 {
-                    message = String(
-                        format: model.t("finish.voice.status.vox"),
-                        duration,
-                        String(format: "%.1fs", wall)
-                    )
                 } else {
                     message = String(
                         format: model.t("finish.voice.status.qwen"),
