@@ -138,13 +138,13 @@
   - **모델 선택**: 스크립트 탭의 `모델 불러오기`가 OpenAI 호환 `/models`(Ollama `models` 형식도 허용)를 조회해 메뉴에서 고른다. Zen Free Proxy `http://192.168.190.208:8791/v1`에서 Bearer 토큰으로 12개 모델을 확인했고, 현재 `glm-5.3-flash-free`가 목록에 포함된다.
   - 검증: `PronunciationTests` 8, `LLMModelCatalogTests` 6, `VoiceReferenceStoreTests` 3, `AppSettingsTests` 5, `TTSServiceTests` 5(대본 읽기 2 추가). 실앱 AX로 `음성 설정 확인` 실행 → Qwen 3.44초, 역전사 `안녕하세요. 가젠트 컷 목소리 테스트입니다.`로 문장·고유명사 복원 확인. `가제트 컷` 기본값은 직접 합성 3회 연속 `가제트 컷`으로 역전사됐다. Debug 빌드·서명 설치 성공. 전체 테스트는 `LocalizationTests`의 파일 open에서 환경적으로 멈춰 대상 테스트만 실행했고, TTS·사전·설정 18개는 모두 통과했다. **2026-11-14 사용자 청취 확인 완료.**
 
-- [~] **T-044** TTS 엔진 선택(VoxCPM2)·엔진별 옵션·속도 적용·적용 음성 미리듣기
-  - `TTSEngine`(qwen/voxcpm2)을 추가하고 기본은 기존 Qwen3-TTS로 유지한다. 설정 > 음성의 세그먼트에서 VoxCPM2-8bit를 선택하면 `config.json`의 `architecture: voxcpm2`와 가중치를 확인해 같은 앱 소유 venv에서 실행한다. 모델 경로가 비어 있으면 `~/Library/Application Support/GadgetCut/tts/models` → `~/Documents/Files/TTS-MLX-Audio-Models` → `~/Documents/Files`를 자동 탐색한다.
-  - Qwen 옵션 전체 노출: 언어(app/auto/korean/english), temperature 0.10~1.20, top-p 0.50~1.00, top-k 0~200, repetition penalty 1.0~2.0, 최대 토큰 0~4096. Vox 옵션 전체 노출: 디퓨전 스텝 8/10/12/16/20/24, CFG 2.0~4.0, 워밍업 패치 0~4, 최대 토큰, 설명으로 음성 디자인 토글·설명문. 엔진별 섹션만 표시한다.
-  - 속도 슬라이더를 실제 합성에 연결했다. 두 신경망 엔진 모두 합성 후 `AVAudioUnitTimePitch`로 피치를 유지하며 0.80~1.20×를 적용하고, 입력 프레임 비례로 정확히 자른다(꼬리 무음 제거). `say` 폴백은 기존 rate 방식을 유지한다.
-  - 캐시 키를 `tts-v4`로 올리고 엔진·레퍼런스 파일 지문·언어·속도·발음 사전·엔진별 옵션(temperature/top_p/top_k/repetition_penalty/max_tokens/inference_steps/cfg_value/warmup_patches/instruct)을 포함한다. 파일 prefix는 `qwen-`/`vox-`/`say-`.
-  - 설정 > 음성의 녹음 줄에 `적용된 음성 들어보기`를 추가했다. 현재 엔진·옵션으로 `읽을 대본`을 합성해 바로 재생하며, 진행/성공(RTF·소요 시간)/실패를 같은 줄에 표시한다. 레퍼런스가 없거나 녹음 중이면 비활성화한다.
-  - 검증: 사이드카 `tools/verify/tts_engines.py` — status `{"qwen3_tts": true, "voxcpm2": true}`, qwen·vox 클론·vox 디자인 합성/역전사 통과. `TTSServiceTests`·`AppSettingsTests` 18개 통과(엔진 판정·Vox 대본 선택·캐시 분리·옵션 격리·속도 0.80/1.25×). Debug 서명 빌드·`~/Applications` 설치 성공. Vox 실측 48kHz, 10스텝 RTF 0.73~0.97, RSS 3.5GB(Qwen 4.8GB). **사용자 청취에서 두 엔진의 음색·숫자 발음 차이 확인(기본 Qwen 유지).**
+- [x] **T-044** Qwen3-TTS 옵션·발화 속도 적용·적용 음성 미리듣기
+  - `TTSEngine`은 Qwen3-TTS 단일 엔진이다. 모델 경로가 비어 있으면 `~/Library/Application Support/GadgetCut/tts/models` → `~/Documents/Files/TTS-MLX-Audio-Models` → `~/Documents/Files`를 자동 탐색한다. 2026-12-25 불용 모델 정리로 VoxCPM2 엔진·옵션·문서를 제거했고, 저장된 `ttsEngine: "voxcpm2"` 설정은 Qwen으로 폴백한다.
+  - Qwen 옵션 전체 노출: 언어(app/auto/korean/english), temperature 0.10~1.20, top-p 0.50~1.00, top-k 0~200, repetition penalty 1.0~2.0, 최대 토큰 0~4096.
+  - 속도 슬라이더를 실제 합성에 연결했다. Qwen3-TTS 합성 후 `AVAudioUnitTimePitch`로 피치를 유지하며 0.80~1.20×를 적용하고, 입력 프레임 비례로 정확히 자른다(꼬리 무음 제거). `say` 폴백은 기존 rate 방식을 유지한다.
+  - 캐시 키 `tts-v4`에 레퍼런스 파일 지문·언어·속도·발음 사전·Qwen 옵션(temperature/top_p/top_k/repetition_penalty/max_tokens)을 포함한다. 파일 prefix는 `qwen-`/`say-`.
+  - 설정 > 음성의 녹음 줄에 `적용된 음성 들어보기`를 추가했다. 현재 옵션으로 `읽을 대본`을 합성해 바로 재생하며, 진행/성공(RTF·소요 시간)/실패를 같은 줄에 표시한다. 레퍼런스가 없거나 녹음 중이면 비활성화한다.
+  - 검증(2026-12-25 VoxCPM2 제거 후): 전체 테스트 461개 실행·2 스킵·0 실패, `tools/verify/tts_engines.py` status `{"qwen3_tts": true}`·qwen 합성 통과(3.68초, 24kHz). 실측 Qwen RSS 4.8GB. 사용자 청취 확인 완료.
   - 남은 확인: 새 `적용된 음성 들어보기` 버튼의 실앱 재생은 사용자 확인 대기.
 
 - [~] **T-045** 구성 편집: 이미지 크기·영상 시작점·장면 단위 재생·모델 표시

@@ -30,7 +30,7 @@
 - Pick JSON v2 가져오기, 이미지·영상 다운로드/캐시
 - 앱 내 WKWebView 상품 링크 추출
 - 대본 생성·수정, 장면 카드 편집, 장면 단위 재작성
-- 로컬 TTS(Qwen3-TTS 1.7B 기본 + VoxCPM2-8bit 선택, 둘 다 내 목소리 레퍼런스 사용), 문장별 합성/캐시, 발화 속도 0.80~1.20×
+- 로컬 TTS(Qwen3-TTS 1.7B + 내 목소리 레퍼런스 사용), 문장별 합성/캐시, 발화 속도 0.80~1.20×
 - 대본 번역·더빙(원문 보관·복원)
 - 자막 스타일·위치 편집(프리뷰 드래그, 비율별 저장), 세이프 존 가이드
 - 인트로/아웃트로, BGM·자동 덕킹, Openverse CC0/PD 음원 카탈로그
@@ -244,17 +244,17 @@ Pick JSON → 검증 → Product → 미디어 다운로드/프로브
 
 ## 9. TTS / LLM
 ### 9.1 TTS (로컬)
-- 엔진: 기본 **Qwen3-TTS 1.7B**, 선택 **VoxCPM2-8bit**. `TTSEngine`이 `config.json`의 `architecture`(`qwen3_tts`/`voxcpm2`)로 모델을 판정하며, 두 엔진 모두 같은 앱 소유 venv에서 실행한다. Qwen은 `ref.txt` 대본이 필수, Vox는 오디오만으로 클론한다.
-- 모델: 기본 `~/Library/Application Support/GadgetCut/tts/models`를 스캔하고, 사용자가 지정한 모델 폴더(예: `~/Documents/Files/TTS-MLX-Audio-Models/Qwen3-TTS-12Hz-1.7B-Base-MLX`, `.../VoxCPM2-8bit-MLX`)를 읽기 전용으로 참조한다. Vox 경로가 비어 있으면 앱 모델 폴더 → `~/Documents/Files/TTS-MLX-Audio-Models` → `~/Documents/Files`를 자동 탐색한다. 앱 번들·복사 없음.
+- 엔진: **Qwen3-TTS 1.7B** 단일. 앱 소유 venv에서 실행하고 `ref.txt` 대본이 필수다.
+- 모델: 기본 `~/Library/Application Support/GadgetCut/tts/models`를 스캔하고, 사용자가 지정한 모델 폴더(예: `~/Documents/Files/TTS-MLX-Audio-Models/Qwen3-TTS-12Hz-1.7B-Base-MLX`)를 읽기 전용으로 참조한다. 모델 경로가 비어 있으면 앱 모델 폴더 → `~/Documents/Files/TTS-MLX-Audio-Models` → `~/Documents/Files`를 자동 탐색한다. 앱 번들·복사 없음.
 - 런타임: 앱 소유 venv `~/Library/Application Support/GadgetCut/tts/venv` (mlx-audio 0.6.5 핀). 다른 앱의 venv·모델은 사용하지 않는다.
 - 목소리: `~/Library/Application Support/GadgetCut/tts/voice-ref/ref.wav`+`ref.txt`. 설정 > 음성에서 3~20초(권장 5~15초)를 직접 녹음·재생·교체하며 외부에서 복사하지 않는다. 녹음 줄의 `적용된 음성 들어보기`는 현재 엔진·옵션으로 `읽을 대본`을 합성해 바로 재생한다.
-- 프로토콜: 1줄 1JSON (`synth`/`status`/`bye`), stdout 진행 로그. `architecture`에 따라 Qwen/VoxCPM2로 분기한다. `language` 표시값은 사이드카에서 `lang_code=korean/english`로 매핑한다. `ref_text`는 대본 **내용**을 보내고, 경로가 오면 사이드카가 파일을 읽어 변환한다(경로 문자열을 대본으로 쓰면 합성이 깨진다).
-- 엔진 옵션: Qwen은 언어(app/auto/korean/english)·temperature 0.10~1.20·top-p·top-k·repetition penalty·최대 토큰, Vox는 디퓨전 스텝(8~24)·CFG 2.0~4.0·워밍업 패치·최대 토큰·음성 디자인(instruct)을 설정에서 노출한다. 엔진별 섹션만 표시한다.
+- 프로토콜: 1줄 1JSON (`synth`/`status`/`bye`), stdout 진행 로그. `language` 표시값은 사이드카에서 `lang_code=korean/english`로 매핑한다. `ref_text`는 대본 **내용**을 보내고, 경로가 오면 사이드카가 파일을 읽어 변환한다(경로 문자열을 대본으로 쓰면 합성이 깨진다).
+- 엔진 옵션: Qwen은 언어(app/auto/korean/english)·temperature 0.10~1.20·top-p·top-k·repetition penalty·최대 토큰을 설정에서 노출한다.
 - 속도: 두 신경망 엔진 모두 합성 후 `AVAudioUnitTimePitch`로 피치를 유지하며 0.80~1.20×를 적용하고 입력 프레임 비례로 정확히 자른다. `say` 폴백만 기존 rate 방식을 쓴다.
-- 캐시 키: `sha256(tts-v4|engine|text|model|refAudioPath|refAudioSize-mtime|refTextPath|refTextSize-mtime|language|speed|dictionary|engineOptions)`. `engineOptions`는 Qwen(temperature·top_p·top_k·repetition_penalty·max_tokens) 또는 Vox(inference_steps·cfg_value·warmup_patches·max_tokens·instruct)다. 재합성은 문장 단위, 파일 prefix는 `qwen-`/`vox-`/`say-`.
+- 캐시 키: `sha256(tts-v4|engine|text|model|refAudioPath|refAudioSize-mtime|refTextPath|refTextSize-mtime|language|speed|dictionary|engineOptions)`. `engineOptions`는 Qwen(temperature·top_p·top_k·repetition_penalty·max_tokens)이다. 재합성은 문장 단위, 파일 prefix는 `qwen-`/`say-`.
 - 한국어 정규화: 숫자·단위·가격, 편집 가능한 브랜드 발음 사전(TTS 입력에만 적용, 자막 원문 유지). 기본 `가젯컷`→`가제트 컷`, 사전 기본값 버전으로 기존 저장값을 1회 마이그레이션.
 - 폴백: 모델/venv 없으면 macOS `say`(Yuna). UI에 "폴백 음성" 배지 + 로그.
-- 품질 가드: Qwen temperature 0.70·top_p 0.90·repetition_penalty 1.5, 길이가 문자 수 대비 비정상이면 0.45로 1회 재시도. Vox는 48kHz 출력, 실측 10스텝 RTF 0.73~0.97·RSS 3.5GB(Qwen 4.8GB).
+- 품질 가드: Qwen temperature 0.70·top_p 0.90·repetition_penalty 1.5, 길이가 문자 수 대비 비정상이면 0.45로 1회 재시도. 실측 RSS 4.8GB.
 - P0 측정: RTF, 10문장 발음 샘플, 메모리, 첫 문장 지연.
 
 ### 9.2 LLM

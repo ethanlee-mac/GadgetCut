@@ -34,37 +34,25 @@ actor TTSClient {
         let topK: Int?
         let repetitionPenalty: Double?
         let maxTokens: Int?
-        let inferenceSteps: Int?
-        let cfgValue: Double?
-        let warmupPatches: Int?
-        let instruct: String?
 
         enum CodingKeys: String, CodingKey {
-            case cmd, engine, model, text, out, language, temperature, instruct
+            case cmd, engine, model, text, out, language, temperature
             case refAudio = "ref_audio"
             case refText = "ref_text"
             case topP = "top_p"
             case topK = "top_k"
             case repetitionPenalty = "repetition_penalty"
             case maxTokens = "max_tokens"
-            case inferenceSteps = "inference_steps"
-            case cfgValue = "cfg_value"
-            case warmupPatches = "warmup_patches"
         }
     }
 
-    /// Engine-specific sampling/generation options. Only the fields that the
-    /// selected engine actually understands are non-nil.
+    /// Qwen3-TTS sampling options. Nil fields are omitted from the request.
     struct Options {
         var temperature: Double? = nil
         var topP: Double? = nil
         var topK: Int? = nil
         var repetitionPenalty: Double? = nil
         var maxTokens: Int? = nil
-        var inferenceSteps: Int? = nil
-        var cfgValue: Double? = nil
-        var warmupPatches: Int? = nil
-        var instruct: String? = nil
     }
 
     enum ClientError: LocalizedError {
@@ -180,11 +168,7 @@ actor TTSClient {
             topP: options.topP,
             topK: options.topK,
             repetitionPenalty: options.repetitionPenalty,
-            maxTokens: options.maxTokens,
-            inferenceSteps: options.inferenceSteps,
-            cfgValue: options.cfgValue,
-            warmupPatches: options.warmupPatches,
-            instruct: options.instruct
+            maxTokens: options.maxTokens
         )
         let data = try JSONEncoder().encode(request)
         guard var line = String(data: data, encoding: .utf8) else {

@@ -15,20 +15,17 @@ import Foundation
 actor TTSService {
     enum Engine: String {
         case qwen
-        case voxcpm2
         case system
 
         init(_ engine: TTSEngine) {
             switch engine {
             case .qwen: self = .qwen
-            case .voxcpm2: self = .voxcpm2
             }
         }
 
         var displayName: String {
             switch self {
             case .qwen: return TTSEngine.qwen.displayName
-            case .voxcpm2: return TTSEngine.voxcpm2.displayName
             case .system: return "macOS say"
             }
         }
@@ -50,35 +47,9 @@ actor TTSService {
         }
     }
 
-    struct VoxOptions {
-        static let defaultInferenceSteps = 10
-        static let defaultCFG = 2.0
-
-        var inferenceSteps: Int = defaultInferenceSteps
-        var cfgValue: Double = defaultCFG
-        var warmupPatches: Int = 0
-        var maxTokens: Int = 0
-        var voiceDesignEnabled: Bool = false
-        var voiceDesign: String = ""
-
-        var instruction: String? {
-            guard voiceDesignEnabled else { return nil }
-            let trimmed = voiceDesign.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : trimmed
-        }
-
-        var cacheToken: String {
-            ["\(inferenceSteps)", String(format: "%.2f", cfgValue), "\(warmupPatches)",
-             "\(maxTokens)", instruction ?? "clone"]
-                .joined(separator: ",")
-        }
-    }
-
     struct Configuration {
         var engine: TTSEngine = .qwen
         var modelPath: String
-        /// Empty means "scan the known folders" for a VoxCPM2 model.
-        var voxModelPath: String = ""
         var venvPath: String
         var refAudioPath: String
         var refTextPath: String
@@ -89,15 +60,6 @@ actor TTSService {
         var pronunciationEntries: [PronunciationEntry] = PronunciationDictionary.defaults
         var normalizationRules: SpeechTextNormalizer.Rules = .default
         var qwen: QwenOptions = QwenOptions()
-        var vox: VoxOptions = VoxOptions()
-
-        /// Empty config path means "find the model in the known folders".
-        func modelPath(for engine: TTSEngine) -> String {
-            switch engine {
-            case .qwen: return modelPath
-            case .voxcpm2: return voxModelPath
-            }
-        }
 
         /// Qwen wants a language code; the UI may say "follow the app".
         var resolvedQwenLanguage: String {
@@ -126,7 +88,6 @@ actor TTSService {
         return Configuration(
             engine: settings.ttsEngine,
             modelPath: settings.ttsModelPath,
-            voxModelPath: settings.ttsVoxModelPath,
             venvPath: settings.ttsVenvPath,
             refAudioPath: profile?.refAudioPath ?? settings.voiceRefPath,
             refTextPath: profile?.refTextPath ?? settings.voiceRefTextPath,
@@ -143,14 +104,6 @@ actor TTSService {
                 topK: settings.qwenTopK,
                 repetitionPenalty: settings.qwenRepetitionPenalty,
                 maxTokens: settings.qwenMaxTokens
-            ),
-            vox: VoxOptions(
-                inferenceSteps: settings.voxInferenceSteps,
-                cfgValue: settings.voxCFG,
-                warmupPatches: settings.voxWarmupPatches,
-                maxTokens: settings.voxMaxTokens,
-                voiceDesignEnabled: settings.voxVoiceDesignEnabled,
-                voiceDesign: settings.voxVoiceDesign
             )
         )
     }
@@ -321,7 +274,7 @@ actor TTSService {
         let engine = configuration.engine
         let refTextReady = !engine.requiresReferenceTranscript
             || Self.referenceText(at: configuration.refTextPath) != nil
-        if let model = resolveModel(for: engine, configured: configuration.modelPath(for: engine)),
+        if let model = resolveModel(for: engine, configured: configuration.modelPath),
            let python = resolvePython(configured: configuration.venvPath),
            let script = sidecarScript(),
            FileManager.default.fileExists(atPath: configuration.refAudioPath),
@@ -375,8 +328,8 @@ actor TTSService {
         let engine = configuration.engine
         return SetupReport(
             engine: engine,
-            configuredModelPath: configuration.modelPath(for: engine),
-            resolvedModelPath: resolveModel(for: engine, configured: configuration.modelPath(for: engine)),
+            configuredModelPath: configuration.modelPath,
+            resolvedModelPath: resolveModel(for: engine, configured: configuration.modelPath),
             pythonPath: resolvePython(configured: configuration.venvPath),
             scriptPath: sidecarScript(),
             refAudioPath: configuration.refAudioPath,
@@ -414,7 +367,7 @@ actor TTSService {
         // made a healthy engine look like a perf regression.
         let isColdStart = firstRequest
         let started = Date()
-        let options = Self.clientOptions(engine: engine, configuration: configuration)
+        let options = Self.clientOptions(configuration: configuration)
         var final: Result?
         var retried = false
         for attempt in 0..<2 {
@@ -498,29 +451,16 @@ actor TTSService {
         return final
     }
 
-    /// Only the selected engine's parameters are sent, so a stale option for
-    /// the other engine can never leak into synthesis or the cache key.
-    nonisolated static func clientOptions(engine: TTSEngine, configuration: Configuration) -> TTSClient.Options {
-        switch engine {
-        case .qwen:
-            let qwen = configuration.qwen
-            return TTSClient.Options(
-                temperature: qwen.temperature,
-                topP: qwen.topP,
-                topK: qwen.topK > 0 ? qwen.topK : nil,
-                repetitionPenalty: qwen.repetitionPenalty,
-                maxTokens: qwen.maxTokens > 0 ? qwen.maxTokens : nil
-            )
-        case .voxcpm2:
-            let vox = configuration.vox
-            return TTSClient.Options(
-                maxTokens: vox.maxTokens > 0 ? vox.maxTokens : nil,
-                inferenceSteps: vox.inferenceSteps,
-                cfgValue: vox.cfgValue,
-                warmupPatches: vox.warmupPatches > 0 ? vox.warmupPatches : nil,
-                instruct: vox.instruction
-            )
-        }
+    /// Maps the Qwen3-TTS sampling options onto a sidecar request.
+    nonisolated static func clientOptions(configuration: Configuration) -> TTSClient.Options {
+        let qwen = configuration.qwen
+        return TTSClient.Options(
+            temperature: qwen.temperature,
+            topP: qwen.topP,
+            topK: qwen.topK > 0 ? qwen.topK : nil,
+            repetitionPenalty: qwen.repetitionPenalty,
+            maxTokens: qwen.maxTokens > 0 ? qwen.maxTokens : nil
+        )
     }
 
     /// The model wants the transcript itself, not the transcript's file path.
@@ -730,8 +670,6 @@ actor TTSService {
     }
 
     /// Qwen3-TTS needs config.json, weights and the speech tokenizer folder.
-    /// VoxCPM2 keeps its audio VAE inside the weights, so the architecture
-    /// string in config.json is what identifies it.
     nonisolated static func isUsableModel(at path: String, engine: TTSEngine) -> Bool {
         let manager = FileManager.default
         guard manager.fileExists(atPath: path + "/config.json") else { return false }
@@ -741,26 +679,13 @@ actor TTSService {
         switch engine {
         case .qwen:
             return manager.fileExists(atPath: path + "/speech_tokenizer")
-        case .voxcpm2:
-            return modelArchitecture(at: path) == "voxcpm2"
         }
-    }
-
-    /// Reads `architecture` (or the older `model_type`) without a full JSON
-    /// decoder; the value is metadata, not model state.
-    nonisolated static func modelArchitecture(at path: String) -> String? {
-        guard let data = FileManager.default.contents(atPath: path + "/config.json"),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return nil
-        }
-        let value = (object["architecture"] as? String) ?? (object["model_type"] as? String)
-        return value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     nonisolated func cacheKey(text: String, configuration: Configuration, forceFallback: Bool = false) -> String {
         let engine = configuration.engine
-        let model = resolveModel(for: engine, configured: configuration.modelPath(for: engine))
-            ?? configuration.modelPath(for: engine)
+        let model = resolveModel(for: engine, configured: configuration.modelPath)
+            ?? configuration.modelPath
         let stamp = Self.fileStamp(at: configuration.refAudioPath)
         let textStamp = Self.fileStamp(at: configuration.refTextPath)
         let fallback = forceFallback || resolvePython(configured: configuration.venvPath) == nil
@@ -769,11 +694,7 @@ actor TTSService {
                 .map { "\($0.source)=\($0.spoken)" }
                 .joined(separator: ";")
             : "off"
-        let options: String
-        switch engine {
-        case .qwen: options = configuration.qwen.cacheToken
-        case .voxcpm2: options = configuration.vox.cacheToken
-        }
+        let options = configuration.qwen.cacheToken
         let raw = [
             "tts-v4", fallback ? "say" : engine.rawValue, text, model,
             configuration.refAudioPath, stamp,
@@ -782,12 +703,7 @@ actor TTSService {
             configuration.normalizationRules.cacheToken, options
         ].joined(separator: "|")
         let digest = SHA256.hash(data: Data(raw.utf8))
-        let prefix: String
-        if fallback {
-            prefix = "say-"
-        } else {
-            prefix = engine == .voxcpm2 ? "vox-" : "qwen-"
-        }
+        let prefix = fallback ? "say-" : "qwen-"
         return prefix + digest.map { String(format: "%02x", $0) }.joined()
     }
 
@@ -801,8 +717,7 @@ actor TTSService {
     }
 
     private nonisolated static func engine(for cacheKey: String) -> Engine {
-        if cacheKey.hasPrefix("say-") { return .system }
-        return cacheKey.hasPrefix("vox-") ? .voxcpm2 : .qwen
+        cacheKey.hasPrefix("say-") ? .system : .qwen
     }
 
     // MARK: Audio conversion
@@ -864,9 +779,8 @@ actor TTSService {
 
     /// Time-stretches a file in place with the pitch preserved.
     ///
-    /// Neither engine applies the Settings speed itself (Qwen3-TTS documents
-    /// `speed` as unsupported; VoxCPM2 has no such parameter), so one
-    /// post-process keeps the slider honest for both.
+    /// Qwen3-TTS documents `speed` as unsupported, so this post-process keeps
+    /// the Settings speed slider honest.
     @discardableResult
     static func applySpeed(to url: URL, factor: Double) throws -> Double {
         guard factor > 0.01, abs(factor - 1.0) > 0.001 else {

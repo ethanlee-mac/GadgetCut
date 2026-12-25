@@ -6,7 +6,7 @@ Turn a product JSON into a narrated gadget video on macOS — with your own clon
 
 [한국어](README.ko.md) · [Landing page](https://ethanlee-mac.github.io/GadgetCut/) · [Download v0.7.5](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.7.5)
 
-> **Status: v0.7.5.** The full pipeline works end to end on macOS: import → script → voice → preview → 16:9/9:16 export. Pick JSON v2 import, optional `gadgetcut_plan` `shorts_plan.json` plan import, local Qwen3-TTS / VoxCPM2 narration, shopping templates, informational layouts, the thumbnail studio, transition SFX, the chapter rail, and the View product button are in. Remaining items are tracked in [TODO](docs/TODO.md); see [CHANGELOG](docs/CHANGELOG.md) for the full history.
+> **Status: v0.7.5.** The full pipeline works end to end on macOS: import → script → voice → preview → 16:9/9:16 export. Pick JSON v2 import, optional `gadgetcut_plan` `shorts_plan.json` plan import, local Qwen3-TTS narration, shopping templates, informational layouts, the thumbnail studio, transition SFX, the chapter rail, and the View product button are in. Remaining items are tracked in [TODO](docs/TODO.md); see [CHANGELOG](docs/CHANGELOG.md) for the full history.
 
 ## Features
 
@@ -17,7 +17,7 @@ Turn a product JSON into a narrated gadget video on macOS — with your own clon
 - Assemble a Top N roundup from 2–10 product JSONs, one project per ranking
 - Generate a scene-based script with an OpenAI-compatible provider
 - Translate and dub the script (the original wording is kept and restorable)
-- Synthesize narration locally with Qwen3-TTS or VoxCPM2 and your own voice reference
+- Synthesize narration locally with Qwen3-TTS and your own voice reference
 - Edit sentences, scene order, media, and duration — no timeline UI required
 - Style captions and drag them directly on the preview (16:9 and 9:16 separately)
 - Toggle a safe-zone guide in the preview and set its inset (2–12 %) in Settings
@@ -36,7 +36,7 @@ Turn a product JSON into a narrated gadget video on macOS — with your own clon
 
 GadgetCut does not bundle external engines or models. Set them up once; every project reuses them.
 
-1. **Voice module (required for local narration).** Prepare the local TTS runtime in GadgetCut's own Python environment (`~/Library/Application Support/GadgetCut/tts/venv`): install MLX-Audio plus [Qwen3-TTS 12Hz 1.7B Base (bf16, MLX)](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16) — the voice model used in the demo videos — or VoxCPM2-8bit. The app auto-detects common paths, and you can set the model, venv, and ffmpeg paths manually in Settings. Record or replace a 3–20 second voice reference (5–15 s recommended) in Settings → Voice; the demo videos use the creator's own recorded voice. macOS `say` is available as a fallback voice without cloning.
+1. **Voice module (required for local narration).** Prepare the local TTS runtime in GadgetCut's own Python environment (`~/Library/Application Support/GadgetCut/tts/venv`): install MLX-Audio plus [Qwen3-TTS 12Hz 1.7B Base (bf16, MLX)](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16) — the voice model used in the demo videos. The app auto-detects common paths, and you can set the model, venv, and ffmpeg paths manually in Settings. Record or replace a 3–20 second voice reference (5–15 s recommended) in Settings → Voice; the demo videos use the creator's own recorded voice. macOS `say` is available as a fallback voice without cloning.
 2. **AI provider (required for script generation).** In Settings → Script, connect any OpenAI-compatible provider: base URL, model name, and API key. The key is stored in Keychain and masked in logs and the debug panel.
 3. **Product JSON / gadgetcut_plan.** Pick JSON v2 is required. A `gadgetcut_plan` `shorts_plan.json` plan is optional — the app works without `gadgetcut_plan` or the browser userscript. Sample Pick JSONs, the [`gadgetcut_plan` skill](https://ethanlee-mac.github.io/GadgetCut/downloads/gadgetcut_plan.md), and the [Pick JSON browser userscript](https://ethanlee-mac.github.io/GadgetCut/downloads/gadgetmaker-pick.user.js) are available on the [landing page](https://ethanlee-mac.github.io/GadgetCut/).
 4. **Start a project.** Import the JSON (and optionally attach a plan), then generate the script, voice, preview, and export.
@@ -52,7 +52,7 @@ GadgetCut does not bundle external engines or models. Set them up once; every pr
 
 - macOS 26 or later, Apple Silicon
 - Xcode 26+ (build)
-- Optional external engines (not bundled): MLX-Audio + Qwen3-TTS 1.7B or VoxCPM2-8bit for local voice cloning; ffmpeg; an OpenAI-compatible provider
+- Optional external engines (not bundled): MLX-Audio + Qwen3-TTS 1.7B for local voice cloning; ffmpeg; an OpenAI-compatible provider
 
 ## Download
 

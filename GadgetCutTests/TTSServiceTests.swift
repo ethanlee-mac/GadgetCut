@@ -72,74 +72,31 @@ final class TTSServiceTests: XCTestCase {
 
     // MARK: Engines
 
-    func testVoxModelIsDetectedByArchitectureWithoutSpeechTokenizer() throws {
-        let model = try makeVoxModel()
-        let venv = try makeVenv(executable: true)
-        let report = TTSService().setupReport(
-            configuration: configuration(
-                model: root.appendingPathComponent("unused"),
-                voxModel: model,
-                venv: venv,
-                refAudio: try makeFile("ref.wav"),
-                refText: try makeFile("ref.txt"),
-                engine: .voxcpm2
-            )
-        )
-
-        XCTAssertEqual(report.engine, .voxcpm2)
-        XCTAssertEqual(report.resolvedModelPath, model.path)
-        XCTAssertTrue(report.isReady)
-        XCTAssertTrue(report.missingKeys.isEmpty)
+    func testQwenRequiresSpeechTokenizer() throws {
+        let incomplete = try makeModel(complete: false)
+        XCTAssertFalse(TTSService.isUsableModel(at: incomplete.path, engine: .qwen))
+        let complete = try makeModel(complete: true)
+        XCTAssertTrue(TTSService.isUsableModel(at: complete.path, engine: .qwen))
     }
 
-    func testQwenStillRequiresSpeechTokenizer() throws {
-        let model = try makeVoxModel()
-        XCTAssertFalse(TTSService.isUsableModel(at: model.path, engine: .qwen))
-        XCTAssertTrue(TTSService.isUsableModel(at: model.path, engine: .voxcpm2))
-    }
-
-    func testVoxDoesNotRequireReferenceTranscript() throws {
-        let model = try makeVoxModel()
-        let report = TTSService().setupReport(
-            configuration: configuration(
-                model: root.appendingPathComponent("unused"),
-                voxModel: model,
-                venv: try makeVenv(executable: true),
-                refAudio: try makeFile("ref.wav"),
-                refText: root.appendingPathComponent("missing.txt"),
-                engine: .voxcpm2
-            )
-        )
-
-        XCTAssertFalse(report.refTextExists)
-        XCTAssertFalse(report.refTextRequired)
-        XCTAssertTrue(report.isReady)
-        XCTAssertFalse(report.missingKeys.contains("refText"))
-    }
-
-    func testCacheKeySeparatesEnginesAndVoxOptions() throws {
-        let model = try makeVoxModel()
-        var vox = configuration(
-            model: root.appendingPathComponent("unused"),
-            voxModel: model,
+    func testCacheKeyUsesQwenPrefixAndSeparatesOptions() throws {
+        let model = try makeModel(complete: true)
+        var configuration = configuration(
+            model: model,
             venv: try makeVenv(executable: true),
             refAudio: try makeFile("ref.wav"),
-            refText: try makeFile("ref.txt"),
-            engine: .voxcpm2
+            refText: try makeFile("ref.txt")
         )
-        let base = TTSService().cacheKey(text: "안녕하세요", configuration: vox)
-        XCTAssertTrue(base.hasPrefix("vox-"))
+        let base = TTSService().cacheKey(text: "안녕하세요", configuration: configuration)
+        XCTAssertTrue(base.hasPrefix("qwen-"))
 
-        vox.vox.inferenceSteps = 16
-        let faster = TTSService().cacheKey(text: "안녕하세요", configuration: vox)
-        XCTAssertNotEqual(base, faster)
-
-        vox.engine = .qwen
-        XCTAssertTrue(TTSService().cacheKey(text: "안녕하세요", configuration: vox).hasPrefix("qwen-"))
+        configuration.qwen.temperature = 0.5
+        let cooler = TTSService().cacheKey(text: "안녕하세요", configuration: configuration)
+        XCTAssertNotEqual(base, cooler)
     }
 
-    func testQwenOptionsDoNotLeakIntoVoxRequest() throws {
-        var vox = TTSService.Configuration(
+    func testClientOptionsMapsQwenSampling() {
+        var configuration = TTSService.Configuration(
             modelPath: "",
             venvPath: "",
             refAudioPath: "",
@@ -149,12 +106,12 @@ final class TTSServiceTests: XCTestCase {
             applyDictionary: false,
             allowFallback: true
         )
-        vox.qwen.temperature = 0.5
-        let voxOptions = TTSService.clientOptions(engine: .voxcpm2, configuration: vox)
-        XCTAssertNil(voxOptions.temperature)
-        XCTAssertNil(voxOptions.topP)
-        XCTAssertEqual(voxOptions.inferenceSteps, 10)
-        XCTAssertEqual(voxOptions.cfgValue, 2.0)
+        configuration.qwen.temperature = 0.5
+        configuration.qwen.topK = 40
+        let options = TTSService.clientOptions(configuration: configuration)
+        XCTAssertEqual(options.temperature, 0.5)
+        XCTAssertEqual(options.topP, 0.90)
+        XCTAssertEqual(options.topK, 40)
     }
 
     // MARK: Speed
@@ -269,16 +226,12 @@ final class TTSServiceTests: XCTestCase {
 
     private func configuration(
         model: URL,
-        voxModel: URL? = nil,
         venv: URL,
         refAudio: URL,
-        refText: URL,
-        engine: TTSEngine = .qwen
+        refText: URL
     ) -> TTSService.Configuration {
         TTSService.Configuration(
-            engine: engine,
             modelPath: model.path,
-            voxModelPath: voxModel?.path ?? "",
             venvPath: venv.path,
             refAudioPath: refAudio.path,
             refTextPath: refText.path,
@@ -287,15 +240,6 @@ final class TTSServiceTests: XCTestCase {
             applyDictionary: false,
             allowFallback: true
         )
-    }
-
-    private func makeVoxModel() throws -> URL {
-        let model = root.appendingPathComponent("vox-model", isDirectory: true)
-        try manager.createDirectory(at: model, withIntermediateDirectories: true)
-        try Data(#"{"architecture":"voxcpm2"}"#.utf8)
-            .write(to: model.appendingPathComponent("config.json"))
-        try Data([0]).write(to: model.appendingPathComponent("model.safetensors"))
-        return model
     }
 
     private func writeSine(to url: URL, seconds: Double, sampleRate: Double) throws {

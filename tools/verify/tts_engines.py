@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the TTS sidecar contract for both engines (Qwen3-TTS, VoxCPM2).
+"""Verify the TTS sidecar contract for Qwen3-TTS.
 
 Runs the bundled `tts.py` as a daemon and prints one JSON line per synthesis.
 Read-only: it writes WAVs only into the given output directory.
@@ -17,7 +17,6 @@ VENV = os.path.join(HOME, "Library/Application Support/GadgetCut/tts/venv")
 TTS = os.path.join(os.path.dirname(__file__), "..", "..", "GadgetCut", "Resources", "tts", "tts.py")
 TTS = os.path.abspath(TTS)
 QWEN = os.path.join(HOME, "Documents/Files/TTS-MLX-Audio-Models/Qwen3-TTS-12Hz-1.7B-Base-MLX")
-VOX = os.path.join(HOME, "Documents/Files/TTS-MLX-Audio-Models/VoxCPM2-8bit-MLX")
 REF_AUDIO = os.path.join(HOME, "Library/Application Support/GadgetCut/tts/voice-ref/ref.wav")
 REF_TEXT = os.path.join(HOME, "Library/Application Support/GadgetCut/tts/voice-ref/ref.txt")
 
@@ -63,18 +62,6 @@ def main():
             "language": "Korean", "ref_audio": REF_AUDIO, "ref_text": REF_TEXT,
             "temperature": 0.70, "top_p": 0.90, "repetition_penalty": 1.5,
             "top_k": 40, "max_tokens": 512,
-        }),
-        ("vox-clone", {
-            "cmd": "synth", "engine": "voxcpm2", "model": VOX, "text": TEXT,
-            "out": os.path.join(OUT, "vox-clone.wav"),
-            "ref_audio": REF_AUDIO, "inference_steps": 10, "cfg_value": 2.0,
-        }),
-        ("vox-design", {
-            "cmd": "synth", "engine": "voxcpm2", "model": VOX,
-            "text": "안녕하세요, 가제트 컷입니다.", "out": os.path.join(OUT, "vox-design.wav"),
-            "ref_audio": REF_AUDIO,
-            "instruct": "A friendly Korean man in his thirties, bright product-review voice",
-            "inference_steps": 10, "cfg_value": 2.0, "warmup_patches": 1,
         }),
     ]
 
