@@ -1,6 +1,6 @@
 # PLAN — AI 요약 노드를 대본 재료로 쓰기
 
-> 작성: 2026-12-14 · 상태: 구현 완료(v0.4.0) — 실기 확인 대기
+> 작성: 2026-12-14 · 상태: 역사 문서 — v0.4.8에서 모든 사실 불릿(측정 불릿 우선)로 확장. 현재 동작 정본은 docs/SCRIPT.md·NarrationText.swift.
 > 입력 예: AliExpress "AI 상품 요약" 5개 불릿(QCY MeloBuds Pro — 46dB ANC, 34시간, BT 5.3/LDAC, 6마이크, 생활방수)
 
 ## 결론

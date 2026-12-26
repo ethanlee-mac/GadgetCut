@@ -1,5 +1,5 @@
 # PLAN v0.1 — GadgetCut (macOS)
-> 생성일: 2026-11-13 | 플랫폼: macos | 상태: 착수
+> 생성일: 2026-11-13 | 플랫폼: macos | 상태: 역사 문서(구현 완료, 최신 현황은 README·CHANGELOG·docs/*.md)
 > design_profile: `custom` (다크 프로) | 지원 언어: en(기본) + ko
 > 이전 문서: `docs/PRD.md` · `docs/DESIGN.md` · `docs/TODO.md`
 
@@ -250,7 +250,7 @@ Pick JSON → 검증 → Product → 미디어 다운로드/프로브
 - 목소리: `~/Library/Application Support/GadgetCut/tts/voice-ref/ref.wav`+`ref.txt`. 설정 > 음성에서 3~20초(권장 5~15초)를 직접 녹음·재생·교체하며 외부에서 복사하지 않는다. 녹음 줄의 `적용된 음성 들어보기`는 현재 엔진·옵션으로 `읽을 대본`을 합성해 바로 재생한다.
 - 프로토콜: 1줄 1JSON (`synth`/`status`/`bye`), stdout 진행 로그. `language` 표시값은 사이드카에서 `lang_code=korean/english`로 매핑한다. `ref_text`는 대본 **내용**을 보내고, 경로가 오면 사이드카가 파일을 읽어 변환한다(경로 문자열을 대본으로 쓰면 합성이 깨진다).
 - 엔진 옵션: Qwen은 언어(app/auto/korean/english)·temperature 0.10~1.20·top-p·top-k·repetition penalty·최대 토큰을 설정에서 노출한다.
-- 속도: 두 신경망 엔진 모두 합성 후 `AVAudioUnitTimePitch`로 피치를 유지하며 0.80~1.20×를 적용하고 입력 프레임 비례로 정확히 자른다. `say` 폴백만 기존 rate 방식을 쓴다.
+- 속도: Qwen3-TTS 합성 후 `AVAudioUnitTimePitch`로 피치를 유지하며 0.80~1.20×를 적용하고 입력 프레임 비례로 정확히 자른다. `say` 폴백만 기존 rate 방식을 쓴다.
 - 캐시 키: `sha256(tts-v4|engine|text|model|refAudioPath|refAudioSize-mtime|refTextPath|refTextSize-mtime|language|speed|dictionary|engineOptions)`. `engineOptions`는 Qwen(temperature·top_p·top_k·repetition_penalty·max_tokens)이다. 재합성은 문장 단위, 파일 prefix는 `qwen-`/`say-`.
 - 한국어 정규화: 숫자·단위·가격, 편집 가능한 브랜드 발음 사전(TTS 입력에만 적용, 자막 원문 유지). 기본 `가젯컷`→`가제트 컷`, 사전 기본값 버전으로 기존 저장값을 1회 마이그레이션.
 - 폴백: 모델/venv 없으면 macOS `say`(Yuna). UI에 "폴백 음성" 배지 + 로그.
@@ -261,7 +261,7 @@ Pick JSON → 검증 → Product → 미디어 다운로드/프로브
 - OpenAI 호환: `baseURL`, `model`, `apiKey`(Keychain). 기본 모델 이름은 `glm-5.3-flash`로 두되 **키/URL은 사용자 설정**.
 - 모델 선택: `GET {baseURL}/models`(OpenAI `data[].id`, Ollama `models[].name`)를 조회해 설정 메뉴에 표시하고 목록을 캐시한다.
 - 프롬프트 프리셋 3종: 가격충격형 / 정보형 / 차분형. 시스템 프롬프트에 금지어·길이·JSON 스키마 명시.
-- temperature 0.7, timeout 60s, 재시도 2회(지수 백오프).
+- temperature 0.7, timeout 요청 120s·리소스 240s, 최대 2회 시도(1회 재시도, 타임아웃은 재시도하지 않음).
 - 토큰 사용량을 DebugPanel에 기록. 실패 시 수동 편집 폴백.
 - API 키·원문 프롬프트는 로그에 남기지 않는다(마스킹).
 

@@ -21,7 +21,7 @@ Turn a product JSON into a narrated gadget video on macOS — with your own clon
 - Edit sentences, scene order, media, and duration — no timeline UI required
 - Style captions and drag them directly on the preview (16:9 and 9:16 separately)
 - Toggle a safe-zone guide in the preview and set its inset (2–12 %) in Settings
-- Add Gift to Me branded intro/outro cards with image or MP4 backgrounds (auto loop/trim), BGM with automatic ducking, and free public-domain music (T-056~T-058)
+- Add Gift to Me branded intro/outro cards with image or MP4 backgrounds (auto loop/trim; T-056~T-058), BGM with automatic ducking, and free public-domain music via Openverse (T-049)
 - Project library in `~/Documents/GadgetCut`, one window per project (T-052)
 - App-wide export queue — keep editing other projects while it runs (T-043/T-053)
 - Export 1080p30 MP4 for YouTube and Shorts, plus SRT, a YouTube description, and thumbnails (T-034/T-042)
@@ -64,10 +64,10 @@ Grab `GadgetCut-0.7.5.dmg` from [GitHub Releases](https://github.com/ethanlee-ma
 
 ```sh
 brew install xcodegen   # once
-./tools/install.sh      # build, install to ~/Applications, launch
+./build_and_run.sh      # generate, build, install to ~/Applications, launch
 ```
 
-`./build_and_run.sh --no-launch` builds and installs only. `NO_SIGN=1` builds unsigned for local development. The app targets macOS 26+ on Apple Silicon.
+`./tools/install.sh` builds and installs to `~/Applications/GadgetCut.app` without launching (uses the existing Xcode project). `./build_and_run.sh --no-launch` generates, builds, and installs without launching. `NO_SIGN=1 ./build_and_run.sh` builds unsigned for local development. The app targets macOS 26+ on Apple Silicon.
 
 ## Documentation
 
@@ -76,7 +76,10 @@ brew install xcodegen   # once
 - [Plan v0.1](docs/plans/PLAN_v0.1_macos.md)
 - [Plan v0.2 competitive features](docs/plans/PLAN_v0.2_competitive_features.md)
 - [Import format](docs/IMPORT.md)
+- [Script generation](docs/SCRIPT.md)
 - [Design system](docs/DESIGN.md)
+- [External interfaces](docs/api/README.md)
+- [`gadgetcut_plan` skill](docs/skills/gadgetcut_plan.md)
 - [Changelog](docs/CHANGELOG.md)
 - [TODO](docs/TODO.md)
 

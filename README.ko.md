@@ -21,7 +21,7 @@
 - 문장·장면 순서·미디어·길이 편집 — 타임라인 UI 없이
 - 프리뷰에서 자막 스타일·위치 직접 편집(16:9/9:16 별도)
 - 프리뷰 세이프 존 가이드 토글, 설정에서 여백 2~12% 조절
-- Gift to Me 브랜드 인트로/아웃트로 카드, 이미지·MP4 배경(자동 반복·트림), BGM 자동 덕킹 · 공개 도메인 무료 음원(T-049/T-056~T-058)
+- Gift to Me 브랜드 인트로/아웃트로 카드, 이미지·MP4 배경(자동 반복·트림; T-056~T-058) · BGM 자동 덕킹 · Openverse 공개 도메인 무료 음원(T-049)
 - `~/Documents/GadgetCut` 프로젝트 라이브러리와 프로젝트별 문서 창(T-052)
 - 전역 내보내기 큐 — 내보내는 동안 다른 프로젝트 편집(T-043/T-053)
 - YouTube·Shorts용 1080p30 MP4 Export + SRT·YouTube 설명문·썸네일(T-034/T-042)
@@ -64,10 +64,10 @@ GadgetCut은 외부 엔진·모델을 번들에 넣지 않습니다. 한 번만 
 
 ```sh
 brew install xcodegen   # 최초 1회
-./tools/install.sh      # 빌드 → ~/Applications 설치 → 실행
+./build_and_run.sh      # 프로젝트 생성 → 빌드 → ~/Applications 설치 → 실행
 ```
 
-`./build_and_run.sh --no-launch`는 빌드·설치만, `NO_SIGN=1`은 로컬용 무서명 빌드입니다. macOS 26+ Apple Silicon을 대상으로 합니다.
+`./tools/install.sh`는 기존 Xcode 프로젝트로 빌드·`~/Applications/GadgetCut.app` 설치만 합니다(실행 안 함). `./build_and_run.sh --no-launch`는 프로젝트 생성·빌드·설치만 하고, `NO_SIGN=1 ./build_and_run.sh`는 로컬용 무서명 빌드입니다. macOS 26+ Apple Silicon을 대상으로 합니다.
 
 ## 문서
 
@@ -76,7 +76,10 @@ brew install xcodegen   # 최초 1회
 - [계획 v0.1](docs/plans/PLAN_v0.1_macos.md)
 - [계획 v0.2 경쟁 기능](docs/plans/PLAN_v0.2_competitive_features.md)
 - [가져오기 형식](docs/IMPORT.md)
+- [대본 생성](docs/SCRIPT.md)
 - [디자인 시스템](docs/DESIGN.md)
+- [외부 인터페이스](docs/api/README.md)
+- [`gadgetcut_plan` 스킬](docs/skills/gadgetcut_plan.md)
 - [변경 이력](docs/CHANGELOG.md)
 - [TODO](docs/TODO.md)
 
