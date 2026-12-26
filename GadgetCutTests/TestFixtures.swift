@@ -39,3 +39,89 @@ enum TestFixtures {
 
 /// Anchor so `Bundle(for:)` resolves the test bundle.
 final class TestFixtureAnchor {}
+
+/// One-shot async gate for race tests: the code under test signals `markStarted()`
+/// and suspends in `waitForRelease()` until the test calls `open()`.
+final class AsyncGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var startedContinuation: CheckedContinuation<Void, Never>?
+    private var releaseContinuation: CheckedContinuation<Void, Never>?
+    private var started = false
+    private var released = false
+
+    func markStarted() {
+        lock.lock()
+        started = true
+        let continuation = startedContinuation
+        startedContinuation = nil
+        lock.unlock()
+        continuation?.resume()
+    }
+
+    func waitUntilStarted() async {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if started {
+                lock.unlock()
+                continuation.resume()
+            } else {
+                startedContinuation = continuation
+                lock.unlock()
+            }
+        }
+    }
+
+    func waitForRelease() async {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if released {
+                lock.unlock()
+                continuation.resume()
+            } else {
+                releaseContinuation = continuation
+                lock.unlock()
+            }
+        }
+    }
+
+    func open() {
+        lock.lock()
+        released = true
+        let continuation = releaseContinuation
+        releaseContinuation = nil
+        lock.unlock()
+        continuation?.resume()
+    }
+}
+
+/// Thread-safe 1-based call counter for injected async handlers.
+final class CallCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+
+    func next() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        value += 1
+        return value
+    }
+}
+
+/// Lets a `@Sendable` progress callback cancel the task that is running it.
+final class CancelBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var handler: (@Sendable () -> Void)?
+
+    func set(_ handler: @escaping @Sendable () -> Void) {
+        lock.lock()
+        self.handler = handler
+        lock.unlock()
+    }
+
+    func cancel() {
+        lock.lock()
+        let handler = self.handler
+        lock.unlock()
+        handler?()
+    }
+}

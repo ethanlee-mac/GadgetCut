@@ -4,9 +4,9 @@
 
 Turn a product JSON into a narrated gadget video on macOS — with your own cloned voice, your caption style, and both 16:9 and 9:16 from one project.
 
-[한국어](README.ko.md) · [Landing page](https://ethanlee-mac.github.io/GadgetCut/) · [Download v0.7.5](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.7.5)
+[한국어](README.ko.md) · [Landing page](https://ethanlee-mac.github.io/GadgetCut/) · [Download v0.8.0](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.8.0)
 
-> **Status: v0.7.5.** The full pipeline works end to end on macOS: import → script → voice → preview → 16:9/9:16 export. Pick JSON v2 import, optional `gadgetcut_plan` `shorts_plan.json` plan import, local Qwen3-TTS narration, shopping templates, informational layouts, the thumbnail studio, transition SFX, the chapter rail, and the View product button are in. Remaining items are tracked in [TODO](docs/TODO.md); see [CHANGELOG](docs/CHANGELOG.md) for the full history.
+> **Status: v0.8.0.** The full pipeline works end to end on macOS: import → script → voice → preview → 16:9/9:16 export. Pick JSON v2 import, optional `gadgetcut_plan` `shorts_plan.json` plan import, local Qwen3-TTS narration, shopping templates, informational layouts, the thumbnail studio, transition SFX, the chapter rail, and the View product button are in. Remaining items are tracked in [TODO](docs/TODO.md); see [CHANGELOG](docs/CHANGELOG.md) for the full history.
 
 ## Features
 
@@ -56,9 +56,9 @@ GadgetCut does not bundle external engines or models. Set them up once; every pr
 
 ## Download
 
-Grab `GadgetCut-0.7.5.dmg` from [GitHub Releases](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.7.5).
+Grab `GadgetCut-0.8.0.dmg` from [GitHub Releases](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.8.0).
 
-> **Signing note:** the v0.7.5 DMG is signed with an Apple Development certificate and is not notarized. On first launch, right-click the app and choose **Open**, or allow it in System Settings → Privacy & Security.
+> **Signing note:** the v0.8.0 DMG is signed with an Apple Development certificate and is not notarized. On first launch, right-click the app and choose **Open**, or allow it in System Settings → Privacy & Security.
 
 ## Build
 

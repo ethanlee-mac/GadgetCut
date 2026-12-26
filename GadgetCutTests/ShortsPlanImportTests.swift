@@ -665,6 +665,41 @@ final class ShortsPlanImportTests: XCTestCase {
 
     // MARK: - AppModel bridge
 
+    func testApplyingPlanHookAndCTAUpdatesSubtitleAndDuration() throws {
+        let hookText = "This is a much longer opening hook that should take more time to read than the placeholder."
+        let ctaText = "Tap the link below and grab yours today before the deal ends."
+        let plan = cleanPlan(
+            scenes: [
+                makeScene(id: 1, kind: "hook", role: "hook", text: "Hi.", durationHint: 1),
+                makeScene(id: 2, kind: "feature", role: "feature", text: "Feature.", durationHint: 2),
+                makeScene(id: 3, kind: "cta", role: "cta", text: "Bye.", durationHint: 1)
+            ],
+            hooks: [hookText],
+            ctas: [ctaText]
+        )
+        let model = makeModel()
+        var project = ShortsPlanImportService.makeProject(from: plan)
+        project.scenes[0].duration = 1
+        project.scenes[2].duration = 1
+        model.project = project
+
+        model.applyGadgetcutHook(at: 0)
+
+        let hookScene = try XCTUnwrap(model.project?.scenes.first { $0.effectiveRole == .hook })
+        XCTAssertEqual(hookScene.text, hookText)
+        XCTAssertEqual(hookScene.subtitle, NarrationText.caption(for: hookText))
+        XCTAssertEqual(hookScene.duration, hookScene.estimatedDuration)
+        XCTAssertEqual(model.project?.variants?.selectedHook, 0)
+
+        model.applyGadgetcutCTA(at: 0)
+
+        let ctaScene = try XCTUnwrap(model.project?.scenes.first { $0.effectiveRole == .cta })
+        XCTAssertEqual(ctaScene.text, ctaText)
+        XCTAssertEqual(ctaScene.subtitle, NarrationText.caption(for: ctaText))
+        XCTAssertEqual(ctaScene.duration, ctaScene.estimatedDuration)
+        XCTAssertEqual(model.project?.variants?.selectedCTA, 0)
+    }
+
     func testImportShortsPlanFailureLeavesOpenProjectUntouched() {
         let model = makeModel()
         model.project = Project(

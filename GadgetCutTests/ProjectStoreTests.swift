@@ -38,6 +38,42 @@ final class ProjectStoreTests: XCTestCase {
         XCTAssertEqual(try String(contentsOfFile: packaged, encoding: .utf8), "hero bytes")
     }
 
+    /// Two assets in different `media/` subfolders can share a file name.
+    /// Saving must not flatten both to `media/<name>` and make one overwrite
+    /// the other on the next open.
+    func testPackagedMediaPreservesRelativeSubdirectories() throws {
+        let package = root.appendingPathComponent("Nested.gadgetcut", isDirectory: true)
+        let mediaRoot = package.appendingPathComponent("media", isDirectory: true)
+        let first = mediaRoot.appendingPathComponent("a/hero.jpg")
+        let second = mediaRoot.appendingPathComponent("b/hero.jpg")
+        try manager.createDirectory(at: first.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try manager.createDirectory(at: second.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("first".utf8).write(to: first)
+        try Data("second".utf8).write(to: second)
+        let project = Project(
+            title: "Nested",
+            products: [Product(
+                source: TestFixtures.payload,
+                media: [
+                    MediaAsset(localPath: first.path, kind: .image),
+                    MediaAsset(localPath: second.path, kind: .image)
+                ]
+            )],
+            scenes: []
+        )
+
+        try store.save(project, to: package)
+
+        let json = try String(contentsOf: package.appendingPathComponent("project.json"), encoding: .utf8)
+        XCTAssertTrue(json.contains("media/a/hero.jpg"))
+        XCTAssertTrue(json.contains("media/b/hero.jpg"))
+        let loaded = try store.load(from: package)
+        let media = try XCTUnwrap(loaded.products.first?.media)
+        XCTAssertEqual(media.count, 2)
+        XCTAssertEqual(try String(contentsOfFile: XCTUnwrap(media[0].localPath), encoding: .utf8), "first")
+        XCTAssertEqual(try String(contentsOfFile: XCTUnwrap(media[1].localPath), encoding: .utf8), "second")
+    }
+
     func testRepeatedSaveDoesNotDuplicatePackagedMedia() throws {
         let image = try write("hero.jpg", "hero")
         let video = try write("clip.mp4", "video")
@@ -319,7 +355,7 @@ final class ProjectStoreTests: XCTestCase {
     /// those captions locally without regenerating the script.
     func testLoadRedrawsCaptionsSavedByAnOlderBuild() throws {
         let narration = "QCY MeloBuds Pro ANC 블루투스 이어폰 46dB 하이브리드 ANC"
-        var project = Project(
+        let project = Project(
             title: "Legacy captions",
             products: [],
             scenes: [

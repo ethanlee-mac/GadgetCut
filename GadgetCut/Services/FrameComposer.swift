@@ -162,7 +162,7 @@ final class FrameComposer {
                 height: Int(height.rounded()),
                 bitsPerComponent: 8,
                 bytesPerRow: 0,
-                space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                space: Self.renderColorSpace,
                 bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
             ) else { return nil }
 
@@ -767,11 +767,40 @@ final class FrameComposer {
         check.stroke()
     }
 
+    private static let statRegex = try? NSRegularExpression(
+        pattern: #"([$₩€£]?\s?\d[\d,\.]*)\s*([A-Za-z%가-힣]{0,4})"#
+    )
+    private static let renderColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    private static let gradientColorSpace = CGColorSpaceCreateDeviceRGB()
+    private static let backgroundGradient = CGGradient(
+        colorsSpace: gradientColorSpace,
+        colors: [
+            (NSColor(hexString: "#1C1C26") ?? .darkGray).cgColor,
+            (NSColor(hexString: "#0B0B10") ?? .black).cgColor
+        ] as CFArray,
+        locations: [0, 1]
+    )
+    private static let scrimTopGradient = CGGradient(
+        colorsSpace: gradientColorSpace,
+        colors: [
+            NSColor.black.withAlphaComponent(0.62).cgColor,
+            NSColor.black.withAlphaComponent(0).cgColor
+        ] as CFArray,
+        locations: [0, 1]
+    )
+    private static let scrimBottomGradient = CGGradient(
+        colorsSpace: gradientColorSpace,
+        colors: [
+            NSColor.black.withAlphaComponent(0).cgColor,
+            NSColor.black.withAlphaComponent(0.86).cgColor
+        ] as CFArray,
+        locations: [0, 1]
+    )
+
     /// Pulls the first number token out of the scene line. Falls back to the
     /// whole line when no digit is present so the layout never renders blank.
     private func statParts(from text: String) -> (value: String, unit: String) {
-        let pattern = #"([$₩€£]?\s?\d[\d,\.]*)\s*([A-Za-z%가-힣]{0,4})"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else {
+        guard let regex = Self.statRegex else {
             return (text, "")
         }
         let source = text as NSString
@@ -841,15 +870,9 @@ final class FrameComposer {
 
     private func drawFullBleedScrim() {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        let clear = NSColor.black.withAlphaComponent(0).cgColor
         // Top scrim backs the brand row, title, price pill, and counter.
         let topHeight = (isPortrait ? 460 : 320) * scale
-        if let top = CGGradient(
-            colorsSpace: colorSpace,
-            colors: [NSColor.black.withAlphaComponent(0.62).cgColor, clear] as CFArray,
-            locations: [0, 1]
-        ) {
+        if let top = Self.scrimTopGradient {
             context.drawLinearGradient(
                 top,
                 start: CGPoint(x: 0, y: 0),
@@ -859,11 +882,7 @@ final class FrameComposer {
         }
         // Bottom scrim backs subtitles and blends into the chapter rail.
         let bottomStart = height * (isPortrait ? 0.58 : 0.60)
-        if let bottom = CGGradient(
-            colorsSpace: colorSpace,
-            colors: [clear, NSColor.black.withAlphaComponent(0.86).cgColor] as CFArray,
-            locations: [0, 1]
-        ) {
+        if let bottom = Self.scrimBottomGradient {
             context.drawLinearGradient(
                 bottom,
                 start: CGPoint(x: 0, y: bottomStart),
@@ -874,8 +893,7 @@ final class FrameComposer {
     }
 
     private func drawGradientBackground() {
-        let colors = [elevated.cgColor, bg.cgColor] as CFArray
-        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+        if let gradient = Self.backgroundGradient {
             NSGraphicsContext.current?.cgContext.drawLinearGradient(
                 gradient,
                 start: CGPoint(x: 0, y: 0),

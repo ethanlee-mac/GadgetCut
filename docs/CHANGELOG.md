@@ -1,5 +1,24 @@
 # CHANGELOG — GadgetCut
 
+## 2026-12-26 — v0.8.0 문서 동기화·버그·성능·안정성 패스
+
+### 변경
+- **문서 ↔ 소스 동기화**: README·docs·랜딩의 버전·DMG·테스트 수·API 타임아웃·자막 프리셋·설정 탭·`aiSummary` 규칙을 전체 소스와 대조해 맞췄다. `tools/verify/docs_sync.py`가 버전/빌드·DMG 링크·CHANGELOG 헤더·en/ko 로컬라이즈 키/플레이스홀더·스킬 사본 동일성·상대 링크·저장소 경로·랜딩 자산을 검사한다. 사용되지 않던 레거시 `error_message_{en,ko}.json` 2개를 제거했다.
+- **가져오기 검증 우선**: Pick JSON v2·JSON·`shorts_plan.json`·클립보드 가져오기에서 검증을 통과한 뒤에만 열린 문서를 교체한다. 잘못된 입력은 기존 프로젝트·단계를 유지하고 배너로 알린다.
+- **번역 경쟁 상태**: 최신 요청 세대만 적용하고, 요청 중 프로젝트가 바뀌거나 편집된 씬은 건너뛴다. 실패 시 문서 교체 여부에 따라 `translationPhase`를 정리한다.
+- **음성 미리듣기**: 합성 중 중지하면 늦게 도착한 결과를 재생하지 않는다. 훅·CTA 일괄 적용은 텍스트 상한과 자막·예상 길이를 다시 계산한다.
+- **저장·복구**: 자동 저장을 직렬 큐와 디바운스로 처리하고 저장·flush·초기화 시 대기 중 쓰기를 비운다. 명시 저장은 백그라운드에서 패키지를 쓰며 같은 프로젝트 중복 저장과 문서 전환 후 상태 덮어쓰기를 막는다. 손상 설정 payload는 `gadgetcut.settings.corruptBackup`에 보존하고, 패키지 `media/` 하위 경로와 상대 경로를 보존한다.
+- **Export·TTS 안정성**: Export 성공·실패·취소 모든 경로에서 소유 TTS 데몬을 종료하고 실패·취소 시 부분 산출물과 사이드카를 정리한다. writer 완료는 취소 가능한 폴링과 120초 제한으로 기다리고, mux는 임시 파일에 만든 뒤 원자적으로 교체한다. `TTSClient`는 중지 시 대기 요청을 실패시키고 실패한 시작을 정리하며, `/usr/bin/say` 합성은 취소·타임아웃 가능한 비차단 프로세스로 실행한다. Whisper 타임아웃 경쟁과 `AutosaveStore` 동시 접근을 잠금으로 막는다.
+- **성능**: `DebugLogger`의 날짜 포매터·마스킹 정규식 캐시, `L10n` 번들·문자열 캐시, `FrameComposer` 정적 정규식·색공간·그라디언트, `SubtitleRenderer` LRU 캐시·폰트/레이아웃 캐시, `PreviewRenderer` 캐시 프레임 시 타임라인 재구성 생략, `Loudness` 제자리 정규화로 반복 할당을 줄였다.
+
+### 검증
+- 전체 테스트 481개 실행·2 스킵·0 실패 (`xcodebuild test`, Debug, macOS).
+- `python3 tools/verify/docs_sync.py` → `docs/source sync OK`.
+- `./tools/install.sh` → `~/Applications/GadgetCut.app` 0.8.0 (build 135) 설치.
+
+### 보류
+- `AppModel`·`FrameComposer`·뷰 구조 분리와 `RenderSnapshot` 도입, 열기/가져오기 파일 읽기의 비동기화, 나머지 프레임 할당·TTS 사이드카 재시작 튜닝은 계약 변경과 회귀 위험을 고려해 다음 릴리스로 미뤘다(`docs/plans/PLAN_refactor_v080.md` 참조).
+
 ## 2026-12-25 — VoxCPM2 엔진 제거
 
 ### 변경

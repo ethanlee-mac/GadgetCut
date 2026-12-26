@@ -114,6 +114,24 @@ final class TTSServiceTests: XCTestCase {
         XCTAssertEqual(options.topK, 40)
     }
 
+    func testSynthesizeFailsFastWithoutFallbackWhenVoiceSetupIsMissing() async throws {
+        let model = try makeModel(complete: true)
+        var config = configuration(
+            model: model,
+            venv: root.appendingPathComponent("missing-venv", isDirectory: true),
+            refAudio: try makeFile("ref.wav"),
+            refText: try makeFile("ref.txt")
+        )
+        config.allowFallback = false
+
+        do {
+            _ = try await TTSService().synthesize(text: "안녕하세요", configuration: config)
+            XCTFail("missing voice setup with fallback disabled should throw")
+        } catch let error as AppError {
+            XCTAssertEqual(error.messageKey, "error.model.tts")
+        }
+    }
+
     // MARK: Speed
 
     func testSpeedStretchingChangesDuration() throws {

@@ -4,9 +4,9 @@
 
 상품 JSON 하나로, 내 목소리와 내 자막 스타일이 적용된 가젯 소개 영상을 만드는 macOS 앱입니다. 16:9와 9:16을 같은 프로젝트에서 뽑습니다.
 
-[English](README.md) · [랜딩 페이지](https://ethanlee-mac.github.io/GadgetCut/) · [v0.7.5 다운로드](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.7.5)
+[English](README.md) · [랜딩 페이지](https://ethanlee-mac.github.io/GadgetCut/) · [v0.8.0 다운로드](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.8.0)
 
-> **상태: v0.7.5.** 가져오기 → 대본 → 목소리 → 미리보기 → 16:9/9:16 Export까지 전체 파이프라인이 동작합니다. Pick JSON v2 가져오기, 선택적 `gadgetcut_plan` `shorts_plan.json` 계획 가져오기, Qwen3-TTS 로컬 내레이션, 쇼핑 템플릿·정보형 레이아웃·썸네일 스튜디오·전환 SFX, 하단 챕터 레일, 상단 `상품 보기` 버튼이 포함되어 있습니다. 남은 항목은 [TODO](docs/TODO.md), 전체 이력은 [CHANGELOG](docs/CHANGELOG.md)에 있습니다.
+> **상태: v0.8.0.** 가져오기 → 대본 → 목소리 → 미리보기 → 16:9/9:16 Export까지 전체 파이프라인이 동작합니다. Pick JSON v2 가져오기, 선택적 `gadgetcut_plan` `shorts_plan.json` 계획 가져오기, Qwen3-TTS 로컬 내레이션, 쇼핑 템플릿·정보형 레이아웃·썸네일 스튜디오·전환 SFX, 하단 챕터 레일, 상단 `상품 보기` 버튼이 포함되어 있습니다. 남은 항목은 [TODO](docs/TODO.md), 전체 이력은 [CHANGELOG](docs/CHANGELOG.md)에 있습니다.
 
 ## 기능
 
@@ -56,9 +56,9 @@ GadgetCut은 외부 엔진·모델을 번들에 넣지 않습니다. 한 번만 
 
 ## 다운로드
 
-[GitHub Releases](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.7.5)에서 `GadgetCut-0.7.5.dmg`를 받으세요.
+[GitHub Releases](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.8.0)에서 `GadgetCut-0.8.0.dmg`를 받으세요.
 
-> **서명 안내:** v0.7.5 DMG는 Apple Development 인증서로 서명했고 공증하지 않았습니다. 첫 실행 시 앱을 우클릭해 **열기**를 선택하거나 시스템 설정 → 개인정보 보호 및 보안에서 허용하세요.
+> **서명 안내:** v0.8.0 DMG는 Apple Development 인증서로 서명했고 공증하지 않았습니다. 첫 실행 시 앱을 우클릭해 **열기**를 선택하거나 시스템 설정 → 개인정보 보호 및 보안에서 허용하세요.
 
 ## 빌드
 

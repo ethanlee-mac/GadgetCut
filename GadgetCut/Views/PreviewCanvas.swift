@@ -197,8 +197,6 @@ final class PreviewRenderer {
         progress: Double,
         channelName: String = ""
     ) -> NSImage? {
-        let timeline = TimelineBuilder.build(scenes: [scene])
-        guard let timed = timeline.scenes.first else { return nil }
         let asset = mediaAsset(for: scene, project: project)
         let key = [
             scene.id.uuidString,
@@ -214,6 +212,17 @@ final class PreviewRenderer {
             String(sceneIndex),
             String(sceneCount)
         ].joined(separator: "|")
+
+        let clamped = min(max(progress, 0), 1)
+        // SwiftUI re-evaluates this body for unrelated state (e.g. export
+        // progress). Reuse the last frame unless the picture actually changed.
+        let frameKey = key + "|" + String(Int((clamped * 240).rounded()))
+        if frameKey == lastKey, project == lastProject, let lastImage {
+            return lastImage
+        }
+
+        let timeline = TimelineBuilder.build(scenes: [scene])
+        guard let timed = timeline.scenes.first else { return nil }
 
         if composer == nil || key != signature {
             composer = FrameComposer(
@@ -231,14 +240,6 @@ final class PreviewRenderer {
             signature = key
         } else {
             composer?.update(project: project, timeline: timeline)
-        }
-
-        let clamped = min(max(progress, 0), 1)
-        // SwiftUI re-evaluates this body for unrelated state (e.g. export
-        // progress). Reuse the last frame unless the picture actually changed.
-        let frameKey = key + "|" + String(Int((clamped * 240).rounded()))
-        if frameKey == lastKey, project == lastProject, let lastImage {
-            return lastImage
         }
 
         // Stay just inside the scene end: seeking exactly to the boundary can

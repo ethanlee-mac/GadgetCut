@@ -2,6 +2,24 @@ import AVFoundation
 import CryptoKit
 import Foundation
 
+private final class LockedData: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage = Data()
+
+    var value: Data {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return storage
+        }
+        set {
+            lock.lock()
+            storage = newValue
+            lock.unlock()
+        }
+    }
+}
+
 // MARK: - TTSService
 
 /// Sentence-level voice synthesis with a deterministic disk cache.
@@ -498,6 +516,63 @@ actor TTSService {
         var durationText: String { String(format: "%.2fs", duration) }
     }
 
+    private struct ProcessOutput {
+        let status: Int32
+        let stdout: Data
+        let stderr: Data
+    }
+
+    /// Runs a short-lived helper with a hard timeout and concurrent pipe
+    /// draining. Waiting on a pipe after `waitUntilExit` could deadlock once
+    /// the child filled the pipe buffer, and an unbounded wait could pin the
+    /// TTS actor forever.
+    private static func runProcess(
+        executablePath: String,
+        arguments: [String],
+        timeout: TimeInterval
+    ) throws -> ProcessOutput {
+        try Task.checkCancellation()
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executablePath)
+        process.arguments = arguments
+        let stdout = Pipe()
+        let stderr = Pipe()
+        process.standardOutput = stdout
+        process.standardError = stderr
+        process.standardInput = FileHandle.nullDevice
+        let terminated = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in terminated.signal() }
+        try process.run()
+
+        let outBox = LockedData()
+        let errBox = LockedData()
+        let readers = DispatchGroup()
+        readers.enter()
+        DispatchQueue.global(qos: .utility).async {
+            outBox.value = stdout.fileHandleForReading.readDataToEndOfFile()
+            readers.leave()
+        }
+        readers.enter()
+        DispatchQueue.global(qos: .utility).async {
+            errBox.value = stderr.fileHandleForReading.readDataToEndOfFile()
+            readers.leave()
+        }
+
+        let deadline = Date().addingTimeInterval(timeout)
+        while terminated.wait(timeout: .now() + 0.05) == .timedOut {
+            if Task.isCancelled {
+                if process.isRunning { process.terminate() }
+                throw CancellationError()
+            }
+            if Date() >= deadline {
+                if process.isRunning { process.terminate() }
+                throw AppError(.audio, 1, messageKey: "error.audio.tts", detail: "say timed out")
+            }
+        }
+        readers.wait()
+        return ProcessOutput(status: process.terminationStatus, stdout: outBox.value, stderr: errBox.value)
+    }
+
     private func synthesizeWithSystemVoice(
         text: String,
         speed: Double,
@@ -507,23 +582,21 @@ actor TTSService {
         _ = allowDictionary
         let temporary = cacheDirectory.appendingPathComponent("tmp-\(UUID().uuidString).aiff")
         defer { try? FileManager.default.removeItem(at: temporary) }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/say")
         var arguments: [String] = []
         if let voice = koreanVoice() {
             arguments += ["-v", voice]
         }
         let rate = Int((178 * max(speed, 0.5)).rounded())
         arguments += ["-r", "\(rate)", "-o", temporary.path, text]
-        process.arguments = arguments
-        let stderr = Pipe()
-        process.standardError = stderr
-        process.standardOutput = FileHandle.nullDevice
-        try process.run()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0,
+        let output = try Self.runProcess(
+            executablePath: "/usr/bin/say",
+            arguments: arguments,
+            timeout: 60
+        )
+        try Task.checkCancellation()
+        guard output.status == 0,
               FileManager.default.fileExists(atPath: temporary.path) else {
-            let message = String(decoding: stderr.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            let message = String(decoding: output.stderr, as: UTF8.self)
             throw AppError(.audio, 1, messageKey: "error.audio.tts", detail: "say failed: \(message.suffix(300))")
         }
         let duration = try Self.convertToStandardWav(source: temporary, destination: destination)
@@ -533,16 +606,13 @@ actor TTSService {
     private func koreanVoice() -> String? {
         if systemVoiceChecked { return systemVoice }
         systemVoiceChecked = true
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/say")
-        process.arguments = ["-v", "?"]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
         do {
-            try process.run()
-            process.waitUntilExit()
-            let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            let output = try Self.runProcess(
+                executablePath: "/usr/bin/say",
+                arguments: ["-v", "?"],
+                timeout: 5
+            )
+            let text = String(decoding: output.stdout, as: UTF8.self)
             for line in text.split(separator: "\n") where line.contains("ko_KR") {
                 let name = line.split(separator: " ").first.map(String.init)
                 if let name, !name.isEmpty {

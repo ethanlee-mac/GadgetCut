@@ -45,6 +45,31 @@ final class ExportService {
         aspects: [Aspect] = Aspect.allCases,
         progress: @escaping @Sendable (Double, String) -> Void
     ) async throws -> Result {
+        do {
+            let result = try await runExport(
+                project: project,
+                settings: settings,
+                language: language,
+                aspects: aspects,
+                progress: progress
+            )
+            if shutsDownTTS { await tts.shutdown() }
+            return result
+        } catch {
+            // A failed or cancelled export must not leave the owned Python
+            // daemon holding GPU/model memory after the job is gone.
+            if shutsDownTTS { await tts.shutdown() }
+            throw error
+        }
+    }
+
+    private func runExport(
+        project: Project,
+        settings: AppSettings,
+        language: AppLanguage,
+        aspects: [Aspect],
+        progress: @escaping @Sendable (Double, String) -> Void
+    ) async throws -> Result {
         guard !project.scenes.isEmpty else {
             throw AppError(.render, 2, messageKey: "error.render.export", detail: "no scenes")
         }
@@ -108,6 +133,17 @@ final class ExportService {
 
         // 4. Frames + mux for each requested aspect
         var outputs: [URL] = []
+        var sidecars: [URL] = []
+        var succeeded = false
+        defer {
+            // If a later aspect or sidecar fails, do not leave earlier outputs
+            // from this failed run behind in the user's output folder.
+            if !succeeded {
+                for url in outputs + sidecars {
+                    try? fileManager.removeItem(at: url)
+                }
+            }
+        }
         // One base for the whole run, so the MP4s, SRT, description and
         // thumbnails share a timestamp even when the render crosses a minute.
         // Variant batches add their label so H1C2 does not overwrite H1C1.
@@ -160,7 +196,6 @@ final class ExportService {
         for preparation in preparations.values {
             sceneDurations.merge(preparation.sceneDurations) { first, _ in first }
         }
-        var sidecars: [URL] = []
         let wantsSidecars = settings.exportSRT || settings.exportDescription || settings.exportThumbnail
         if wantsSidecars {
             try Task.checkCancellation()
@@ -231,9 +266,7 @@ final class ExportService {
         }
 
         progress(1.0, "export.stage.done")
-        if shutsDownTTS {
-            await tts.shutdown()
-        }
+        succeeded = true
         return Result(
             urls: outputs,
             sidecars: sidecars,
@@ -489,14 +522,18 @@ final class ExportService {
             }
         }
         input.markAsFinished()
-        let semaphore = DispatchSemaphore(value: 0)
-        writer.finishWriting { semaphore.signal() }
-        // The completion handler normally fires in well under a second. If the
-        // writer wedges it never does, so cap the wait instead of hanging the
-        // whole export at 100%.
-        if semaphore.wait(timeout: .now() + 120) == .timedOut {
-            writer.cancelWriting()
-            throw AppError(.render, 1, messageKey: "error.render.export", detail: "finishWriting timed out")
+        writer.finishWriting {}
+        // The completion handler normally fires in well under a second. Poll in
+        // short slices so Cancel and task cancellation stay responsive instead
+        // of blocking a thread for up to two minutes.
+        let finishDeadline = Date().addingTimeInterval(120)
+        while writer.status == .writing {
+            try Task.checkCancellation()
+            guard Date() < finishDeadline else {
+                writer.cancelWriting()
+                throw AppError(.render, 1, messageKey: "error.render.export", detail: "finishWriting timed out")
+            }
+            usleep(10_000)
         }
         guard writer.status == .completed else {
             throw AppError(.render, 1, messageKey: "error.render.export", detail: writer.error?.localizedDescription ?? "writer \(writer.status.rawValue)")
@@ -578,9 +615,18 @@ final class ExportService {
         guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
             throw AppError(.render, 1, messageKey: "error.render.export", detail: "mux exporter")
         }
-        try? fileManager.removeItem(at: outputURL)
+        // Write beside the destination first. A failed or cancelled mux must
+        // never leave a truncated MP4 at the final path.
+        let temporary = outputURL.deletingLastPathComponent()
+            .appendingPathComponent(".\(outputURL.deletingPathExtension().lastPathComponent)-\(UUID().uuidString).mp4")
+        defer { try? fileManager.removeItem(at: temporary) }
         exporter.shouldOptimizeForNetworkUse = true
-        try await exporter.export(to: outputURL, as: .mp4)
+        try await exporter.export(to: temporary, as: .mp4)
+        if fileManager.fileExists(atPath: outputURL.path) {
+            _ = try fileManager.replaceItemAt(outputURL, withItemAt: temporary)
+        } else {
+            try fileManager.moveItem(at: temporary, to: outputURL)
+        }
     }
 
     // MARK: Audio mix
@@ -903,12 +949,10 @@ enum Loudness {
         guard let channels = buffer.floatChannelData else { return }
         let count = Int(buffer.frameLength)
         guard count > 0 else { return }
-        var left = [Float](repeating: 0, count: count)
-        var right = [Float](repeating: 0, count: count)
-        for index in 0..<count {
-            left[index] = channels[0][index]
-            right[index] = channels[1][index]
-        }
+        // Measure and apply gain directly on the channel buffers instead of
+        // copying the whole mix into two temporary arrays.
+        let left = UnsafeBufferPointer(start: channels[0], count: count)
+        let right = UnsafeBufferPointer(start: channels[1], count: count)
         let measured = integratedLUFS(left: left, right: right, sampleRate: 48_000)
         guard measured.isFinite, measured > -70 else { return }
         var gainDB = targetLUFS - measured
@@ -922,17 +966,17 @@ enum Loudness {
         }
         let gain = Float(pow(10, gainDB / 20))
         for index in 0..<count {
-            channels[0][index] = left[index] * gain
-            channels[1][index] = right[index] * gain
+            channels[0][index] *= gain
+            channels[1][index] *= gain
         }
-        peak = max(peakLevel(left), peakLevel(right)) * gain
+        peak = max(peakLevel(left), peakLevel(right))
         DebugLogger.shared.perf(
             "Audio",
             String(format: "loudness %.1f LUFS → %.1f LUFS · gain %+.1f dB · peak %.1f dBFS", measured, targetLUFS, gainDB, 20 * log10(Double(max(peak, 0.0001))))
         )
     }
 
-    private static func peakLevel(_ samples: [Float]) -> Float {
+    private static func peakLevel(_ samples: UnsafeBufferPointer<Float>) -> Float {
         var peak: Float = 0
         for sample in samples {
             peak = max(peak, abs(sample))
@@ -940,7 +984,7 @@ enum Loudness {
         return peak
     }
 
-    private static func integratedLUFS(left: [Float], right: [Float], sampleRate: Double) -> Double {
+    private static func integratedLUFS(left: UnsafeBufferPointer<Float>, right: UnsafeBufferPointer<Float>, sampleRate: Double) -> Double {
         let filteredLeft = kWeighted(left, sampleRate: sampleRate)
         let filteredRight = kWeighted(right, sampleRate: sampleRate)
         let blockSize = Int(0.4 * sampleRate)
@@ -970,8 +1014,8 @@ enum Loudness {
         return -0.691 + 10 * log10(mean)
     }
 
-    private static func kWeighted(_ samples: [Float], sampleRate: Double) -> [Float] {
-        guard Int(sampleRate) == 48_000 else { return samples }
+    private static func kWeighted(_ samples: UnsafeBufferPointer<Float>, sampleRate: Double) -> [Float] {
+        guard Int(sampleRate) == 48_000 else { return Array(samples) }
         var output = [Float](repeating: 0, count: samples.count)
         var stage1 = Biquad(
             b0: 1.53512485958697, b1: -2.69169618940638, b2: 1.19839281085285,

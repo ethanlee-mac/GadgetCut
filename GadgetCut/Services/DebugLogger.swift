@@ -28,10 +28,19 @@ struct LogEntry: Identifiable, Equatable {
     let tag: String
     let message: String
 
-    var line: String {
+    private static let lineFormatter: DateFormatter = {
         let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "HH:mm:ss.SSS"
-        return "\(formatter.string(from: date)) [\(level.rawValue)] [\(tag)] \(message)"
+        return formatter
+    }()
+    private static let lineFormatterLock = NSLock()
+
+    var line: String {
+        Self.lineFormatterLock.lock()
+        let timestamp = Self.lineFormatter.string(from: date)
+        Self.lineFormatterLock.unlock()
+        return "\(timestamp) [\(level.rawValue)] [\(tag)] \(message)"
     }
 }
 
@@ -110,19 +119,23 @@ final class DebugLogger: ObservableObject {
         entries.map(\.line).joined(separator: "\n")
     }
 
+    private static let maskingRules: [(regex: NSRegularExpression, replacement: String)] = {
+        let patterns = [
+            (#"sk-[A-Za-z0-9_\-]{6,}"#, "sk-••••••"),
+            (#"Bearer\s+[A-Za-z0-9._\-]+"#, "Bearer ••••••"),
+            (#"(?i)(api[_-]?key"\s*:\s*")[^"]+"#, "$1••••••")
+        ]
+        return patterns.compactMap { pattern, replacement in
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+            return (regex, replacement)
+        }
+    }()
+
     static func mask(_ text: String) -> String {
         var result = text
-        let patterns = [
-            #"sk-[A-Za-z0-9_\-]{6,}"#,
-            #"Bearer\s+[A-Za-z0-9._\-]+"#,
-            #"(?i)(api[_-]?key"\s*:\s*")[^"]+"#
-        ]
-        let replacements = ["sk-••••••", "Bearer ••••••", "$1••••••"]
-        for (pattern, replacement) in zip(patterns, replacements) {
-            if let regex = try? NSRegularExpression(pattern: pattern) {
-                let range = NSRange(result.startIndex..<result.endIndex, in: result)
-                result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: replacement)
-            }
+        for rule in maskingRules {
+            let range = NSRange(result.startIndex..<result.endIndex, in: result)
+            result = rule.regex.stringByReplacingMatches(in: result, range: range, withTemplate: rule.replacement)
         }
         return result
     }

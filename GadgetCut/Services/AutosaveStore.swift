@@ -5,8 +5,9 @@ import Foundation
 /// This is deliberately a single JSON file (not a `.gadgetcut` package): media
 /// stays in the shared cache, so autosaving after every edit does not copy
 /// images or videos. `ProjectStore` remains the explicit save/open format.
-final class AutosaveStore {
+final class AutosaveStore: @unchecked Sendable {
     private let fileManager = FileManager.default
+    private let lock = NSLock()
     private var fileURL: URL
     private let defaultURL: URL
     private let encoder: JSONEncoder = {
@@ -34,28 +35,39 @@ final class AutosaveStore {
     /// Points the snapshot at a project package, so every project keeps its
     /// own recovery file.
     func setTarget(_ url: URL) {
+        lock.lock()
         fileURL = url
+        lock.unlock()
     }
 
     /// Back to the shared slot used while a project has no file yet.
     func resetTarget() {
+        lock.lock()
         fileURL = defaultURL
+        lock.unlock()
     }
 
-    var target: URL { fileURL }
+    var target: URL {
+        lock.lock()
+        defer { lock.unlock() }
+        return fileURL
+    }
 
     func save(_ project: Project) {
-        _ = try? write(project)
+        write(project)
     }
 
     /// Returns whether the snapshot actually reached disk so the UI can show a
     /// truthful save state instead of a permanent "autosaved" label.
     @discardableResult
     func write(_ project: Project) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
         do {
-            try fileManager.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let destination = fileURL
+            try fileManager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
             let data = try encoder.encode(project)
-            try data.write(to: fileURL, options: .atomic)
+            try data.write(to: destination, options: .atomic)
             return true
         } catch {
             DebugLogger.shared.warn("Store", "autosave failed: \(error.localizedDescription)")
@@ -64,6 +76,8 @@ final class AutosaveStore {
     }
 
     func load() -> Project? {
+        lock.lock()
+        defer { lock.unlock() }
         guard fileManager.fileExists(atPath: fileURL.path) else { return nil }
         do {
             let data = try Data(contentsOf: fileURL)
@@ -75,6 +89,8 @@ final class AutosaveStore {
     }
 
     func clear() {
+        lock.lock()
+        defer { lock.unlock() }
         try? fileManager.removeItem(at: fileURL)
     }
 }

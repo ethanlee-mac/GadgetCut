@@ -52,11 +52,36 @@ enum L10n {
         lookup(key, code: code) != nil
     }
 
+    private static let cacheLock = NSLock()
+    private static var bundleCache: [String: Bundle] = [:]
+    private static var stringCache: [String: String] = [:]
+
     private static func lookup(_ key: String, code: String) -> String? {
-        guard let path = Bundle.main.path(forResource: code, ofType: "lproj"),
-              let bundle = Bundle(path: path) else { return nil }
+        let cacheKey = "\(code)\u{0}\(key)"
+        cacheLock.lock()
+        if let cached = stringCache[cacheKey] {
+            cacheLock.unlock()
+            return cached
+        }
+        let bundle: Bundle?
+        if let cached = bundleCache[code] {
+            bundle = cached
+        } else if let path = Bundle.main.path(forResource: code, ofType: "lproj"),
+                  let loaded = Bundle(path: path) {
+            bundleCache[code] = loaded
+            bundle = loaded
+        } else {
+            bundle = nil
+        }
+        cacheLock.unlock()
+
+        guard let bundle else { return nil }
         let value = bundle.localizedString(forKey: key, value: nil, table: nil)
-        return value == key ? nil : value
+        guard value != key else { return nil }
+        cacheLock.lock()
+        stringCache[cacheKey] = value
+        cacheLock.unlock()
+        return value
     }
 }
 

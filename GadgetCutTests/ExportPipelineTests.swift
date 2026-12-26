@@ -196,6 +196,102 @@ final class ExportPipelineTests: XCTestCase {
         let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         XCTAssertFalse(files.contains { $0.contains(Aspect.landscape.rawValue) })
     }
+
+    /// Cancelling between aspects must not leave the first aspect's MP4 or
+    /// sidecars behind in the user's output folder.
+    func testCancelledExportRemovesPartialOutputs() async throws {
+        let heroURL = try XCTUnwrap(
+            TestFixtures.mediaURL("product-hero", extension: "jpg"),
+            "test fixture media missing"
+        )
+        var hero = MediaAsset(localPath: heroURL.path, kind: .image)
+        hero.status = .ready
+        hero.pixelWidth = 1200
+        hero.pixelHeight = 1200
+        hero.fileName = "product-hero.jpg"
+
+        let product = Product(source: TestFixtures.payload, media: [hero])
+        let scene = Scene(
+            productID: product.id,
+            kind: .hook,
+            text: "취소 테스트입니다.",
+            keyword: "취소",
+            mediaID: hero.id,
+            duration: 1.0
+        )
+        var project = Project(title: "Cancel cleanup", products: [product], scenes: [scene])
+
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GadgetCutCancelTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        var settings = AppSettings()
+        settings.outputFolder = folder.path
+        settings.useIntroOutro = false
+        settings.ttsFallbackEnabled = true
+        settings.ttsVenvPath = folder.appendingPathComponent("missing-venv").path
+        settings.exportSRT = true
+        settings.exportDescription = true
+        settings.exportThumbnail = true
+        project.outputFolder = folder.path
+
+        let box = CancelBox()
+        let exporter = ExportService()
+        let task = Task {
+            try await exporter.export(
+                project: project,
+                settings: settings,
+                language: .ko,
+                aspects: [.landscape, .portrait]
+            ) { _, message in
+                if message == "export.stage.mux" {
+                    box.cancel()
+                }
+            }
+        }
+        box.set { task.cancel() }
+
+        do {
+            _ = try await task.value
+            XCTFail("cancelled export should throw")
+        } catch {
+            // CancellationError or an AppError wrapping cancellation.
+        }
+
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        XCTAssertTrue(leftovers.isEmpty, "failed export left files behind: \(leftovers)")
+    }
+}
+
+final class LoudnessTests: XCTestCase {
+    func testNormalizeAppliesGainInPlaceAndStaysUnderCeiling() throws {
+        let format = try XCTUnwrap(AVAudioFormat(
+            commonFormat: .pcmFormatFloat32,
+            sampleRate: 48_000,
+            channels: 2,
+            interleaved: false
+        ))
+        let frames = 48_000
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)))
+        buffer.frameLength = AVAudioFrameCount(frames)
+        let channels = try XCTUnwrap(buffer.floatChannelData)
+        for index in 0..<frames {
+            let sample = Float(sin(2 * Double.pi * 440 * Double(index) / 48_000)) * 0.05
+            channels[0][index] = sample
+            channels[1][index] = sample
+        }
+
+        Loudness.normalize(buffer: buffer, targetLUFS: -14, ceilingDBTP: -1.5)
+
+        var peak: Float = 0
+        for index in 0..<frames {
+            peak = max(peak, abs(channels[0][index]))
+        }
+        XCTAssertGreaterThan(peak, 0.05, "quiet audio should be raised toward the target")
+        let ceiling = Float(pow(10, -1.5 / 20))
+        XCTAssertLessThanOrEqual(peak, ceiling + 0.001)
+    }
 }
 
 /// Regression for the narration-tail click: a single `AVAudioFile.read(into:)`

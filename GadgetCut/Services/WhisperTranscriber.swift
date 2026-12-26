@@ -164,19 +164,17 @@ enum WhisperTranscriber {
         let timeoutTask = Task {
             try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
             guard !Task.isCancelled else { return }
-            let running = handle.process.isRunning
-            if running {
-                await exitState.markTimedOut()
-                handle.process.terminate()
-            }
+            await exitState.timeout(handle: handle)
         }
 
         let exitCode = await waitForExit(handle)
+        let timedOut = await exitState.finish()
         timeoutTask.cancel()
+        await timeoutTask.value
         try? logHandle?.close()
 
         if exitCode != 0 {
-            if await exitState.timedOut, exitCode != 0 {
+            if timedOut {
                 DebugLogger.shared.warn("Speech", "whisper timed out after \(Int(timeout))s")
                 return .failure(.timedOut)
             }
@@ -234,10 +232,20 @@ enum WhisperTranscriber {
     }
 
     private actor ExitState {
-        private(set) var timedOut = false
+        private var timedOut = false
+        private var finished = false
 
-        func markTimedOut() {
+        /// Only the still-running process may be marked as a timeout, and once
+        /// `finish()` has recorded a normal exit the timeout task is a no-op.
+        func timeout(handle: ProcessHandle) {
+            guard !finished, handle.process.isRunning else { return }
             timedOut = true
+            handle.process.terminate()
+        }
+
+        func finish() -> Bool {
+            finished = true
+            return timedOut
         }
     }
 
