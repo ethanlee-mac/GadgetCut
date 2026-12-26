@@ -131,6 +131,26 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(settings.introOutroPath(for: .portrait, isIntro: false), "/tmp/916-outro.mov")
     }
 
+    func testCorruptSettingsPayloadIsKeptBeforeFallingBackToDefaults() {
+        let defaults = UserDefaults.standard
+        let original = defaults.object(forKey: AppSettings.defaultsKey)
+        let originalBackup = defaults.object(forKey: AppSettings.corruptBackupKey)
+        defer {
+            if let original { defaults.set(original, forKey: AppSettings.defaultsKey) }
+            else { defaults.removeObject(forKey: AppSettings.defaultsKey) }
+            if let originalBackup { defaults.set(originalBackup, forKey: AppSettings.corruptBackupKey) }
+            else { defaults.removeObject(forKey: AppSettings.corruptBackupKey) }
+        }
+        let corrupt = Data("not-json".utf8)
+        defaults.set(corrupt, forKey: AppSettings.defaultsKey)
+        defaults.removeObject(forKey: AppSettings.corruptBackupKey)
+
+        let settings = AppSettings.load()
+
+        XCTAssertEqual(settings.llmModel, AppSettings().llmModel)
+        XCTAssertEqual(defaults.data(forKey: AppSettings.corruptBackupKey), corrupt)
+    }
+
     func testLegacyPayloadHasNoIntroOutroDefaults() throws {
         let json = """
         {"language":"ko"}

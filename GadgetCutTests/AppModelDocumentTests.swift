@@ -167,6 +167,73 @@ final class AppModelDocumentTests: XCTestCase {
         XCTAssertTrue(model.canRestartFromSource)
     }
 
+    func testInvalidJSONLeavesOpenProjectUntouched() throws {
+        let model = makeModel()
+        model.project = Project(
+            title: "Keep",
+            products: [],
+            scenes: [Scene(kind: .hook, text: "keep me", duration: 2)]
+        )
+        model.step = .compose
+        model.sourceName = "Existing source"
+        let bad = directory.appendingPathComponent("broken.json")
+        try Data("{broken".utf8).write(to: bad)
+
+        model.openJSON(bad)
+
+        XCTAssertEqual(model.project?.title, "Keep")
+        XCTAssertEqual(model.project?.scenes.first?.text, "keep me")
+        XCTAssertEqual(model.step, .compose)
+        XCTAssertEqual(model.sourceName, "Existing source")
+        XCTAssertNotNil(model.banner)
+    }
+
+    func testSaveProjectWritesPackageInBackground() async throws {
+        let model = makeModel()
+        let package = directory.appendingPathComponent("AsyncSave.gadgetcut", isDirectory: true)
+        try ProjectStore().save(
+            Project(title: "AsyncSave", products: [], scenes: []),
+            to: package
+        )
+        model.openProject(from: package)
+        var project = try XCTUnwrap(model.project)
+        project.title = "AsyncSave Updated"
+        project.scenes = [Scene(kind: .hook, text: "saved", duration: 2)]
+        model.project = project
+
+        model.saveProject()
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if case .saved = model.saveState { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        guard case .saved = model.saveState else {
+            XCTFail("save did not finish: \(model.saveState)")
+            return
+        }
+        let loaded = try ProjectStore().load(from: package)
+        XCTAssertEqual(loaded.title, "AsyncSave Updated")
+        XCTAssertEqual(loaded.scenes.first?.text, "saved")
+    }
+
+    func testInvalidPayloadImportLeavesOpenProjectUntouched() {
+        let model = makeModel()
+        model.project = Project(
+            title: "Keep",
+            products: [],
+            scenes: [Scene(kind: .hook, text: "keep me", duration: 2)]
+        )
+        model.step = .compose
+        let invalid = PickPayload(v: 2, title: "", images: [], features: [], videos: [])
+
+        model.importPayload(invalid, name: "bad.json")
+
+        XCTAssertEqual(model.project?.title, "Keep")
+        XCTAssertEqual(model.project?.scenes.first?.text, "keep me")
+        XCTAssertEqual(model.step, .compose)
+        XCTAssertNotNil(model.banner)
+    }
+
     func testResetToEmptyDetachesThePackageAndRestoresLandscape() throws {
         let model = makeModel()
         let url = try makePackage("정리", aspect: .portrait, scenes: [Scene(kind: .hook, text: "t", duration: 2)])

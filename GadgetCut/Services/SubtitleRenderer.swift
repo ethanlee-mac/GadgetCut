@@ -29,7 +29,13 @@ final class SubtitleRenderer {
     }
 
     private var cache: [String: Output] = [:]
+    private var cacheOrder: [String] = []
     private let cacheLimit = 90
+    private var fontCache: [CGFloat: NSFont] = [:]
+    private let fontCacheLimit = 64
+    private var layoutCache: [String: Layout] = [:]
+    private var layoutOrder: [String] = []
+    private let layoutCacheLimit = 128
 
     func render(text: String, keyword: String?, style: SubtitleStyle, aspect: Aspect) -> Output? {
         RenderGate.synchronized {
@@ -51,14 +57,17 @@ final class SubtitleRenderer {
         guard !logicalLines.isEmpty else { return nil }
         let normalizedText = logicalLines.joined(separator: "\n")
         let key = cacheKey(text: normalizedText, keyword: keyword, style: style, aspect: aspect)
-        if let cached = cache[key] { return cached }
+        if let cached = cache[key] {
+            touchCacheKey(key)
+            return cached
+        }
         guard let layout = layoutLocked(lines: logicalLines, style: style, aspect: aspect) else { return nil }
 
         let fontSize = layout.fontSize
         let lines = layout.lines
         let maxWidth = aspect.pixelSize.width * CGFloat(style.maxWidthRatio)
 
-        let font = NSFont.systemFont(ofSize: fontSize, weight: .black)
+        let font = font(size: fontSize)
         let lineSpacing = fontSize * CGFloat(max(style.lineHeight, 1.0) - 1.0)
         let lineAttributes = NSMutableParagraphStyle()
         lineAttributes.alignment = .center
@@ -181,9 +190,33 @@ final class SubtitleRenderer {
         guard let cgImage = context.makeImage() else { return nil }
         let image = NSImage(cgImage: cgImage, size: NSSize(width: width, height: height))
         let output = Output(image: image, size: CGSize(width: width, height: height), fontSize: fontSize)
-        if cache.count > cacheLimit { cache.removeAll() }
         cache[key] = output
+        cacheOrder.append(key)
+        if cacheOrder.count > cacheLimit {
+            let overflow = cacheOrder.count - cacheLimit
+            for old in cacheOrder.prefix(overflow) {
+                cache.removeValue(forKey: old)
+            }
+            cacheOrder.removeFirst(overflow)
+        }
         return output
+    }
+
+    private func touchCacheKey(_ key: String) {
+        if let index = cacheOrder.firstIndex(of: key) {
+            cacheOrder.remove(at: index)
+            cacheOrder.append(key)
+        }
+    }
+
+    private func font(size: CGFloat) -> NSFont {
+        if let cached = fontCache[size] { return cached }
+        if fontCache.count >= fontCacheLimit {
+            fontCache.removeAll(keepingCapacity: true)
+        }
+        let font = NSFont.systemFont(ofSize: size, weight: .black)
+        fontCache[size] = font
+        return font
     }
 
     // MARK: Layout / wrapping
@@ -195,6 +228,13 @@ final class SubtitleRenderer {
     /// silently truncating the sentence.
     private func layoutLocked(lines logicalLines: [String], style: SubtitleStyle, aspect: Aspect) -> Layout? {
         guard !logicalLines.isEmpty else { return nil }
+        // Layout depends only on the text, font size, width ratio and aspect.
+        // Keyword/outline changes reuse it instead of re-measuring every word.
+        let key = "\(logicalLines.joined(separator: "\n"))|\(style.fontSize)|\(style.maxWidthRatio)|\(aspect.rawValue)"
+        if let cached = layoutCache[key] {
+            touchLayoutKey(key)
+            return cached
+        }
         let maxWidth = aspect.pixelSize.width * CGFloat(style.maxWidthRatio)
         let maxLines = aspect == .portrait ? 3 : 2
         let minFont: CGFloat = 28
@@ -206,7 +246,24 @@ final class SubtitleRenderer {
             wrapped = wrappedLines(logicalLines, fontSize: fontSize, maxWidth: maxWidth)
         }
         guard !wrapped.isEmpty else { return nil }
-        return Layout(lines: wrapped, fontSize: fontSize)
+        let layout = Layout(lines: wrapped, fontSize: fontSize)
+        layoutCache[key] = layout
+        layoutOrder.append(key)
+        if layoutOrder.count > layoutCacheLimit {
+            let overflow = layoutOrder.count - layoutCacheLimit
+            for old in layoutOrder.prefix(overflow) {
+                layoutCache.removeValue(forKey: old)
+            }
+            layoutOrder.removeFirst(overflow)
+        }
+        return layout
+    }
+
+    private func touchLayoutKey(_ key: String) {
+        if let index = layoutOrder.firstIndex(of: key) {
+            layoutOrder.remove(at: index)
+            layoutOrder.append(key)
+        }
     }
 
     /// Wraps each hard line independently so a newline typed in the script
@@ -275,8 +332,7 @@ final class SubtitleRenderer {
     }
 
     private func lineWidth(_ text: String, fontSize: CGFloat) -> CGFloat {
-        let font = NSFont.systemFont(ofSize: fontSize, weight: .black)
-        return (text as NSString).size(withAttributes: [.font: font]).width
+        (text as NSString).size(withAttributes: [.font: font(size: fontSize)]).width
     }
 
     private func cacheKey(text: String, keyword: String?, style: SubtitleStyle, aspect: Aspect) -> String {

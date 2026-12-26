@@ -141,9 +141,17 @@ final class AppModel: ObservableObject {
     private var playbackLimit: Double?
     private var cancellables = Set<AnyCancellable>()
     private let previewTTS: TTSService
-    private var voicePreviewSound: NSSound?
+    /// Test seams: production uses `TranslationService` and `previewTTS`.
+    typealias TranslationHandler = @Sendable ([Scene], TranslationService.Target, AppSettings, String) async throws -> [UUID: String]
+    typealias PreviewSynthesizer = @Sendable (String, TTSService.Configuration) async throws -> TTSService.Result
+    private let translationHandler: TranslationHandler
+    private let previewSynthesizer: PreviewSynthesizer
+    private(set) var voicePreviewSound: NSSound?
+    private var voicePreviewGeneration = 0
     private var voicePlayer: AVAudioPlayer?
     private var saveToastTask: Task<Void, Never>?
+    /// Project whose package save is currently running off the main thread.
+    private var savingProjectID: UUID?
     private var voiceTrack: VoicePreviewMixer.Track?
     /// Measured scene lengths the transport is currently using. Cleared by the
     /// signature check in `timeline` as soon as the words change.
@@ -165,7 +173,13 @@ final class AppModel: ObservableObject {
     /// the new project.
     private var importGeneration = 0
     private var scriptGeneration = 0
+    private var translationGeneration = 0
     private var mediaTask: Task<Void, Never>?
+    /// Autosave encoding and disk writes leave the main actor. Generation
+    /// invalidates late results so an older snapshot cannot overwrite the
+    /// newer save state or target.
+    private let autosaveQueue = DispatchQueue(label: "com.borasarang.GadgetCut.autosave", qos: .utility)
+    private var autosaveGeneration = 0
     /// Film content at the moment the current ratio was entered. A ratio is
     /// only snapshotted when the user actually changed something before
     /// switching away, so simply flipping ratios never creates two copies.
@@ -193,7 +207,9 @@ final class AppModel: ObservableObject {
          subtitlePresetStore: SubtitlePresetStore = SubtitlePresetStore(),
          exportCoordinator: ExportCoordinator? = nil,
          library: ProjectLibrary = ProjectLibrary(),
-         tts: TTSService? = nil) {
+         tts: TTSService? = nil,
+         translate: TranslationHandler? = nil,
+         previewSynthesize: PreviewSynthesizer? = nil) {
         self.settingsStore = settingsStore
         self.mediaLibrary = mediaLibrary
         self.scriptService = scriptService
@@ -201,7 +217,19 @@ final class AppModel: ObservableObject {
         self.autosaveStore = autosaveStore
         self.subtitlePresetStore = subtitlePresetStore
         self.library = library
-        self.previewTTS = tts ?? TTSService()
+        let ttsService = tts ?? TTSService()
+        self.previewTTS = ttsService
+        self.translationHandler = translate ?? { scenes, target, settings, apiKey in
+            try await TranslationService().translate(
+                scenes: scenes,
+                target: target,
+                settings: settings,
+                apiKey: apiKey
+            )
+        }
+        self.previewSynthesizer = previewSynthesize ?? { text, configuration in
+            try await ttsService.synthesize(text: text, configuration: configuration)
+        }
         self.exportCoordinator = exportCoordinator ?? ExportCoordinator(tts: self.previewTTS)
         // Settings is a nested observable object. Forward its changes so screens
         // observing AppModel refresh when the language, paths, or toggles change.
@@ -216,6 +244,7 @@ final class AppModel: ObservableObject {
             .dropFirst()
             .sink { [weak self] project in
                 guard let self else { return }
+                self.autosaveGeneration += 1
                 if let project, !project.scenes.isEmpty || self.projectURL != nil {
                     self.saveState = .dirty
                 } else {
@@ -234,12 +263,32 @@ final class AppModel: ObservableObject {
                 // unsaved project with no scenes stays out of the snapshot.
                 guard let self, let project else { return }
                 guard !project.scenes.isEmpty || self.projectURL != nil else { return }
+                self.autosaveGeneration += 1
+                let generation = self.autosaveGeneration
+                let scenes = project.scenes.count
+                let snapshot = project
+                let store = self.autosaveStore
                 self.saveState = .saving
-                let written = self.autosaveStore.write(project)
-                self.saveState = written ? .saved(Date()) : .failed
-                self.logger.info("Store", "autosave saved · \(project.scenes.count) scenes")
+                self.autosaveQueue.async { [weak self] in
+                    let written = store.write(snapshot)
+                    Task { @MainActor [weak self] in
+                        guard let self, self.autosaveGeneration == generation else { return }
+                        self.saveState = written ? .saved(Date()) : .failed
+                        if written {
+                            self.logger.info("Store", "autosave saved · \(scenes) scenes")
+                        } else {
+                            self.logger.warn("Store", "autosave failed · \(scenes) scenes")
+                        }
+                    }
+                }
             }
             .store(in: &cancellables)
+    }
+
+    /// Waits for any queued autosave writes and invalidates late UI results.
+    private func drainAutosaveWrites() {
+        autosaveGeneration += 1
+        autosaveQueue.sync {}
     }
 
     // MARK: Localization
@@ -268,7 +317,11 @@ final class AppModel: ObservableObject {
     /// Reuses one service so the Qwen model stays warm between scene previews.
     /// Export still owns a separate service and shuts it down when it finishes.
     func synthesizeVoicePreview(text: String) async throws -> TTSService.Result {
-        let result = try await previewTTS.synthesize(text: text, configuration: voiceConfiguration)
+        voicePreviewGeneration += 1
+        let generation = voicePreviewGeneration
+        let result = try await previewSynthesizer(text, voiceConfiguration)
+        // A stop/dismiss or a newer audition while synthesis was in flight wins.
+        guard generation == voicePreviewGeneration else { return result }
         voicePreviewSound?.stop()
         // A single-sentence audition takes over from the timeline track, which
         // would otherwise keep speaking underneath it.
@@ -287,6 +340,7 @@ final class AppModel: ObservableObject {
     func synthesizeVoiceSample(text: String, profileID: UUID?) async throws -> TTSService.Result {
         // Silence the shared audition player and the timeline so two voices
         // never speak on top of each other.
+        voicePreviewGeneration += 1
         voicePreviewSound?.stop()
         voicePreviewSound = nil
         voicePlayer?.pause()
@@ -301,6 +355,7 @@ final class AppModel: ObservableObject {
     }
 
     func stopVoicePreview() {
+        voicePreviewGeneration += 1
         voicePreviewSound?.stop()
         voicePreviewSound = nil
     }
@@ -576,32 +631,33 @@ final class AppModel: ObservableObject {
             return
         }
 
-        prepareForNewDocument()
-        // Remember the file list before decoding so the retry button can try
-        // the same Top N even when one file is unreadable.
-        roundupURLs = sorted
-
         var payloads: [PickPayload] = []
         do {
             for url in sorted {
                 payloads.append(try PickImportService.decode(Data(contentsOf: url)))
             }
         } catch let error as AppError {
+            if project == nil { roundupURLs = sorted }
             failImport(error)
             return
         } catch {
+            if project == nil { roundupURLs = sorted }
             failImport(AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription))
             return
         }
 
         let report = RoundupBuilder.report(payloads: payloads, language: settingsStore.language)
-        self.report = report
         guard report.blockingError == nil else {
-            importPhase = .failed(report.blockingError!)
-            project = nil
-            logger.error("Import", report.blockingError!.detail)
+            if project == nil { roundupURLs = sorted }
+            presentImportFailure(report.blockingError!, checks: report)
             return
         }
+
+        // Validation passed; only now is detaching the open document safe.
+        prepareForNewDocument()
+        // Remember the file list so the retry button can try the same Top N.
+        roundupURLs = sorted
+        self.report = report
 
         let products = payloads.map { PickImportService.makeProduct(from: $0) }
         let drafts = products.map {
@@ -653,29 +709,46 @@ final class AppModel: ObservableObject {
             return
         }
         logger.info("Import", "[FEATURE] open JSON · \(url.lastPathComponent)")
+        let data: Data
+        let payload: PickPayload
+        let validation: ImportReport
+        do {
+            data = try Data(contentsOf: url)
+            payload = try PickImportService.decode(data)
+            validation = PickImportService.validate(payload)
+        } catch let error as AppError {
+            if project == nil {
+                sourceName = url.lastPathComponent
+                sourceURL = url
+            }
+            failImport(error)
+            return
+        } catch {
+            if project == nil {
+                sourceName = url.lastPathComponent
+                sourceURL = url
+            }
+            failImport(AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription))
+            return
+        }
+        guard validation.blockingError == nil else {
+            presentImportFailure(
+                validation.blockingError!,
+                checks: validation,
+                sourceName: url.lastPathComponent,
+                sourceURL: url
+            )
+            return
+        }
+        // Validation passed; only now is detaching the open document safe.
         prepareForNewDocument()
         sourceName = url.lastPathComponent
         sourceURL = url
-        do {
-            let data = try Data(contentsOf: url)
-            sourcePickData = data
-            let payload = try PickImportService.decode(data)
-            let validation = PickImportService.validate(payload)
-            guard validation.blockingError == nil else {
-                report = validation
-                importPhase = .failed(validation.blockingError!)
-                project = nil
-                sourcePickData = nil
-                return
-            }
-            hasSourcePick = true
-            load(payload: payload)
-            detectGadgetcutPlan(near: url)
-        } catch let error as AppError {
-            failImport(error)
-        } catch {
-            failImport(AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription))
-        }
+        sourcePickData = data
+        report = validation
+        hasSourcePick = true
+        load(payload: payload)
+        detectGadgetcutPlan(near: url)
     }
 
     // MARK: gadgetcut_plan shorts_plan bridge
@@ -890,55 +963,83 @@ final class AppModel: ObservableObject {
         logger.info("Import", "gadgetcut_plan linked Pick · \(name) · \(live.scenes.count) scenes")
     }
 
-    /// A failed plan import must leave any open project, report and source
+    /// A failed import must leave any open project, report and source
     /// untouched. With no project open, mirror the normal failure panel.
-    private func presentGadgetcutPlanFailure(_ error: AppError, checks: [ImportCheck]?) {
+    private func presentImportFailure(
+        _ error: AppError,
+        checks: ImportReport? = nil,
+        sourceName name: String? = nil,
+        sourceURL url: URL? = nil
+    ) {
         banner = error
         logger.error("Import", "\(error.code) \(error.detail)")
         guard project == nil else { return }
+        if let name { sourceName = name }
+        if let url { sourceURL = url }
         if let checks {
-            report = ImportReport(checks: checks, blockingError: error)
+            report = checks
+        } else {
+            report = nil
         }
+        project = nil
         importPhase = .failed(error)
         step = .importStep
     }
 
+    /// A failed plan import must leave any open project, report and source
+    /// untouched. With no project open, mirror the normal failure panel.
+    private func presentGadgetcutPlanFailure(_ error: AppError, checks: [ImportCheck]?) {
+        let report = checks.map { ImportReport(checks: $0, blockingError: error) }
+        presentImportFailure(error, checks: report)
+    }
+
     func importClipboard() {
-        prepareForNewDocument()
         guard let text = NSPasteboard.general.string(forType: .string) else {
-            failImport(AppError(.input, 2, messageKey: "error.input.clipboard", detail: "Clipboard is empty"))
+            presentImportFailure(AppError(.input, 2, messageKey: "error.input.clipboard", detail: "Clipboard is empty"))
             return
         }
+        let payload: PickPayload
+        let validation: ImportReport
         do {
-            let payload = try PickImportService.decode(text: text)
-            let validation = PickImportService.validate(payload)
-            guard validation.blockingError == nil else {
-                report = validation
-                importPhase = .failed(validation.blockingError!)
-                project = nil
-                return
-            }
-            sourceName = t("import.source.clipboard")
-            sourceURL = nil
-            sourcePickData = text.data(using: .utf8)
-            hasSourcePick = true
-            load(payload: payload)
+            payload = try PickImportService.decode(text: text)
+            validation = PickImportService.validate(payload)
         } catch let error as AppError {
-            failImport(error)
+            presentImportFailure(error)
+            return
         } catch {
-            failImport(AppError(.input, 2, messageKey: "error.input.clipboard", detail: error.localizedDescription))
+            presentImportFailure(AppError(.input, 2, messageKey: "error.input.clipboard", detail: error.localizedDescription))
+            return
         }
+        if let blocking = validation.blockingError {
+            presentImportFailure(blocking, checks: validation)
+            return
+        }
+
+        // Validation passed; only now is detaching the open document safe.
+        prepareForNewDocument()
+        sourceName = t("import.source.clipboard")
+        sourceURL = nil
+        sourcePickData = text.data(using: .utf8)
+        hasSourcePick = true
+        load(payload: payload)
     }
 
     /// Entry point for payloads that did not come from a file (URL extraction).
     func importPayload(_ payload: PickPayload, name: String) {
+        let validation = PickImportService.validate(payload)
+        if let blocking = validation.blockingError {
+            presentImportFailure(blocking, checks: validation)
+            return
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let encoded = try? encoder.encode(payload)
+        // Validation passed; only now is detaching the open document safe.
         prepareForNewDocument()
         sourceName = name
         // No raw text exists for URL extraction; re-encode the validated
         // payload so "restart from source" still works for these projects.
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        sourcePickData = try? encoder.encode(payload)
+        sourcePickData = encoded
         hasSourcePick = sourcePickData != nil
         load(payload: payload)
     }
@@ -1017,8 +1118,10 @@ final class AppModel: ObservableObject {
         exportAspectChoice = .current
         importGeneration += 1
         scriptGeneration += 1
+        translationGeneration += 1
         mediaTask?.cancel()
         mediaTask = nil
+        stopVoicePreview()
     }
 
     private func startMediaResolution() {
@@ -1139,11 +1242,7 @@ final class AppModel: ObservableObject {
     }
 
     private func failImport(_ error: AppError) {
-        logger.error("Import", "\(error.code) \(error.detail)")
-        importPhase = .failed(error)
-        project = nil
-        report = nil
-        banner = error
+        presentImportFailure(error)
     }
 
     private var importProductIndex: Int {
@@ -1650,22 +1749,31 @@ final class AppModel: ObservableObject {
         let projectID = current.id
         let scenes = current.scenes
         guard !scenes.isEmpty else { return }
+        translationGeneration += 1
+        let generation = translationGeneration
         // Remember what was sent so a scene the user edits while the request
         // is running is not overwritten by an older translation.
         let sentText = Dictionary(uniqueKeysWithValues: scenes.map { ($0.id, $0.text) })
         translationPhase = .translating
         do {
-            let translations = try await TranslationService().translate(
-                scenes: scenes,
-                target: target,
-                settings: settingsStore.settings,
-                apiKey: settingsStore.apiKey
+            let translations = try await translationHandler(
+                scenes,
+                target,
+                settingsStore.settings,
+                settingsStore.apiKey
             )
-            guard var live = self.project, live.id == projectID else { return }
+            guard generation == translationGeneration else { return }
+            guard var live = self.project, live.id == projectID else {
+                // The document changed while the request was running; the old
+                // translation is dropped and the new document is not "translating".
+                translationPhase = .idle
+                return
+            }
             guard !translations.isEmpty else {
                 translationPhase = .idle
                 return
             }
+            var applied = 0
             for (id, text) in translations {
                 guard let index = live.scenes.firstIndex(where: { $0.id == id }) else { continue }
                 guard live.scenes[index].text == sentText[id] else { continue }
@@ -1677,14 +1785,21 @@ final class AppModel: ObservableObject {
                     for: live.scenes[index].text
                 )
                 live.scenes[index].duration = live.scenes[index].estimatedDuration
+                applied += 1
             }
-            live.translationTarget = target.rawValue
-            live.touch()
-            self.project = live
+            if applied > 0 {
+                live.translationTarget = target.rawValue
+                live.touch()
+                self.project = live
+            }
             translationPhase = .idle
-            logger.info("Translate", "\(translations.count) scenes → \(target.rawValue)")
+            logger.info("Translate", "\(applied) scenes → \(target.rawValue)")
         } catch {
-            guard self.project?.id == projectID else { return }
+            guard generation == translationGeneration else { return }
+            guard self.project?.id == projectID else {
+                translationPhase = .idle
+                return
+            }
             translationPhase = .failed((error as? AppError)?.detail ?? error.localizedDescription)
             logger.warn("Translate", "failed: \(error.localizedDescription)")
         }
@@ -1746,8 +1861,11 @@ final class AppModel: ObservableObject {
         guard var project, let variants = project.variants,
               variants.hooks.indices.contains(index),
               let sceneIndex = project.scenes.firstIndex(where: { $0.effectiveRole == .hook }) else { return }
+        let text = String(variants.hooks[index].prefix(NarrationText.scriptLimit))
         project.variants?.selectedHook = index
-        project.scenes[sceneIndex].text = variants.hooks[index]
+        project.scenes[sceneIndex].text = text
+        project.scenes[sceneIndex].subtitle = NarrationText.caption(for: text)
+        project.scenes[sceneIndex].duration = project.scenes[sceneIndex].estimatedDuration
         project.touch()
         self.project = project
     }
@@ -1757,8 +1875,11 @@ final class AppModel: ObservableObject {
         guard var project, let variants = project.variants,
               variants.ctas.indices.contains(index),
               let sceneIndex = project.scenes.firstIndex(where: { $0.effectiveRole == .cta }) else { return }
+        let text = String(variants.ctas[index].prefix(NarrationText.scriptLimit))
         project.variants?.selectedCTA = index
-        project.scenes[sceneIndex].text = variants.ctas[index]
+        project.scenes[sceneIndex].text = text
+        project.scenes[sceneIndex].subtitle = NarrationText.caption(for: text)
+        project.scenes[sceneIndex].duration = project.scenes[sceneIndex].estimatedDuration
         project.touch()
         self.project = project
     }
@@ -2564,17 +2685,25 @@ final class AppModel: ObservableObject {
     /// Writes the pending edit immediately instead of waiting for the 1.5 s
     /// debounce. Called when the window closes or the app terminates.
     func flushAutosave() {
+        drainAutosaveWrites()
         guard let project else { return }
         guard !project.scenes.isEmpty || projectURL != nil else { return }
         let written = autosaveStore.write(project)
-        if written { saveState = .saved(Date()) } else { saveState = .failed }
-        logger.info("Store", "autosave flushed · \(project.scenes.count) scenes")
+        if written {
+            saveState = .saved(Date())
+            logger.info("Store", "autosave flushed · \(project.scenes.count) scenes")
+        } else {
+            saveState = .failed
+            logger.warn("Store", "autosave flush failed · \(project.scenes.count) scenes")
+        }
     }
 
     /// Saves the project. Once it lives in the library, saving again just
-    /// writes to the same package.
+    /// writes to the same package. Packaging copies media files, so the write
+    /// runs off the main thread; the UI follows `saveState`.
     func saveProject() {
         guard let project else { return }
+        guard savingProjectID != project.id else { return }
         let target: URL
         if let projectURL {
             target = projectURL
@@ -2587,23 +2716,50 @@ final class AppModel: ObservableObject {
             guard panel.runModal() == .OK, let url = panel.url else { return }
             target = url
         }
+        drainAutosaveWrites()
         saveState = .saving
-        do {
-            try projectStore.save(project, to: target, sourcePick: sourcePickData)
-            projectURL = target
-            autosaveStore.setTarget(target.appendingPathComponent("autosave.json"))
-            // Keep both copies in step so reopening cannot prefer a stale
-            // autosave snapshot over the file that was just saved.
-            _ = autosaveStore.write(project)
-            saveState = .saved(Date())
-            flashSaveToast(t("common.saveToast"))
-            logger.info("Store", "saved \(target.lastPathComponent)")
-            NotificationCenter.default.post(name: .projectLibraryChanged, object: nil)
-        } catch {
-            saveState = .failed
-            let appError = AppError(.store, 1, messageKey: "error.store.project", detail: error.localizedDescription)
-            banner = appError
-            logger.error("Store", "\(appError.code) \(error.localizedDescription)")
+        let snapshot = project
+        let pickData = sourcePickData
+        let autosave = autosaveStore
+        savingProjectID = project.id
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let outcome: Result<Void, Error>
+            do {
+                // A fresh store keeps its JSON encoder/decoder off the main actor.
+                try ProjectStore().save(snapshot, to: target, sourcePick: pickData)
+                outcome = .success(())
+            } catch {
+                outcome = .failure(error)
+            }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                if self.savingProjectID == snapshot.id {
+                    self.savingProjectID = nil
+                }
+                switch outcome {
+                case .success:
+                    // A save that finishes after the window switched documents
+                    // still updates the library, but must not retarget the new one.
+                    if self.project?.id == snapshot.id {
+                        self.projectURL = target
+                        autosave.setTarget(target.appendingPathComponent("autosave.json"))
+                        // Keep both copies in step so reopening cannot prefer a
+                        // stale autosave snapshot over the file just saved.
+                        _ = autosave.write(snapshot)
+                        self.saveState = .saved(Date())
+                        self.flashSaveToast(self.t("common.saveToast"))
+                    }
+                    self.logger.info("Store", "saved \(target.lastPathComponent)")
+                    NotificationCenter.default.post(name: .projectLibraryChanged, object: nil)
+                case .failure(let error):
+                    if self.project?.id == snapshot.id {
+                        self.saveState = .failed
+                        let appError = AppError(.store, 1, messageKey: "error.store.project", detail: error.localizedDescription)
+                        self.banner = appError
+                    }
+                    self.logger.error("Store", "\(error.localizedDescription)")
+                }
+            }
         }
     }
 
@@ -2919,6 +3075,7 @@ final class AppModel: ObservableObject {
 
     func resetToEmpty() {
         pause()
+        drainAutosaveWrites()
         resetTransientState()
         project = nil
         projectURL = nil

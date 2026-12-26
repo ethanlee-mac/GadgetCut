@@ -218,8 +218,11 @@ final class ProjectStore {
     private func packagedPath(for sourcePath: String, in mediaDir: URL, prefix: String?) throws -> String? {
         let source = URL(fileURLWithPath: sourcePath).standardizedFileURL
         let mediaRoot = mediaDir.standardizedFileURL.path
-        if source.path == mediaRoot || source.path.hasPrefix(mediaRoot + "/") {
-            return "media/\(source.lastPathComponent)"
+        if source.path.hasPrefix(mediaRoot + "/") {
+            // Preserve the relative path under media/ so two assets with the
+            // same file name in different subfolders stay distinct.
+            let relative = String(source.path.dropFirst(mediaRoot.count + 1))
+            return "media/\(relative)"
         }
         guard fileManager.fileExists(atPath: source.path) else { return nil }
 

@@ -4,9 +4,9 @@
 
 상품 JSON 하나로, 내 목소리와 내 자막 스타일이 적용된 가젯 소개 영상을 만드는 macOS 앱입니다. 16:9와 9:16을 같은 프로젝트에서 뽑습니다.
 
-[English](README.md) · [랜딩 페이지](https://ethanlee-mac.github.io/GadgetCut/) · [v0.7.5 다운로드](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.7.5)
+[English](README.md) · [랜딩 페이지](https://ethanlee-mac.github.io/GadgetCut/) · [v0.8.0 다운로드](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.8.0)
 
-> **상태: v0.7.5.** 가져오기 → 대본 → 목소리 → 미리보기 → 16:9/9:16 Export까지 전체 파이프라인이 동작합니다. Pick JSON v2 가져오기, 선택적 `gadgetcut_plan` `shorts_plan.json` 계획 가져오기, Qwen3-TTS 로컬 내레이션, 쇼핑 템플릿·정보형 레이아웃·썸네일 스튜디오·전환 SFX, 하단 챕터 레일, 상단 `상품 보기` 버튼이 포함되어 있습니다. 남은 항목은 [TODO](docs/TODO.md), 전체 이력은 [CHANGELOG](docs/CHANGELOG.md)에 있습니다.
+> **상태: v0.8.0.** 가져오기 → 대본 → 목소리 → 미리보기 → 16:9/9:16 Export까지 전체 파이프라인이 동작합니다. Pick JSON v2 가져오기, 선택적 `gadgetcut_plan` `shorts_plan.json` 계획 가져오기, Qwen3-TTS 로컬 내레이션, 쇼핑 템플릿·정보형 레이아웃·썸네일 스튜디오·전환 SFX, 하단 챕터 레일, 상단 `상품 보기` 버튼이 포함되어 있습니다. 남은 항목은 [TODO](docs/TODO.md), 전체 이력은 [CHANGELOG](docs/CHANGELOG.md)에 있습니다.
 
 ## 기능
 
@@ -21,7 +21,7 @@
 - 문장·장면 순서·미디어·길이 편집 — 타임라인 UI 없이
 - 프리뷰에서 자막 스타일·위치 직접 편집(16:9/9:16 별도)
 - 프리뷰 세이프 존 가이드 토글, 설정에서 여백 2~12% 조절
-- Gift to Me 브랜드 인트로/아웃트로 카드, 이미지·MP4 배경(자동 반복·트림), BGM 자동 덕킹 · 공개 도메인 무료 음원(T-049/T-056~T-058)
+- Gift to Me 브랜드 인트로/아웃트로 카드, 이미지·MP4 배경(자동 반복·트림; T-056~T-058) · BGM 자동 덕킹 · Openverse 공개 도메인 무료 음원(T-049)
 - `~/Documents/GadgetCut` 프로젝트 라이브러리와 프로젝트별 문서 창(T-052)
 - 전역 내보내기 큐 — 내보내는 동안 다른 프로젝트 편집(T-043/T-053)
 - YouTube·Shorts용 1080p30 MP4 Export + SRT·YouTube 설명문·썸네일(T-034/T-042)
@@ -56,18 +56,18 @@ GadgetCut은 외부 엔진·모델을 번들에 넣지 않습니다. 한 번만 
 
 ## 다운로드
 
-[GitHub Releases](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.7.5)에서 `GadgetCut-0.7.5.dmg`를 받으세요.
+[GitHub Releases](https://github.com/ethanlee-mac/GadgetCut/releases/tag/v0.8.0)에서 `GadgetCut-0.8.0.dmg`를 받으세요.
 
-> **서명 안내:** v0.7.5 DMG는 Apple Development 인증서로 서명했고 공증하지 않았습니다. 첫 실행 시 앱을 우클릭해 **열기**를 선택하거나 시스템 설정 → 개인정보 보호 및 보안에서 허용하세요.
+> **서명 안내:** v0.8.0 DMG는 Apple Development 인증서로 서명했고 공증하지 않았습니다. 첫 실행 시 앱을 우클릭해 **열기**를 선택하거나 시스템 설정 → 개인정보 보호 및 보안에서 허용하세요.
 
 ## 빌드
 
 ```sh
 brew install xcodegen   # 최초 1회
-./tools/install.sh      # 빌드 → ~/Applications 설치 → 실행
+./build_and_run.sh      # 프로젝트 생성 → 빌드 → ~/Applications 설치 → 실행
 ```
 
-`./build_and_run.sh --no-launch`는 빌드·설치만, `NO_SIGN=1`은 로컬용 무서명 빌드입니다. macOS 26+ Apple Silicon을 대상으로 합니다.
+`./tools/install.sh`는 기존 Xcode 프로젝트로 빌드·`~/Applications/GadgetCut.app` 설치만 합니다(실행 안 함). `./build_and_run.sh --no-launch`는 프로젝트 생성·빌드·설치만 하고, `NO_SIGN=1 ./build_and_run.sh`는 로컬용 무서명 빌드입니다. macOS 26+ Apple Silicon을 대상으로 합니다.
 
 ## 문서
 
@@ -76,7 +76,10 @@ brew install xcodegen   # 최초 1회
 - [계획 v0.1](docs/plans/PLAN_v0.1_macos.md)
 - [계획 v0.2 경쟁 기능](docs/plans/PLAN_v0.2_competitive_features.md)
 - [가져오기 형식](docs/IMPORT.md)
+- [대본 생성](docs/SCRIPT.md)
 - [디자인 시스템](docs/DESIGN.md)
+- [외부 인터페이스](docs/api/README.md)
+- [`gadgetcut_plan` 스킬](docs/skills/gadgetcut_plan.md)
 - [변경 이력](docs/CHANGELOG.md)
 - [TODO](docs/TODO.md)
 

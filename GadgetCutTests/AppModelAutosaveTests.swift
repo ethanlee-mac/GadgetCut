@@ -138,6 +138,28 @@ final class AppModelAutosaveTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(store.load()).title, "Flush")
     }
 
+    /// Rapid edits before the debounce fires must flush the newest snapshot,
+    /// not an earlier queued one.
+    func testFlushWritesLatestSnapshotAfterRapidEdits() throws {
+        let store = AutosaveStore(directory: directory)
+        let model = makeModel(store: store)
+        var project = Project(
+            title: "First",
+            products: [],
+            scenes: [Scene(kind: .hook, text: "first", duration: 2)]
+        )
+        model.project = project
+        project.title = "Second"
+        project.scenes[0].text = "second"
+        model.project = project
+
+        model.flushAutosave()
+
+        let snapshot = try XCTUnwrap(store.load())
+        XCTAssertEqual(snapshot.title, "Second")
+        XCTAssertEqual(snapshot.scenes.first?.text, "second")
+    }
+
     // MARK: Helpers
 
     private func makeModel(store: AutosaveStore) -> AppModel {

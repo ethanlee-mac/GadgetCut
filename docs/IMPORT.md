@@ -36,9 +36,9 @@ GadgetCut의 시작점은 **Pick JSON v2** 한 개입니다. 아래 방법으로
 - `v`는 **2**여야 합니다. 문자열 `"2"`도 허용됩니다.
 - `title`이 비어 있으면 차단됩니다.
 - `images + videos`가 **1개 이상**이어야 합니다. 없으면 차단됩니다.
-- `description`이 비면 경고만 표시되고, 대본은 `features` 위주로 만들어집니다.
+- `description`과 `aiSummary`가 모두 비면 경고만 표시되고, 대본은 `features` 위주로 만들어집니다.
 - `features`가 비면 제목·설명만으로 대본을 만듭니다.
-- `aiSummary`가 비면 경고 없이 기존 `features`·`description` 경로로 폴백합니다. 문장을 그대로 읽지 않고, 숫자+단위가 있는 사실만 장면 비트로 씁니다.
+- `aiSummary`가 비면 경고 없이 기존 `features`·`description` 경로로 폴백합니다. 문장을 그대로 읽지 않고, 마케팅·가격·프로모션 문구를 뺀 사실 불릿을 장면 비트로 씁니다(숫자+단위 측정 불릿 우선, 최대 8개).
 
 ### 전체 필드
 
@@ -48,7 +48,7 @@ GadgetCut의 시작점은 **Pick JSON v2** 한 개입니다. 아래 방법으로
 | `originalUrl` | String | 상품 원본 링크. `affiliateUrl`이 없을 때 Export 설명의 구매 링크로 사용 |
 | `url` | String | 구버전 폴백. `originalUrl`·`affiliateUrl`이 모두 없을 때만 사용 |
 | `affiliateUrl` | String | 선택. 있으면 Export 설명의 구매 링크로 **우선 사용**하고 제휴 문구를 덧붙임 |
-| `aiSummary` | [String] 또는 String | 선택. 마켓의 AI 요약. 숫자·단위가 있는 사실 불릿만 대본 재료로 사용(마케팅 문구·가격·프로모션 제외). `ai_summary`·`summary` 키도 허용 |
+| `aiSummary` | [String] 또는 String | 선택. 마켓의 AI 요약. 사실 불릿을 대본 재료로 사용(숫자·단위 측정 불릿 우선, 최대 8개·마케팅 문구·가격·프로모션 제외). `ai_summary`·`summary` 키도 허용 |
 | `marketplace` | String | 판매처 이름. 없으면 `PICK` |
 | `title` | String | 필수 |
 | `brand` | String | 브랜드 |

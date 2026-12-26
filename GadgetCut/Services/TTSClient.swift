@@ -82,6 +82,8 @@ actor TTSClient {
     private var busy = false
     private var stderrTail = ""
     private var generation = 0
+    private let requestEncoder = JSONEncoder()
+    private let responseDecoder = JSONDecoder()
 
     var isRunning: Bool { process?.isRunning == true }
 
@@ -106,34 +108,41 @@ actor TTSClient {
         self.inputPipe = stdin
         self.outputPipe = stdout
         self.stderrPipe = stderr
+        generation += 1
+        let myGeneration = generation
 
         stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             guard !data.isEmpty else { return }
-            Task { await self?.consume(data) }
+            Task { await self?.consume(data, generation: myGeneration) }
         }
         stderr.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             guard !data.isEmpty else { return }
             let text = String(decoding: data, as: UTF8.self)
-            Task { await self?.appendStderr(text) }
+            Task { await self?.appendStderr(text, generation: myGeneration) }
         }
         process.terminationHandler = { [weak self] proc in
-            Task { await self?.terminated(code: proc.terminationStatus) }
+            let status = proc.terminationStatus
+            Task { await self?.terminated(code: status, generation: myGeneration) }
         }
         do {
             try process.run()
         } catch {
-            self.process = nil
+            cleanup()
             throw ClientError.launch(error.localizedDescription)
         }
-        generation += 1
     }
 
     func stop() {
+        generation += 1
+        // A pending synthesize continuation must not hang forever when the
+        // client is stopped during a config change or cancelled export.
+        failWaiter(ClientError.terminated("stopped"))
         if let stdin = inputPipe?.fileHandleForWriting {
             try? stdin.write(contentsOf: Data("{\"cmd\":\"bye\"}\n".utf8))
         }
+        process?.terminationHandler = nil
         process?.terminate()
         cleanup()
     }
@@ -170,7 +179,7 @@ actor TTSClient {
             repetitionPenalty: options.repetitionPenalty,
             maxTokens: options.maxTokens
         )
-        let data = try JSONEncoder().encode(request)
+        let data = try requestEncoder.encode(request)
         guard var line = String(data: data, encoding: .utf8) else {
             throw ClientError.badResponse("encoding")
         }
@@ -195,14 +204,15 @@ actor TTSClient {
 
     // MARK: Pipe handling
 
-    private func consume(_ data: Data) {
+    private func consume(_ data: Data, generation expected: Int) {
+        guard expected == generation else { return }
         buffer.append(data)
         while let newline = buffer.firstIndex(of: 0x0A) {
             let lineData = buffer[..<newline]
             buffer.removeSubrange(buffer.startIndex...newline)
             let line = String(decoding: lineData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !line.isEmpty else { continue }
-            guard let decoded = try? JSONDecoder().decode(Response.self, from: Data(line.utf8)) else {
+            guard let decoded = try? responseDecoder.decode(Response.self, from: Data(line.utf8)) else {
                 continue
             }
             if let waiter {
@@ -212,7 +222,8 @@ actor TTSClient {
         }
     }
 
-    private func appendStderr(_ text: String) {
+    private func appendStderr(_ text: String, generation expected: Int) {
+        guard expected == generation else { return }
         stderrTail += text
         if stderrTail.count > 4_000 {
             stderrTail = String(stderrTail.suffix(4_000))
@@ -225,16 +236,23 @@ actor TTSClient {
         waiter.resume(throwing: ClientError.timeout)
     }
 
-    private func terminated(code: Int32) {
+    private func terminated(code: Int32, generation expected: Int) {
+        guard expected == generation else { return }
         let message = "exit \(code) · \(stderrTail.suffix(400))"
-        if let waiter {
-            self.waiter = nil
-            waiter.resume(throwing: ClientError.terminated(message))
-        }
+        failWaiter(ClientError.terminated(message))
         cleanup()
     }
 
+    private func failWaiter(_ error: Error) {
+        guard let waiter else { return }
+        self.waiter = nil
+        waiter.resume(throwing: error)
+    }
+
     private func cleanup() {
+        process?.terminationHandler = nil
+        inputPipe?.fileHandleForReading.readabilityHandler = nil
+        inputPipe?.fileHandleForWriting.readabilityHandler = nil
         outputPipe?.fileHandleForReading.readabilityHandler = nil
         stderrPipe?.fileHandleForReading.readabilityHandler = nil
         process = nil
@@ -242,6 +260,7 @@ actor TTSClient {
         outputPipe = nil
         stderrPipe = nil
         buffer.removeAll()
+        stderrTail = ""
         busy = false
     }
 }

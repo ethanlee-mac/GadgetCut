@@ -227,11 +227,22 @@ struct AppSettings: Codable, Equatable {
         return voiceProfiles.first { $0.id == id } ?? activeVoiceProfile
     }
 
+    /// Last settings payload that failed to decode, kept so a later save with
+    /// defaults cannot destroy the user's only configuration copy.
+    static let corruptBackupKey = "gadgetcut.settings.corruptBackup"
+
     static func load() -> AppSettings {
         var settings = AppSettings()
-        if let data = UserDefaults.standard.data(forKey: defaultsKey),
-           let decoded = try? JSONDecoder().decode(AppSettings.self, from: data) {
-            settings = decoded
+        if let data = UserDefaults.standard.data(forKey: defaultsKey) {
+            do {
+                settings = try JSONDecoder().decode(AppSettings.self, from: data)
+            } catch {
+                UserDefaults.standard.set(data, forKey: Self.corruptBackupKey)
+                DebugLogger.shared.warn(
+                    "Settings",
+                    "settings decode failed, using defaults; raw payload kept in \(Self.corruptBackupKey): \(error.localizedDescription)"
+                )
+            }
         }
         settings.reconcileVoiceProfiles()
         return settings
