@@ -3,7 +3,7 @@ import Foundation
 // MARK: - LLMModelCatalog
 
 /// Parses model lists from OpenAI-compatible servers and the common Ollama
-/// shape. Zen Free Proxy returns the OpenAI `{ "data": [{ "id": ... }] }`
+/// shape. Zen Proxy returns the OpenAI `{ "data": [{ "id": ... }] }`
 /// form, but accepting both keeps custom endpoints usable.
 enum LLMModelCatalog {
     enum CatalogError: LocalizedError {
