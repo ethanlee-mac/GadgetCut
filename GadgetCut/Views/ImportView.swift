@@ -34,7 +34,7 @@ struct ImportView: View {
             Button(model.t("import.confirm.regenerate.action"), role: .destructive) {
                 if let planURL = confirmGadgetcutPlanURL {
                     confirmGadgetcutPlanURL = nil
-                    model.importShortsPlan(from: planURL)
+                    Task { await model.importShortsPlanAsync(from: planURL) }
                 } else {
                     Task { await model.startFromImport() }
                 }
@@ -58,7 +58,7 @@ struct ImportView: View {
             confirmGadgetcutPlanURL = url
             confirmRegenerate = true
         } else {
-            model.importShortsPlan(from: url)
+            Task { await model.importShortsPlanAsync(from: url) }
         }
     }
 
@@ -549,7 +549,7 @@ struct ImportView: View {
     }
 
     private func byteText(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        ByteSizeText.string(bytes)
     }
 
     private func durationText(_ seconds: TimeInterval) -> String {
@@ -1371,10 +1371,12 @@ struct ImportView: View {
             let sorted = urls.sorted {
                 $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
             }
-            if sorted.count > 1 {
-                model.openRoundup(urls: sorted)
-            } else if let url = sorted.first {
-                model.openJSON(url)
+            Task { @MainActor in
+                if sorted.count > 1 {
+                    await model.openRoundupAsync(urls: sorted)
+                } else if let url = sorted.first {
+                    await model.openJSONAsync(url)
+                }
             }
         }
         return true

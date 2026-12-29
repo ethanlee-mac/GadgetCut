@@ -1,5 +1,17 @@
 # CHANGELOG — GadgetCut
 
+## 2026-12-29 — v0.8.1 안정성·복구·비동기 IO·검증 개선
+
+### 변경
+- **TTS 사이드카 복구**: `terminated`·`launch`·`timeout` 같은 전송/프로세스 실패 시 1회 재시작 후 재합성한다. `busy`·`badResponse`는 재시도하지 않으며, 동시 요청 중 클라이언트 재생성 경쟁을 `isRunning` 가드로 막았다. `retry`/`restarted` 로그와 `TTSServiceTests`·`TTSClientTests` 회귀 테스트 추가.
+- **Export 디스크 사전 점검**: 시작 전 예상 임시·출력 용량(비디오 14Mbps·오디오·여유 50MB)을 검사해 부족하면 렌더 전에 `error.render.diskSpace` 오류로 중단하고 부분 산출물을 남기지 않는다. 같은 볼륨/다른 볼륨을 구분하고 en/ko 문구를 추가했다.
+- **네트워크 회복력**: Openverse 검색·다운로드에 세션 타임아웃(30s/120s)과 전송 오류·429·5xx 1회 재시도(400ms 간격)를 넣었고, 취소는 즉시 `CancellationError`로 전파한다. LLM `ScriptService`는 408·429를 제외한 4xx 결정적 실패를 재시도하지 않는다.
+- **오프 메인 IO**: 프로젝트·Pick JSON·`shorts_plan.json`·라운드업 열기/가져오기에 `Task.detached` 기반 async 경로를 추가하고 UI 호출부를 전환했다. `openRequestGeneration`으로 늦게 끝난 이전 요청 결과를 폐기하며, 실패·잘못된 입력은 기존 문서를 보존한다.
+- **프레임 렌더링·포매터 캐시**: `FrameComposer`가 자막 분할 계획·트림 키워드·씬 인덱스·자막 그림자와 구조화된 캐시 키를 재사용하도록 정리했다. `ByteSizeText`와 `ExportService` 실행 타임스탬프는 잠금으로 보호되는 공유 포매터를 쓴다.
+- **문서·검증 강화**: `tools/verify/docs_sync.py`가 `DESIGN.md` 색 토큰을 `Theme.swift`·`CardPalette`·캔버스와 대조한다(`accentSoft` 추가). `PreviewExportParityTests`로 16:9/9:16 자막 위치·챕터 레일·전환·인트로/아웃트로의 미리보기=Export 일관성을 골든/스냅샷으로 고정했고, `ExportCancellationStageTests`로 voice·frames·mux·sidecars 각 단계 취소 시 부분 산출물이 남지 않음을 확인했다.
+- **검증**: 전체 `xcodebuild test` 498개 실행·2개 스킵·0 실패. `python3 tools/verify/docs_sync.py` → `docs/source sync OK`.
+- **참고**: Apple Developer Program 가입·공증·스토어 배포·서명 방식 변경은 이번 범위에서 제외했다. DMG는 종전과 같이 Apple Development 서명이며 공증하지 않는다.
+
 ## 2026-12-26 — v0.8.0 문서 동기화·버그·성능·안정성 패스
 
 ### 변경

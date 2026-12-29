@@ -264,6 +264,102 @@ final class ExportPipelineTests: XCTestCase {
     }
 }
 
+/// Cancelling at each export stage must throw and leave the output folder
+/// exactly as it was: no MP4, sidecar, or half-written temp file.
+final class ExportCancellationStageTests: XCTestCase {
+    func testCancelAtEachStageLeavesNoOutputs() async throws {
+        let stages = [
+            "export.stage.voice",
+            "export.stage.frames.169.single",
+            "export.stage.mux",
+            "export.stage.sidecars"
+        ]
+        for stage in stages {
+            let folder = FileManager.default.temporaryDirectory
+                .appendingPathComponent("GadgetCutCancelStage-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+
+            var project = Project(
+                title: "Cancel \(stage)",
+                products: [],
+                scenes: [Scene(kind: .hook, text: "취소 시점 테스트입니다.", keyword: "취소", duration: 0.8)]
+            )
+            project.outputFolder = folder.path
+
+            var settings = AppSettings()
+            settings.outputFolder = folder.path
+            settings.useIntroOutro = false
+            settings.ttsFallbackEnabled = true
+            settings.ttsVenvPath = folder.appendingPathComponent("missing-venv").path
+            settings.exportSRT = true
+            settings.exportDescription = true
+            settings.exportThumbnail = true
+
+            let box = CancelBox()
+            let exporter = ExportService()
+            let task = Task {
+                try await exporter.export(
+                    project: project,
+                    settings: settings,
+                    language: .ko,
+                    aspects: [.landscape]
+                ) { _, message in
+                    if message == stage { box.cancel() }
+                }
+            }
+            box.set { task.cancel() }
+
+            do {
+                _ = try await task.value
+                XCTFail("\(stage): cancelled export should throw")
+            } catch {
+                // CancellationError or an AppError wrapping cancellation.
+            }
+
+            let leftovers = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            XCTAssertTrue(leftovers.isEmpty, "\(stage): failed export left files behind: \(leftovers)")
+        }
+    }
+}
+
+final class ExportDiskSpaceTests: XCTestCase {
+    func testRequirementScalesWithDurationAndAspects() {
+        let one = ExportService.diskRequirement(duration: 30, aspects: [.landscape])
+        let two = ExportService.diskRequirement(duration: 30, aspects: [.landscape, .portrait])
+        let longer = ExportService.diskRequirement(duration: 60, aspects: [.landscape])
+        XCTAssertGreaterThan(two.outputBytes, one.outputBytes)
+        XCTAssertGreaterThan(longer.tempBytes, one.tempBytes)
+        XCTAssertEqual(two.totalBytes, two.tempBytes + two.outputBytes)
+        XCTAssertGreaterThan(one.outputBytes, 50 * 1024 * 1024)
+    }
+
+    func testExportFailsFastWhenDiskSpaceIsInsufficient() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GadgetCutDiskSpaceTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var project = Project(
+            title: "Disk",
+            products: [],
+            scenes: [Scene(kind: .hook, text: "disk space", duration: 2)]
+        )
+        project.outputFolder = folder.path
+        var settings = AppSettings()
+        settings.outputFolder = folder.path
+        settings.ttsFallbackEnabled = true
+        let exporter = ExportService(availableCapacity: { _ in 1024 })
+        do {
+            _ = try await exporter.export(project: project, settings: settings, language: .ko) { _, _ in }
+            XCTFail("export should fail before rendering when disk space is insufficient")
+        } catch let error as AppError {
+            XCTAssertEqual(error.messageKey, "error.render.diskSpace")
+        }
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        XCTAssertTrue(leftovers.isEmpty, "preflight failure must not leave outputs: \(leftovers)")
+    }
+}
+
 final class LoudnessTests: XCTestCase {
     func testNormalizeAppliesGainInPlaceAndStaysUnderCeiling() throws {
         let format = try XCTUnwrap(AVAudioFormat(

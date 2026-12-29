@@ -193,7 +193,7 @@ struct MediaPreviewSheet: View {
         guard let url = asset.fileURL,
               let values = try? url.resourceValues(forKeys: [.fileSizeKey]),
               let bytes = values.fileSize, bytes > 0 else { return nil }
-        return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+        return ByteSizeText.string(Int64(bytes))
     }
 }
 

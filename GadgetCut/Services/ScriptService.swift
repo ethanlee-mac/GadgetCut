@@ -139,13 +139,26 @@ final class ScriptService {
                 // away just doubles the wait, so surface it and let the user
                 // press 다시 생성.
                 if (lastError as? AppError)?.code == "E-MAC-NET-0004" { break }
+                if !Self.isRetryable(lastError) { break }
                 if attempt == 1 {
-                    try? await Task.sleep(nanoseconds: 900_000_000)
+                    try await Task.sleep(nanoseconds: 900_000_000)
                 }
             }
         }
         if let failure = lastError as? AppError { throw failure }
         throw AppError(.net, 2, messageKey: "error.net.script", detail: lastError.localizedDescription)
+    }
+
+    /// Deterministic 4xx responses (bad key, bad model, malformed request)
+    /// will not succeed on a second billable call. Timeouts are handled by
+    /// the caller separately; decode and transport errors stay retryable.
+    static func isRetryable(_ error: Error) -> Bool {
+        guard let appError = error as? AppError,
+              appError.messageKey == "error.net.llm",
+              appError.detail.hasPrefix("HTTP ") else { return true }
+        let code = Int(appError.detail.dropFirst(5).prefix(3))
+        guard let code, (400..<500).contains(code) else { return true }
+        return code == 408 || code == 429
     }
 
     /// Turns transport failures into the message that matches what actually
@@ -203,8 +216,13 @@ final class ScriptService {
                 }
                 lastError = error
                 DebugLogger.shared.warn("Script", "scene rewrite attempt \(attempt) failed: \(error.localizedDescription)")
+                if !Self.isRetryable(error) { break }
                 if attempt == 1 {
-                    try? await Task.sleep(nanoseconds: 700_000_000)
+                    do {
+                        try await Task.sleep(nanoseconds: 700_000_000)
+                    } catch {
+                        return SceneRewriteResult(rewrite: fallback, source: .local, usage: nil)
+                    }
                 }
             }
         }

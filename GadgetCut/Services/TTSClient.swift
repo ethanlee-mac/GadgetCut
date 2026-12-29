@@ -159,6 +159,9 @@ actor TTSClient {
         options: Options = Options()
     ) async throws -> Response {
         guard !busy else { throw ClientError.busy }
+        guard isRunning else {
+            throw ClientError.terminated("not running")
+        }
         guard let stdin = inputPipe?.fileHandleForWriting else {
             throw ClientError.terminated("not running")
         }

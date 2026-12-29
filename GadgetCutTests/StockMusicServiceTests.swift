@@ -78,4 +78,116 @@ final class StockMusicServiceTests: XCTestCase {
         XCTAssertTrue(folder.path.contains("GadgetCut/music"))
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path))
     }
+
+    // MARK: Network resilience
+
+    private func makeStubbedSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MusicStubURLProtocol.self]
+        return URLSession(configuration: configuration)
+    }
+
+    func testSearchRetriesOnceAfterTransientFailure() async throws {
+        let lock = NSLock()
+        var calls = 0
+        MusicStubURLProtocol.handler = { _ in
+            lock.lock()
+            calls += 1
+            let attempt = calls
+            lock.unlock()
+            if attempt == 1 {
+                return .failure(URLError(.networkConnectionLost))
+            }
+            let body = Data(self.payload.utf8)
+            let response = HTTPURLResponse(
+                url: URL(string: "https://api.openverse.org/v1/audio/")!,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: nil
+            )!
+            return .success((response, body))
+        }
+        defer { MusicStubURLProtocol.handler = nil }
+
+        let service = StockMusicService(session: makeStubbedSession())
+        let tracks = try await service.search(query: "loop")
+        XCTAssertEqual(calls, 2)
+        XCTAssertEqual(tracks.count, 2)
+    }
+
+    func testSearchRetriesServerErrorThenFailsWithMusicError() async throws {
+        let lock = NSLock()
+        var calls = 0
+        MusicStubURLProtocol.handler = { request in
+            lock.lock()
+            calls += 1
+            lock.unlock()
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 503,
+                httpVersion: nil,
+                headerFields: nil
+            )!
+            return .success((response, Data()))
+        }
+        defer { MusicStubURLProtocol.handler = nil }
+
+        let service = StockMusicService(session: makeStubbedSession())
+        do {
+            _ = try await service.search(query: "loop")
+            XCTFail("expected search failure")
+        } catch let error as AppError {
+            XCTAssertEqual(error.messageKey, "error.net.music")
+            XCTAssertEqual(calls, 2)
+        }
+    }
+
+    func testSearchDoesNotRetryCancellation() async throws {
+        let lock = NSLock()
+        var calls = 0
+        MusicStubURLProtocol.handler = { _ in
+            lock.lock()
+            calls += 1
+            lock.unlock()
+            return .failure(URLError(.cancelled))
+        }
+        defer { MusicStubURLProtocol.handler = nil }
+
+        let service = StockMusicService(session: makeStubbedSession())
+        do {
+            _ = try await service.search(query: "loop")
+            XCTFail("expected cancellation")
+        } catch is CancellationError {
+            XCTAssertEqual(calls, 1)
+        }
+    }
+}
+
+private final class MusicStubURLProtocol: URLProtocol {
+    enum Outcome {
+        case success((HTTPURLResponse, Data))
+        case failure(Error)
+    }
+
+    static var handler: ((URLRequest) -> Outcome)?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let handler = Self.handler else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        switch handler(request) {
+        case .success(let (response, data)):
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        case .failure(let error):
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
 }

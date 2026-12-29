@@ -30,10 +30,16 @@ final class ExportService {
     /// When the voice service is shared with the rest of the app, the export
     /// must not stop the warm model.
     private let shutsDownTTS: Bool
+    private let availableCapacity: (URL) -> Int64?
 
-    init(tts: TTSService = TTSService(), shutsDownTTS: Bool = true) {
+    init(
+        tts: TTSService = TTSService(),
+        shutsDownTTS: Bool = true,
+        availableCapacity: ((URL) -> Int64?)? = nil
+    ) {
         self.tts = tts
         self.shutsDownTTS = shutsDownTTS
+        self.availableCapacity = availableCapacity ?? Self.defaultAvailableCapacity
     }
 
     // MARK: Entry point
@@ -82,6 +88,7 @@ final class ExportService {
         } catch {
             throw AppError(.perm, 1, messageKey: "error.perm.access", detail: outputFolder.path)
         }
+        try checkDiskSpace(outputFolder: outputFolder, project: project, aspects: aspects)
 
         // 1-3. Voice, timeline and audio mix for each distinct ratio content.
         // A fresh project has the same film in both ratios, so it is prepared
@@ -200,6 +207,7 @@ final class ExportService {
         if wantsSidecars {
             try Task.checkCancellation()
             progress(0.94, "export.stage.sidecars")
+            try Task.checkCancellation()
             var step = 0
             let designCount = project.thumbnailDesigns?.count ?? 0
             let thumbnailSteps = designCount > 0 ? designCount : aspects.count
@@ -212,6 +220,7 @@ final class ExportService {
             }
 
             if settings.exportSRT {
+                try Task.checkCancellation()
                 let url = outputFolder.appendingPathComponent("\(runBase).srt")
                 try ExportExtras.srt(timeline: sidecarTimeline).write(to: url, atomically: true, encoding: .utf8)
                 sidecars.append(url)
@@ -219,6 +228,7 @@ final class ExportService {
                 nextProgress()
             }
             if settings.exportDescription {
+                try Task.checkCancellation()
                 let url = outputFolder.appendingPathComponent("\(runBase)-youtube.txt")
                 try ExportExtras.description(
                     project: sidecarEntry.project,
@@ -265,6 +275,7 @@ final class ExportService {
             }
         }
 
+        try Task.checkCancellation()
         progress(1.0, "export.stage.done")
         succeeded = true
         return Result(
@@ -273,6 +284,83 @@ final class ExportService {
             sceneDurations: sceneDurations,
             usedFallbackVoice: fallbackUsed,
             totalDuration: sidecarTimeline.totalDuration
+        )
+    }
+
+    // MARK: Disk space preflight
+
+    struct DiskRequirement: Equatable {
+        let tempBytes: Int64
+        let outputBytes: Int64
+        var totalBytes: Int64 { tempBytes + outputBytes }
+    }
+
+    /// Planned scene lengths plus card padding are a safe upper bound because
+    /// TTS-driven timing clamps each scene near its stored duration.
+    static func estimatedDuration(for project: Project) -> Double {
+        let planned = project.scenes.reduce(0.0) { $0 + max($1.duration, 0.5) }
+        return max(planned, 1.0) * 1.25 + 10
+    }
+
+    /// 14 Mbps H.264 temp render + passthrough output copy, 48 kHz stereo
+    /// float32 WAV mix, and 50 MB headroom for sidecars/thumbnails/container
+    /// overhead. Temp and output estimates stay separate so two volumes are
+    /// each checked for what actually lands there.
+    static func diskRequirement(duration: Double, aspects: [Aspect]) -> DiskRequirement {
+        let seconds = max(duration, 1)
+        let count = Double(max(aspects.count, 1))
+        let videoBytes = Int64(seconds * 1_750_000 * count)
+        let audioBytes = Int64(seconds * 384_000)
+        let margin: Int64 = 50 * 1024 * 1024
+        return DiskRequirement(
+            tempBytes: videoBytes + audioBytes + margin,
+            outputBytes: videoBytes + margin
+        )
+    }
+
+    private static func defaultAvailableCapacity(for url: URL) -> Int64? {
+        let values = try? url.resourceValues(forKeys: [
+            .volumeAvailableCapacityForImportantUsageKey,
+            .volumeAvailableCapacityKey
+        ])
+        if let important = values?.volumeAvailableCapacityForImportantUsage {
+            return important
+        }
+        return values?.volumeAvailableCapacity.map(Int64.init)
+    }
+
+    private static func sameVolume(_ first: URL, _ second: URL) -> Bool {
+        guard let left = try? first.resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier as? NSObject,
+              let right = try? second.resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier as? NSObject else {
+            return true
+        }
+        return left.isEqual(right)
+    }
+
+    private func checkDiskSpace(outputFolder: URL, project: Project, aspects: [Aspect]) throws {
+        let duration = Self.estimatedDuration(for: project)
+        let requirement = Self.diskRequirement(duration: duration, aspects: aspects)
+        let temporaryFolder = fileManager.temporaryDirectory
+        if Self.sameVolume(outputFolder, temporaryFolder) {
+            if let available = availableCapacity(outputFolder), available < requirement.totalBytes {
+                throw diskSpaceError(required: requirement.totalBytes, available: available, path: outputFolder.path)
+            }
+        } else {
+            if let available = availableCapacity(outputFolder), available < requirement.outputBytes {
+                throw diskSpaceError(required: requirement.outputBytes, available: available, path: outputFolder.path)
+            }
+            if let available = availableCapacity(temporaryFolder), available < requirement.tempBytes {
+                throw diskSpaceError(required: requirement.tempBytes, available: available, path: temporaryFolder.path)
+            }
+        }
+    }
+
+    private func diskSpaceError(required: Int64, available: Int64, path: String) -> AppError {
+        AppError(
+            .render,
+            3,
+            messageKey: "error.render.diskSpace",
+            detail: "need \(required) bytes, available \(available) bytes at \(path)"
         )
     }
 
@@ -899,11 +987,23 @@ final class ExportService {
     /// One base name for a whole export run: `{slug}-{yyyyMMdd-HHmm}`. A
     /// counter is added when a previous run in the same minute used it, so
     /// sidecars and videos from different runs never mix.
-    private func uniqueRunBase(folder: URL, title: String) -> String {
+    private static let runStampLock = NSLock()
+    private static let runStampFormatter: DateFormatter = {
         let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmm"
+        return formatter
+    }()
+
+    private func runStamp() -> String {
+        Self.runStampLock.lock()
+        defer { Self.runStampLock.unlock() }
+        return Self.runStampFormatter.string(from: Date())
+    }
+
+    private func uniqueRunBase(folder: URL, title: String) -> String {
         let slug = Self.slug(title)
-        let stamp = formatter.string(from: Date())
+        let stamp = runStamp()
         let existing = Set((try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? [])
         var base = "\(slug)-\(stamp)"
         var counter = 2

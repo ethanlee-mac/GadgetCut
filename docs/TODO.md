@@ -261,6 +261,7 @@
 
 ## 최근 완료 (v0.7~, 2026-12-19~26)
 > 상세·검증 수치는 `docs/CHANGELOG.md`와 `.agent/SESSION.md`.
+- [x] v0.8.1 안정성·복구·비동기 IO·검증 — TTS 사이드카 1회 재시작, Export 디스크 사전 점검, Openverse/LLM 재시도·취소, 프로젝트/JSON/계획 열기 오프 메인+최신 요청 우선, FrameComposer·포매터 캐시, 4xx 결정적 실패 비재시도, docs_sync 디자인 토큰 대조, 미리보기=Export 패리티·단계별 취소 테스트(498개 실행·2 스킵·0 실패) (v0.8.1)
 - [x] v0.8.0 대량 리팩토링 — 문서↔소스 동기화(`docs_sync.py`), 가져오기·번역·음성 미리듣기·자동 저장·Export·TTS 안정성 수정, 저위험 성능 캐시(테스트 481개) (v0.8.0)
 - [x] VoxCPM2 엔진 제거 — Qwen3-TTS 1.7B 단일 엔진, 기존 `ttsEngine: "voxcpm2"`는 Qwen으로 폴백 (2026-12-25, 미출시)
 - [x] gadgetcut_plan 스킬 명칭 전환·단일 스킬 파일·랜딩 다운로드 갱신 (v0.7.5)

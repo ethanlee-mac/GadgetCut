@@ -195,3 +195,22 @@ struct AppError: LocalizedError, Identifiable, Equatable {
     static let projectStore = AppError(.store, 1, messageKey: "error.store.project")
     static let permission = AppError(.perm, 1, messageKey: "error.perm.access")
 }
+
+// MARK: - ByteSizeText
+
+/// ByteCountFormatter is expensive to construct and panels refresh on a
+/// timer. One locked formatter serves both the download panel and previews.
+enum ByteSizeText {
+    private static let lock = NSLock()
+    private static let formatter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter
+    }()
+
+    static func string(_ bytes: Int64) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return formatter.string(fromByteCount: bytes)
+    }
+}

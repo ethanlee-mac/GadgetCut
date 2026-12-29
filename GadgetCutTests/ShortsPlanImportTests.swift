@@ -743,6 +743,24 @@ final class ShortsPlanImportTests: XCTestCase {
         XCTAssertNil(model.banner)
     }
 
+    func testImportShortsPlanAsyncBuildsProject() async throws {
+        let model = makeModel()
+        let planURL = try write(
+            #"{"schema":"gadgetcut.shorts_plan.v1","title":"Async plan","scenes":[{"id":1,"kind":"hook","role":"hook","text":"Hello async."}]}"#,
+            to: "async-plan/plan.json"
+        )
+
+        await model.importShortsPlanAsync(from: planURL)
+
+        XCTAssertNotNil(model.project)
+        XCTAssertEqual(model.project?.planSchema, ShortsPlanImportService.schemaValue)
+        XCTAssertEqual(model.project?.scenes.count, 1)
+        XCTAssertFalse(model.hasSourcePick)
+        XCTAssertEqual(model.sourceName, "plan.json")
+        XCTAssertEqual(model.sourceURL?.standardizedFileURL, planURL.standardizedFileURL)
+        XCTAssertNil(model.banner)
+    }
+
     func testImportShortsPlanAutoLinksReadableRelativePickRef() throws {
         let pickData = try makePickData(
             title: "Auto linked",

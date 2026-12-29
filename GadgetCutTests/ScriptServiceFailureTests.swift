@@ -25,4 +25,19 @@ final class ScriptServiceFailureTests: XCTestCase {
         XCTAssertNil(ScriptService.networkFailure(AppError.scriptInvalid))
         XCTAssertNil(ScriptService.networkFailure(CancellationError()))
     }
+
+    func testDeterministicHTTPFailuresAreNotRetried() {
+        func http(_ status: Int) -> AppError {
+            AppError(.net, 1, messageKey: "error.net.llm", detail: "HTTP \(status): nope")
+        }
+        XCTAssertFalse(ScriptService.isRetryable(http(400)))
+        XCTAssertFalse(ScriptService.isRetryable(http(401)))
+        XCTAssertFalse(ScriptService.isRetryable(http(403)))
+        XCTAssertFalse(ScriptService.isRetryable(http(404)))
+        XCTAssertTrue(ScriptService.isRetryable(http(408)))
+        XCTAssertTrue(ScriptService.isRetryable(http(429)))
+        XCTAssertTrue(ScriptService.isRetryable(http(500)))
+        XCTAssertTrue(ScriptService.isRetryable(URLError(.timedOut)))
+        XCTAssertTrue(ScriptService.isRetryable(AppError(.net, 2, messageKey: "error.net.script", detail: "bad json")))
+    }
 }

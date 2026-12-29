@@ -954,6 +954,7 @@
 "error.audio.referenceImport" = "The sample could not be imported. Check the file and try another one.";
 "error.model.tts" = "The local voice model is not ready. Check the voice setup in Settings > Voice.";
 "error.render.export" = "Video export failed. Check the output folder and available disk space.";
+"error.render.diskSpace" = "Not enough disk space to export this video. Free up space and try again.";
 "error.render.notReady" = "Export is not available yet. The render service is still starting up.";
 "error.store.project" = "The project could not be saved or opened. Check the file and permissions.";
 "error.store.preset" = "The subtitle style could not be saved, imported or exported. Check the file and permissions.";
