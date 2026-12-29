@@ -111,16 +111,20 @@ final class CallCounter: @unchecked Sendable {
 final class CancelBox: @unchecked Sendable {
     private let lock = NSLock()
     private var handler: (@Sendable () -> Void)?
+    private var cancelled = false
 
     func set(_ handler: @escaping @Sendable () -> Void) {
         lock.lock()
         self.handler = handler
+        let shouldCancel = cancelled
         lock.unlock()
+        if shouldCancel { handler() }
     }
 
     func cancel() {
         lock.lock()
         let handler = self.handler
+        if handler == nil { cancelled = true }
         lock.unlock()
         handler?()
     }

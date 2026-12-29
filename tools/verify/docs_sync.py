@@ -6,6 +6,7 @@ Checks:
 - CHANGELOG date headings include a version
 - localization keys + format placeholders match between en and ko
 - docs/skills/gadgetcut_plan.md matches its landing download copy
+- DESIGN.md color tokens match Theme.swift and the export card palette
 - relative Markdown links, repo file paths, and landing local assets exist
 """
 from __future__ import annotations
@@ -108,6 +109,108 @@ def check_localization() -> None:
             error(f"Localizable.strings: placeholder mismatch for {key}")
 
 
+def check_design_tokens() -> None:
+    design = (ROOT / "docs/DESIGN.md").read_text(encoding="utf-8")
+    documented: dict[str, str] = {}
+    for role, value in re.findall(r"^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|", design, re.M):
+        documented[role] = value.strip()
+
+    theme = (ROOT / "GadgetCut/App/Theme.swift").read_text(encoding="utf-8")
+    theme_colors: dict[str, tuple[str, str | None]] = {}
+    for name, hex_value, alpha in re.findall(
+        r"static let (\w+) = Color\(hex: 0x([0-9A-Fa-f]{6})(?:, alpha: ([0-9.]+))?\)",
+        theme,
+    ):
+        theme_colors[name] = (hex_value.upper(), alpha or None)
+    white_opacity = {
+        name: float(alpha)
+        for name, alpha in re.findall(r"static let (\w+) = Color\.white\.opacity\(([0-9.]+)\)", theme)
+    }
+
+    ui_tokens = {
+        "bg": "bg",
+        "surface": "surface",
+        "surfaceElevated": "elevated",
+        "textPrimary": "text",
+        "textSecondary": "text2",
+        "textTertiary": "text3",
+        "accent": "accent",
+        "accentSoft": "accentSoft",
+        "cyan": "cyan",
+        "success": "success",
+        "warning": "warning",
+        "danger": "danger",
+    }
+    for role, property_name in ui_tokens.items():
+        if role not in documented:
+            error(f"docs/DESIGN.md: missing color token {role}")
+            continue
+        expected = documented[role]
+        if property_name not in theme_colors:
+            error(f"GadgetCut/App/Theme.swift: missing color token {property_name} for DESIGN.md {role}")
+            continue
+        actual_hex, actual_alpha = theme_colors[property_name]
+        hex_match = re.fullmatch(r"#([0-9A-Fa-f]{6})", expected)
+        if hex_match:
+            if actual_hex != hex_match.group(1).upper() or actual_alpha is not None:
+                error(
+                    f"docs/DESIGN.md: {role} is {expected}, "
+                    f"Theme.{property_name} is #{actual_hex}"
+                    + (f" alpha {actual_alpha}" if actual_alpha is not None else "")
+                )
+            continue
+        rgba_match = re.fullmatch(
+            r"rgba\(109,94,248,([0-9.]+)\)", expected.replace(" ", "")
+        ) if role == "accentSoft" else None
+        if rgba_match:
+            if actual_hex != "6D5EF8" or actual_alpha is None or float(rgba_match.group(1)) != float(actual_alpha):
+                error(f"docs/DESIGN.md: {role} is {expected}, Theme.{property_name} does not match")
+            continue
+        error(f"docs/DESIGN.md: unsupported value for {role}: {expected}")
+
+    if "stroke" not in documented:
+        error("docs/DESIGN.md: missing color token stroke")
+    else:
+        match = re.fullmatch(r"rgba\(255,\s*255,\s*255,\s*([0-9.]+)\)", documented["stroke"])
+        if not match:
+            error(f"docs/DESIGN.md: unsupported stroke value {documented['stroke']}")
+        elif "stroke" not in white_opacity or abs(white_opacity["stroke"] - float(match.group(1))) > 1e-9:
+            error(
+                f"docs/DESIGN.md: stroke is {documented['stroke']}, "
+                f"Theme.stroke is Color.white.opacity({white_opacity.get('stroke')})"
+            )
+
+    canvas_match = re.search(r"프리뷰 캔버스만 `#([0-9A-Fa-f]{6})` 허용", design)
+    if not canvas_match:
+        error("docs/DESIGN.md: preview canvas hex note missing")
+    elif theme_colors.get("canvas", ("", None))[0] != canvas_match.group(1).upper():
+        error(
+            f"docs/DESIGN.md: preview canvas is #{canvas_match.group(1).upper()}, "
+            f"Theme.canvas is #{theme_colors.get('canvas', ('?', None))[0]}"
+        )
+
+    composer = (ROOT / "GadgetCut/Services/FrameComposer.swift").read_text(encoding="utf-8")
+    card_colors = {
+        name: value.upper()
+        for name, value in re.findall(r"static let (\w+) = srgb\(0x([0-9A-Fa-f]{6})\)", composer)
+    }
+    for role, expected in documented.items():
+        if not role.startswith("card."):
+            continue
+        property_name = role.split(".", 1)[1]
+        hex_match = re.fullmatch(r"#([0-9A-Fa-f]{6})", expected)
+        if not hex_match:
+            error(f"docs/DESIGN.md: unsupported card value for {role}: {expected}")
+            continue
+        if property_name not in card_colors:
+            error(f"GadgetCut/Services/FrameComposer.swift: missing CardPalette.{property_name} for {role}")
+        elif card_colors[property_name] != hex_match.group(1).upper():
+            error(
+                f"docs/DESIGN.md: {role} is {expected}, "
+                f"CardPalette.{property_name} is #{card_colors[property_name]}"
+            )
+
+
 def check_skill_copy() -> None:
     source = ROOT / "docs/skills/gadgetcut_plan.md"
     mirror = ROOT / "docs/landing/downloads/gadgetcut_plan.md"
@@ -176,6 +279,7 @@ def check_landing_assets() -> None:
 
 def main() -> int:
     check_versions()
+    check_design_tokens()
     check_localization()
     check_skill_copy()
     check_relative_links()

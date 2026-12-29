@@ -54,7 +54,7 @@ struct DocumentWindow: View {
         guard let ref, openedRef != ref else { return }
         openedRef = ref
         if case .open(let url) = ref {
-            model.openProject(from: url)
+            Task { await model.openProjectAsync(from: url) }
         }
     }
 }

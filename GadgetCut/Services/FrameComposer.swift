@@ -80,16 +80,46 @@ final class FrameComposer {
 
     // Text layout is static for a given project/aspect. Export renders thousands
     // of frames, so resolve fonts and line sizes once instead of every frame.
+    private struct StepKey: Hashable {
+        let index: Int
+        let count: Int
+    }
+
+    private struct ChipKey: Hashable {
+        let keyword: String
+        let portrait: Bool
+    }
+
+    private struct CaptionKey: Hashable {
+        let text: String
+        let wordsPerChunk: Int
+    }
+
+    private struct FittedFontKey: Hashable {
+        let text: String
+        let width: Int
+        let height: Int
+        let maxFont: Int
+        let minFont: Int
+        let weight: CGFloat
+        let alignment: Int
+        let shadow: Bool
+    }
+
     private var brandCache: NSAttributedString?
     private var badgeCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
     private var priceCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
-    private var counterCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
-    private var railNumberCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
-    private var railChipCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
+    private var counterCache: [StepKey: (text: NSAttributedString, size: CGSize)] = [:]
+    private var railNumberCache: [StepKey: (text: NSAttributedString, size: CGSize)] = [:]
+    private var railChipCache: [ChipKey: (text: NSAttributedString, size: CGSize)] = [:]
     private var bannerTitleCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
     private var bannerPriceCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
     private var calloutCache: [String: (text: NSAttributedString, size: CGSize)] = [:]
-    private var fittedFontCache: [String: (size: CGFloat, fits: Bool)] = [:]
+    private var fittedFontCache: [FittedFontKey: (size: CGFloat, fits: Bool)] = [:]
+    private var captionPlanCache: [CaptionKey: CaptionChunker.Plan] = [:]
+    private var trimmedKeywordCache: [UUID: String] = [:]
+    private var sceneIndexByID: [UUID: Int] = [:]
+    private let subtitleShadow = NSShadow()
 
     private let bg = NSColor(hexString: "#0B0B10") ?? .black
     private let elevated = NSColor(hexString: "#1C1C26") ?? .darkGray
@@ -127,6 +157,15 @@ final class FrameComposer {
         self.scale = canvas.width / aspect.pixelSize.width
         self.width = canvas.width
         self.height = canvas.height
+        self.sceneIndexByID = Self.indexScenes(in: timeline)
+    }
+
+    private static func indexScenes(in timeline: Timeline) -> [UUID: Int] {
+        var result: [UUID: Int] = [:]
+        for (index, timed) in timeline.scenes.enumerated() where result[timed.id] == nil {
+            result[timed.id] = index
+        }
+        return result
     }
 
     // MARK: Public
@@ -142,6 +181,11 @@ final class FrameComposer {
             railNumberCache.removeAll()
             railChipCache.removeAll()
             fittedFontCache.removeAll()
+            captionPlanCache.removeAll()
+            trimmedKeywordCache.removeAll()
+        }
+        if timeline != self.timeline {
+            sceneIndexByID = Self.indexScenes(in: timeline)
         }
         self.project = project
         self.timeline = timeline
@@ -186,7 +230,7 @@ final class FrameComposer {
 
     private func draw(timed: TimedScene, localTime: Double, overall: Double, context: CGContext) {
         let scene = timed.scene
-        let index = timeline.scenes.firstIndex(where: { $0.id == timed.id }) ?? 0
+        let index = sceneIndexByID[timed.id] ?? 0
         let transition = scene.transition.duration
         let progress = max(0, min(1, localTime / max(timed.duration, 0.001)))
 
@@ -242,7 +286,7 @@ final class FrameComposer {
         // Adjacent photos should not all drift the same way; derive the side
         // from the scene's position so the preview and export always match.
         activeMotion = scene.motion
-        let position = timeline.scenes.firstIndex(where: { $0.id == timed.id }) ?? 0
+        let position = sceneIndexByID[timed.id] ?? 0
         activeDrift = position.isMultiple(of: 2) ? 1 : -1
         let product = product(for: scene)
         let asset = mediaAsset(for: scene)
@@ -1277,19 +1321,20 @@ final class FrameComposer {
 
     // MARK: Subtitle / HUD
 
+    private func captionPlan(for text: String) -> CaptionChunker.Plan {
+        let wordsPerChunk = project.subtitle.wordsPerCaption
+        let key = CaptionKey(text: text, wordsPerChunk: wordsPerChunk)
+        if let cached = captionPlanCache[key] { return cached }
+        let plan = CaptionChunker.plan(text: text, wordsPerChunk: wordsPerChunk)
+        captionPlanCache[key] = plan
+        return plan
+    }
+
     private func drawSubtitle(_ scene: Scene, localTime: Double, duration: Double) {
         let style = project.subtitle.style(for: aspect)
         let progress = localTime / max(duration, 0.001)
-        let text: String
-        if project.subtitle.wordByWord {
-            text = CaptionChunker.caption(
-                text: scene.captionText,
-                progress: progress,
-                wordsPerChunk: project.subtitle.wordsPerCaption
-            )
-        } else {
-            text = scene.captionText
-        }
+        let plan = project.subtitle.wordByWord ? captionPlan(for: scene.captionText) : nil
+        let text = plan?.caption(at: progress) ?? scene.captionText
         guard let output = SubtitleRenderer.shared.render(
             text: text,
             keyword: scene.keyword,
@@ -1300,7 +1345,8 @@ final class FrameComposer {
             scene: scene,
             progress: progress,
             localTime: localTime,
-            duration: duration
+            duration: duration,
+            chunkStart: plan?.chunkStart(at: progress) ?? 0
         )
         guard entrance.alpha > 0.01 else { return }
         let position = project.subtitle.position(for: aspect)
@@ -1319,12 +1365,11 @@ final class FrameComposer {
             width: displayWidth,
             height: displayHeight
         )
-        let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(style.shadowOpacity * entrance.alpha)
-        shadow.shadowBlurRadius = style.shadowRadius * scale
-        shadow.shadowOffset = NSSize(width: 0, height: 3 * scale)
+        subtitleShadow.shadowColor = NSColor.black.withAlphaComponent(style.shadowOpacity * entrance.alpha)
+        subtitleShadow.shadowBlurRadius = style.shadowRadius * scale
+        subtitleShadow.shadowOffset = NSSize(width: 0, height: 3 * scale)
         NSGraphicsContext.saveGraphicsState()
-        shadow.set()
+        subtitleShadow.set()
         // Each caption chunk rises a few pixels and settles as it fades in.
         // The transform is centred on the caption block so the text grows
         // from its own middle instead of drifting.
@@ -1345,18 +1390,10 @@ final class FrameComposer {
         scene: Scene,
         progress: Double,
         localTime: Double,
-        duration: Double
+        duration: Double,
+        chunkStart: Double
     ) -> (alpha: CGFloat, scale: CGFloat, rise: CGFloat) {
-        let start: Double
-        if project.subtitle.wordByWord {
-            start = CaptionChunker.chunkStart(
-                text: scene.captionText,
-                progress: progress,
-                wordsPerChunk: project.subtitle.wordsPerCaption
-            )
-        } else {
-            start = 0
-        }
+        let start = project.subtitle.wordByWord ? chunkStart : 0
         let elapsed = localTime - start * duration
         let raw = min(max(elapsed / 0.18, 0), 1)
         // Ease-out cubic: quick attack, soft settle.
@@ -1368,7 +1405,7 @@ final class FrameComposer {
     }
 
     private func drawCounter(index: Int, count: Int) {
-        let key = "\(index)/\(count)"
+        let key = StepKey(index: index, count: count)
         let counter: (text: NSAttributedString, size: CGSize)
         if let cached = counterCache[key] {
             counter = cached
@@ -1416,7 +1453,7 @@ final class FrameComposer {
 
         let horizontal = margin
         let contentWidth = width - horizontal * 2
-        let numberKey = "\(current + 1)/\(total)"
+        let numberKey = StepKey(index: current + 1, count: total)
         let number: (text: NSAttributedString, size: CGSize)
         if let cached = railNumberCache[numberKey] {
             number = cached
@@ -1465,7 +1502,13 @@ final class FrameComposer {
         number.text.draw(at: NSPoint(x: numberX, y: rowCenterY - number.size.height / 2))
 
         // Keyword chip when the scene carries one.
-        let keyword = (scene.keyword ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let keyword: String
+        if let cached = trimmedKeywordCache[scene.id] {
+            keyword = cached
+        } else {
+            keyword = (scene.keyword ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            trimmedKeywordCache[scene.id] = keyword
+        }
         if !keyword.isEmpty {
             let chipHeight = (isPortrait ? 30 : 26) * scale
             let chipPadH = (isPortrait ? 15 : 12) * scale
@@ -1474,7 +1517,7 @@ final class FrameComposer {
             let maxChipX = isPortrait ? width - horizontal : segmentX - 24 * scale
             let maxChipWidth = maxChipX - chipX
             if maxChipWidth >= 44 * scale {
-                let chipKey = "\(keyword)|\(isPortrait ? "p" : "l")"
+                let chipKey = ChipKey(keyword: keyword, portrait: isPortrait)
                 let chip: (text: NSAttributedString, size: CGSize)
                 if let cached = railChipCache[chipKey] {
                     chip = cached
@@ -1830,16 +1873,16 @@ final class FrameComposer {
         alignment: NSTextAlignment,
         shadow: Bool
     ) -> (size: CGFloat, fits: Bool) {
-        let key = [
-            text,
-            String(Int(rect.width.rounded())),
-            String(Int(rect.height.rounded())),
-            String(format: "%.1f", maxFont),
-            String(format: "%.1f", minFont),
-            String(format: "%.1f", weight.rawValue),
-            String(alignment.rawValue),
-            shadow ? "1" : "0"
-        ].joined(separator: "|")
+        let key = FittedFontKey(
+            text: text,
+            width: Int(rect.width.rounded()),
+            height: Int(rect.height.rounded()),
+            maxFont: Int((maxFont * 10).rounded()),
+            minFont: Int((minFont * 10).rounded()),
+            weight: weight.rawValue,
+            alignment: Int(alignment.rawValue),
+            shadow: shadow
+        )
         if let cached = fittedFontCache[key] { return cached }
 
         var size = maxFont

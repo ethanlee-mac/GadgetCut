@@ -11,6 +11,7 @@ enum Theme {
     static let text2 = Color(hex: 0xA1A1AA)
     static let text3 = Color(hex: 0x6B6B76)
     static let accent = Color(hex: 0x6D5EF8)
+    static let accentSoft = Color(hex: 0x6D5EF8, alpha: 0.16)
     static let cyan = Color(hex: 0x22D3EE)
     static let success = Color(hex: 0x30D158)
     static let warning = Color(hex: 0xFFD60A)

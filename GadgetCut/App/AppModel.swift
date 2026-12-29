@@ -94,6 +94,11 @@ final class AppModel: ObservableObject {
     @Published var exportAspectChoice: ExportAspectChoice = .current
     /// Where the project package lives, once it is saved.
     @Published private(set) var projectURL: URL?
+    /// Monotonic token for background opens/imports; a stale result is dropped.
+    private var openRequestGeneration = 0
+    /// Test-only barrier for background JSON preloads. Production leaves this
+    /// nil; tests use it to force an older read to finish after a newer one.
+    var jsonPreloadBarrier: (@Sendable (URL) async -> Void)?
     /// Verbatim Pick JSON this document was imported from. Nil for roundups
     /// and for projects saved by builds that did not keep the source.
     private var sourcePickData: Data?
@@ -572,7 +577,7 @@ final class AppModel: ObservableObject {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         if panel.runModal() == .OK, let url = panel.url {
-            openJSON(url)
+            Task { await openJSONAsync(url) }
         }
     }
 
@@ -585,7 +590,7 @@ final class AppModel: ObservableObject {
         do {
             try Data(PickImportService.sampleJSON.utf8).write(to: url, options: .atomic)
             logger.info("Import", "[FEATURE] sample JSON · \(url.path)")
-            openJSON(url)
+            Task { await openJSONAsync(url) }
         } catch {
             failImport(AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription))
         }
@@ -601,15 +606,22 @@ final class AppModel: ObservableObject {
         panel.canChooseDirectories = false
         guard panel.runModal() == .OK else { return }
         if panel.urls.count < 2, let url = panel.urls.first {
-            openJSON(url)
+            Task { await openJSONAsync(url) }
             return
         }
-        openRoundup(urls: panel.urls)
+        let urls = panel.urls
+        Task { await openRoundupAsync(urls: urls) }
     }
 
     /// File name order is the ranking. The local drafts are built immediately
     /// so the import screen can show a complete timeline; `대본 생성` can
     /// replace them with LLM drafts afterwards.
+    nonisolated static func preloadRoundupPayloads(urls: [URL]) throws -> [PickPayload] {
+        try urls.map { url in
+            try PickImportService.decode(Data(contentsOf: url))
+        }
+    }
+
     func openRoundup(urls: [URL]) {
         let sorted = urls.sorted {
             $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
@@ -620,32 +632,78 @@ final class AppModel: ObservableObject {
             return
         }
         guard sorted.count <= RoundupBuilder.maxProducts else {
-            let error = AppError(
-                .input,
-                3,
-                messageKey: "error.input.roundupLimit",
-                detail: "\(sorted.count) files > \(RoundupBuilder.maxProducts)"
-            )
-            banner = error
-            logger.error("Import", "\(error.code) \(error.detail)")
+            reportRoundupLimit(sorted.count)
             return
         }
-
-        var payloads: [PickPayload] = []
+        openRequestGeneration &+= 1
+        let generation = openRequestGeneration
         do {
-            for url in sorted {
-                payloads.append(try PickImportService.decode(Data(contentsOf: url)))
-            }
+            let payloads = try Self.preloadRoundupPayloads(urls: sorted)
+            guard generation == openRequestGeneration else { return }
+            applyRoundup(payloads: payloads, sorted: sorted)
         } catch let error as AppError {
-            if project == nil { roundupURLs = sorted }
-            failImport(error)
-            return
+            guard generation == openRequestGeneration else { return }
+            handleRoundupFailure(error, sorted: sorted)
         } catch {
-            if project == nil { roundupURLs = sorted }
-            failImport(AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription))
+            guard generation == openRequestGeneration else { return }
+            handleRoundupFailure(
+                AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription),
+                sorted: sorted
+            )
+        }
+    }
+
+    /// Background-IO variant used by the file panels and drop handler.
+    func openRoundupAsync(urls: [URL]) async {
+        let sorted = urls.sorted {
+            $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
+        }
+        logger.info("Import", "[FEATURE] open roundup · \(sorted.count) files")
+        guard sorted.count >= 2 else {
+            if let url = sorted.first { await openJSONAsync(url) }
             return
         }
+        guard sorted.count <= RoundupBuilder.maxProducts else {
+            reportRoundupLimit(sorted.count)
+            return
+        }
+        openRequestGeneration &+= 1
+        let generation = openRequestGeneration
+        do {
+            let payloads = try await Task.detached(priority: .userInitiated) {
+                try Self.preloadRoundupPayloads(urls: sorted)
+            }.value
+            guard generation == openRequestGeneration else { return }
+            applyRoundup(payloads: payloads, sorted: sorted)
+        } catch let error as AppError {
+            guard generation == openRequestGeneration else { return }
+            handleRoundupFailure(error, sorted: sorted)
+        } catch {
+            guard generation == openRequestGeneration else { return }
+            handleRoundupFailure(
+                AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription),
+                sorted: sorted
+            )
+        }
+    }
 
+    private func reportRoundupLimit(_ count: Int) {
+        let error = AppError(
+            .input,
+            3,
+            messageKey: "error.input.roundupLimit",
+            detail: "\(count) files > \(RoundupBuilder.maxProducts)"
+        )
+        banner = error
+        logger.error("Import", "\(error.code) \(error.detail)")
+    }
+
+    private func handleRoundupFailure(_ error: AppError, sorted: [URL]) {
+        if project == nil { roundupURLs = sorted }
+        failImport(error)
+    }
+
+    private func applyRoundup(payloads: [PickPayload], sorted: [URL]) {
         let report = RoundupBuilder.report(payloads: payloads, language: settingsStore.language)
         guard report.blockingError == nil else {
             if project == nil { roundupURLs = sorted }
@@ -691,72 +749,138 @@ final class AppModel: ObservableObject {
     /// imports use the source file.
     func reloadSource() {
         if let sourcePlanURL {
-            importShortsPlan(from: sourcePlanURL)
+            Task { await importShortsPlanAsync(from: sourcePlanURL) }
         } else if case .failed = importPhase, let pendingGadgetcutPlanURL {
-            importShortsPlan(from: pendingGadgetcutPlanURL)
+            Task { await importShortsPlanAsync(from: pendingGadgetcutPlanURL) }
         } else if !roundupURLs.isEmpty {
-            openRoundup(urls: roundupURLs)
+            let urls = roundupURLs
+            Task { await openRoundupAsync(urls: urls) }
         } else if let sourceURL {
-            openJSON(sourceURL)
+            Task { await openJSONAsync(sourceURL) }
         }
     }
 
-    func openJSON(_ url: URL) {
-        if Self.isGadgetcutPlanFile(url) {
-            // A plan picked through the generic JSON panel still follows the
-            // bridge and waits for the explicit import click.
-            queueGadgetcutPlan(url)
-            return
-        }
-        logger.info("Import", "[FEATURE] open JSON · \(url.lastPathComponent)")
+    enum JSONImportPreload {
+        case plan
+        case imported(data: Data, payload: PickPayload, validation: ImportReport, detectedPlan: URL?)
+    }
+
+    /// Reads and validates the Pick JSON plus nearby plan detection without
+    /// touching the main actor. Errors map to the same codes the UI expects.
+    nonisolated static func preloadJSON(at url: URL) throws -> JSONImportPreload {
         let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            throw AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription)
+        }
+        if isGadgetcutPlanData(data) {
+            return .plan
+        }
         let payload: PickPayload
         let validation: ImportReport
         do {
-            data = try Data(contentsOf: url)
             payload = try PickImportService.decode(data)
             validation = PickImportService.validate(payload)
         } catch let error as AppError {
-            if project == nil {
-                sourceName = url.lastPathComponent
-                sourceURL = url
-            }
-            failImport(error)
-            return
+            throw error
         } catch {
-            if project == nil {
-                sourceName = url.lastPathComponent
-                sourceURL = url
-            }
-            failImport(AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription))
-            return
+            throw AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription)
         }
-        guard validation.blockingError == nil else {
-            presentImportFailure(
-                validation.blockingError!,
-                checks: validation,
-                sourceName: url.lastPathComponent,
-                sourceURL: url
+        let detected = ShortsPlanImportService.detectPlan(in: url.deletingLastPathComponent())
+        return .imported(data: data, payload: payload, validation: validation, detectedPlan: detected)
+    }
+
+    func openJSON(_ url: URL) {
+        openRequestGeneration &+= 1
+        do {
+            let preload = try Self.preloadJSON(at: url)
+            applyJSONImport(preload, url: url)
+        } catch let error as AppError {
+            handleOpenJSONFailure(error, url: url)
+        } catch {
+            handleOpenJSONFailure(
+                AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription),
+                url: url
             )
-            return
         }
-        // Validation passed; only now is detaching the open document safe.
-        prepareForNewDocument()
-        sourceName = url.lastPathComponent
-        sourceURL = url
-        sourcePickData = data
-        report = validation
-        hasSourcePick = true
-        load(payload: payload)
-        detectGadgetcutPlan(near: url)
+    }
+
+    /// Background-IO variant used by drag/drop and the import panel.
+    func openJSONAsync(_ url: URL) async {
+        openRequestGeneration &+= 1
+        let generation = openRequestGeneration
+        let barrier = jsonPreloadBarrier
+        do {
+            let preload = try await Task.detached(priority: .userInitiated) {
+                let preload = try Self.preloadJSON(at: url)
+                if let barrier { await barrier(url) }
+                return preload
+            }.value
+            guard generation == openRequestGeneration else { return }
+            applyJSONImport(preload, url: url)
+        } catch let error as AppError {
+            guard generation == openRequestGeneration else { return }
+            handleOpenJSONFailure(error, url: url)
+        } catch {
+            guard generation == openRequestGeneration else { return }
+            handleOpenJSONFailure(
+                AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription),
+                url: url
+            )
+        }
+    }
+
+    private func applyJSONImport(_ preload: JSONImportPreload, url: URL) {
+        switch preload {
+        case .plan:
+            // A plan picked through the generic JSON panel still follows the
+            // bridge and waits for the explicit import click.
+            queueGadgetcutPlan(url)
+        case .imported(let data, let payload, let validation, let detectedPlan):
+            logger.info("Import", "[FEATURE] open JSON · \(url.lastPathComponent)")
+            guard validation.blockingError == nil else {
+                presentImportFailure(
+                    validation.blockingError!,
+                    checks: validation,
+                    sourceName: url.lastPathComponent,
+                    sourceURL: url
+                )
+                return
+            }
+            // Validation passed; only now is detaching the open document safe.
+            prepareForNewDocument()
+            sourceName = url.lastPathComponent
+            sourceURL = url
+            sourcePickData = data
+            report = validation
+            hasSourcePick = true
+            load(payload: payload)
+            if let plan = detectedPlan {
+                queueGadgetcutPlan(plan)
+                logger.info("Import", "gadgetcut_plan detected · \(plan.lastPathComponent)")
+            }
+        }
+    }
+
+    private func handleOpenJSONFailure(_ error: AppError, url: URL) {
+        if project == nil {
+            sourceName = url.lastPathComponent
+            sourceURL = url
+        }
+        failImport(error)
     }
 
     // MARK: gadgetcut_plan shorts_plan bridge
 
-    static func isGadgetcutPlanFile(_ url: URL) -> Bool {
-        guard let data = try? Data(contentsOf: url),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+    nonisolated static func isGadgetcutPlanData(_ data: Data) -> Bool {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
         return (object["schema"] as? String) == ShortsPlanImportService.schemaValue
+    }
+
+    nonisolated static func isGadgetcutPlanFile(_ url: URL) -> Bool {
+        guard let data = try? Data(contentsOf: url) else { return false }
+        return isGadgetcutPlanData(data)
     }
 
     /// Manual entry: choose a `shorts_plan.json` without waiting for
@@ -793,54 +917,37 @@ final class AppModel: ObservableObject {
         return ShortsPlanImportService.reviewFileURL(in: url.deletingLastPathComponent())?.lastPathComponent
     }
 
-    private func detectGadgetcutPlan(near fileURL: URL) {
-        guard let plan = ShortsPlanImportService.detectPlan(in: fileURL.deletingLastPathComponent()) else { return }
-        queueGadgetcutPlan(plan)
-        logger.info("Import", "gadgetcut_plan detected · \(plan.lastPathComponent)")
-    }
-
     /// Imports a gadgetcut_plan `shorts_plan.json`. Schema/parse/gate validation runs
     /// before `prepareForNewDocument()`, so a blocking `.error` never touches
     /// the open project or its file. Warnings are shown and the import goes on.
-    func importShortsPlan(from url: URL) {
-        logger.info("Import", "[FEATURE] import gadgetcut_plan · \(url.lastPathComponent)")
-        let data: Data
-        do {
-            data = try Data(contentsOf: url)
-        } catch {
-            presentGadgetcutPlanFailure(
-                AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription),
-                checks: nil
-            )
-            return
-        }
-        importShortsPlan(
-            data: data,
-            sourceName: url.lastPathComponent,
-            sourceURL: url,
-            folder: url.deletingLastPathComponent()
-        )
+    struct ShortsPlanPreload {
+        let plan: ShortsPlanPayload
+        let pick: PickPayload?
+        let pickData: Data?
+        let validation: ImportReport
+        let reviewText: String?
+        let unusablePickRef: String?
     }
 
-    func importShortsPlan(data: Data, sourceName name: String, sourceURL url: URL, folder: URL) {
+    nonisolated static func preloadShortsPlan(
+        data: Data,
+        name: String,
+        folder: URL,
+        includeReview: Bool
+    ) throws -> ShortsPlanPreload {
         let plan: ShortsPlanPayload
         do {
             plan = try ShortsPlanImportService.decode(data)
         } catch let error as AppError {
-            presentGadgetcutPlanFailure(error, checks: nil)
-            return
+            throw error
         } catch {
-            presentGadgetcutPlanFailure(
-                AppError.shortsPlanInvalid(detail: "\(name): \(error.localizedDescription)"),
-                checks: nil
-            )
-            return
+            throw AppError.shortsPlanInvalid(detail: "\(name): \(error.localizedDescription)")
         }
-
         // A readable `product.pickRef` auto-links. An unreadable or invalid
         // reference never blocks the plan: the UI only offers manual linking.
         var pick: PickPayload?
         var pickData: Data?
+        var unusablePickRef: String?
         if let pickRef = plan.product?.pickRef,
            let pickURL = ShortsPlanImportService.resolvePickURL(pickRef, relativeTo: folder),
            let loaded = try? Data(contentsOf: pickURL),
@@ -850,21 +957,115 @@ final class AppModel: ObservableObject {
             pickData = loaded
         } else if let pickRef = plan.product?.pickRef,
                   !pickRef.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            unusablePickRef = pickRef
+        }
+        let validation = ShortsPlanImportService.validate(plan, pick: pick)
+        let reviewText = validation.blockingError == nil && includeReview
+            ? ShortsPlanImportService.loadReviewText(in: folder)
+            : nil
+        return ShortsPlanPreload(
+            plan: plan,
+            pick: pick,
+            pickData: pickData,
+            validation: validation,
+            reviewText: reviewText,
+            unusablePickRef: unusablePickRef
+        )
+    }
+
+    func importShortsPlan(from url: URL) {
+        openRequestGeneration &+= 1
+        let generation = openRequestGeneration
+        logger.info("Import", "[FEATURE] import gadgetcut_plan · \(url.lastPathComponent)")
+        let includeReview = attachGadgetcutReview
+        do {
+            let preload = try Self.preloadShortsPlan(
+                data: try Data(contentsOf: url),
+                name: url.lastPathComponent,
+                folder: url.deletingLastPathComponent(),
+                includeReview: includeReview
+            )
+            guard generation == openRequestGeneration else { return }
+            applyShortsPlan(preload, sourceName: url.lastPathComponent, sourceURL: url)
+        } catch let error as AppError {
+            guard generation == openRequestGeneration else { return }
+            presentGadgetcutPlanFailure(error, checks: nil)
+        } catch {
+            guard generation == openRequestGeneration else { return }
+            presentGadgetcutPlanFailure(
+                AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription),
+                checks: nil
+            )
+        }
+    }
+
+    /// Background-IO variant used by the import screen.
+    func importShortsPlanAsync(from url: URL) async {
+        openRequestGeneration &+= 1
+        let generation = openRequestGeneration
+        logger.info("Import", "[FEATURE] import gadgetcut_plan · \(url.lastPathComponent)")
+        let includeReview = attachGadgetcutReview
+        do {
+            let preload = try await Task.detached(priority: .userInitiated) {
+                let data = try Data(contentsOf: url)
+                return try Self.preloadShortsPlan(
+                    data: data,
+                    name: url.lastPathComponent,
+                    folder: url.deletingLastPathComponent(),
+                    includeReview: includeReview
+                )
+            }.value
+            guard generation == openRequestGeneration else { return }
+            applyShortsPlan(preload, sourceName: url.lastPathComponent, sourceURL: url)
+        } catch let error as AppError {
+            guard generation == openRequestGeneration else { return }
+            presentGadgetcutPlanFailure(error, checks: nil)
+        } catch {
+            guard generation == openRequestGeneration else { return }
+            presentGadgetcutPlanFailure(
+                AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription),
+                checks: nil
+            )
+        }
+    }
+
+    func importShortsPlan(data: Data, sourceName name: String, sourceURL url: URL, folder: URL) {
+        do {
+            let preload = try Self.preloadShortsPlan(
+                data: data,
+                name: name,
+                folder: folder,
+                includeReview: attachGadgetcutReview
+            )
+            applyShortsPlan(preload, sourceName: name, sourceURL: url)
+        } catch let error as AppError {
+            presentGadgetcutPlanFailure(error, checks: nil)
+        } catch {
+            presentGadgetcutPlanFailure(
+                AppError.shortsPlanInvalid(detail: "\(name): \(error.localizedDescription)"),
+                checks: nil
+            )
+        }
+    }
+
+    private func applyShortsPlan(_ preload: ShortsPlanPreload, sourceName name: String, sourceURL url: URL) {
+        if let pickRef = preload.unusablePickRef {
             logger.warn("Import", "gadgetcut_plan pickRef not usable · \(pickRef)")
         }
-
-        let validation = ShortsPlanImportService.validate(plan, pick: pick)
+        let validation = preload.validation
         if let blocking = validation.blockingError {
             presentGadgetcutPlanFailure(blocking, checks: validation.checks)
             return
         }
 
         // Validation passed; only now is detaching the open document safe.
-        let includeReview = attachGadgetcutReview
-        let reviewText = includeReview ? ShortsPlanImportService.loadReviewText(in: folder) : nil
         prepareForNewDocument()
 
-        var newProject = ShortsPlanImportService.makeProject(from: plan, pick: pick, reviewText: reviewText)
+        var newProject = ShortsPlanImportService.makeProject(
+            from: preload.plan,
+            pick: preload.pick,
+            reviewText: preload.reviewText
+        )
         newProject.aspect = aspect
         newProject.stylePresetID = settingsStore.settings.stylePresetID
         newProject.subtitle.styles = [
@@ -880,9 +1081,9 @@ final class AppModel: ObservableObject {
         sourceName = name
         sourceURL = url
         sourcePlanURL = url
-        sourcePlan = plan
-        sourcePickData = pickData
-        hasSourcePick = pickData != nil
+        sourcePlan = preload.plan
+        sourcePickData = preload.pickData
+        hasSourcePick = preload.pickData != nil
         report = validation
         selectedImportProductID = newProject.products.first?.id
         selectedSceneID = newProject.scenes.first?.id
@@ -891,7 +1092,7 @@ final class AppModel: ObservableObject {
         scriptProgress = nil
         scriptSource = nil
         step = .importStep
-        logger.info("Import", "gadgetcut_plan loaded · \(newProject.scenes.count) scenes · hints \(newProject.scenes.filter { $0.mediaID != nil }.count) matched · pick \(pick != nil ? "linked" : "none") · review \(reviewText != nil ? "attached" : "none")")
+        logger.info("Import", "gadgetcut_plan loaded · \(newProject.scenes.count) scenes · hints \(newProject.scenes.filter { $0.mediaID != nil }.count) matched · pick \(preload.pick != nil ? "linked" : "none") · review \(preload.reviewText != nil ? "attached" : "none")")
         startMediaResolution()
     }
 
@@ -904,11 +1105,13 @@ final class AppModel: ObservableObject {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         if panel.runModal() == .OK, let url = panel.url {
-            linkPickJSON(from: url)
+            Task { await linkPickJSONAsync(from: url) }
         }
     }
 
     func linkPickJSON(from url: URL) {
+        openRequestGeneration &+= 1
+        let generation = openRequestGeneration
         logger.info("Import", "[FEATURE] link Pick JSON · \(url.lastPathComponent)")
         let data: Data
         do {
@@ -920,7 +1123,27 @@ final class AppModel: ObservableObject {
             )
             return
         }
+        guard generation == openRequestGeneration else { return }
         linkPickJSON(data: data, sourceName: url.lastPathComponent, sourceURL: url)
+    }
+
+    func linkPickJSONAsync(from url: URL) async {
+        openRequestGeneration &+= 1
+        let generation = openRequestGeneration
+        logger.info("Import", "[FEATURE] link Pick JSON · \(url.lastPathComponent)")
+        do {
+            let data = try await Task.detached(priority: .userInitiated) {
+                try Data(contentsOf: url)
+            }.value
+            guard generation == openRequestGeneration else { return }
+            linkPickJSON(data: data, sourceName: url.lastPathComponent, sourceURL: url)
+        } catch {
+            guard generation == openRequestGeneration else { return }
+            presentGadgetcutPlanFailure(
+                AppError(.input, 1, messageKey: "error.input.read", detail: error.localizedDescription),
+                checks: nil
+            )
+        }
     }
 
     func linkPickJSON(data: Data, sourceName name: String, sourceURL url: URL) {
@@ -2783,41 +3006,72 @@ final class AppModel: ObservableObject {
         panel.canChooseDirectories = true
         panel.directoryURL = library.root
         if panel.runModal() == .OK, let url = panel.url {
-            openProject(from: url)
+            Task { await openProjectAsync(from: url) }
         }
     }
 
     /// Opens a saved project package in this window.
     func openProject(from url: URL) {
+        openRequestGeneration &+= 1
         do {
-            let loaded = try projectStore.load(from: url)
-            // Only flush once the new package actually opened; a broken file
-            // must not throw away the document this window is showing.
-            flushAutosave()
-            resetTransientState()
             let packageRoot = url.hasDirectoryPath ? url : url.deletingLastPathComponent()
-            sourcePickData = projectStore.sourcePickData(in: packageRoot)
-            hasSourcePick = sourcePickData != nil
-            project = loaded
-            // The saved ratio is part of the document: the live fields already
-            // belong to it, so this assignment must not snapshot anything.
-            isRestoringAspect = true
-            aspect = loaded.aspect
-            isRestoringAspect = false
-            resetAspectTracking()
-            projectURL = url
-            step = .compose
-            selectedSceneID = loaded.scenes.first?.id
-            selectedImportProductID = loaded.product?.id
-            importPhase = .ready
-            sourceName = url.deletingPathExtension().lastPathComponent
-            autosaveStore.setTarget(url.appendingPathComponent("autosave.json"))
-            logger.info("Store", "opened \(url.lastPathComponent) · \(loaded.scenes.count) scenes · \(loaded.products.count) products · \(loaded.aspect.label)")
+            let loaded = try projectStore.load(from: url)
+            let sourcePick = projectStore.sourcePickData(in: packageRoot)
+            applyOpenedProject(loaded, sourcePickData: sourcePick, url: url)
         } catch {
-            let appError = AppError(.store, 1, messageKey: "error.store.project", detail: error.localizedDescription)
-            banner = appError
-            logger.error("Store", "\(appError.code) \(error.localizedDescription)")
+            presentOpenProjectFailure(error)
         }
+    }
+
+    /// Background-IO variant used by windows and the library. A slower open
+    /// that finishes after a newer one is discarded instead of overwriting it.
+    func openProjectAsync(from url: URL) async {
+        openRequestGeneration &+= 1
+        let generation = openRequestGeneration
+        let store = projectStore
+        let packageRoot = url.hasDirectoryPath ? url : url.deletingLastPathComponent()
+        do {
+            let result = try await Task.detached(priority: .userInitiated) {
+                let loaded = try store.load(from: url)
+                let sourcePick = store.sourcePickData(in: packageRoot)
+                return (loaded, sourcePick)
+            }.value
+            guard generation == openRequestGeneration else { return }
+            applyOpenedProject(result.0, sourcePickData: result.1, url: url)
+        } catch {
+            guard generation == openRequestGeneration else { return }
+            presentOpenProjectFailure(error)
+        }
+    }
+
+    private func applyOpenedProject(_ loaded: Project, sourcePickData pick: Data?, url: URL) {
+        // Only flush once the new package actually opened; a broken file
+        // must not throw away the document this window is showing.
+        flushAutosave()
+        resetTransientState()
+        sourcePickData = pick
+        hasSourcePick = pick != nil
+        project = loaded
+        // The saved ratio is part of the document: the live fields already
+        // belong to it, so this assignment must not snapshot anything.
+        isRestoringAspect = true
+        aspect = loaded.aspect
+        isRestoringAspect = false
+        resetAspectTracking()
+        projectURL = url
+        step = .compose
+        selectedSceneID = loaded.scenes.first?.id
+        selectedImportProductID = loaded.product?.id
+        importPhase = .ready
+        sourceName = url.deletingPathExtension().lastPathComponent
+        autosaveStore.setTarget(url.appendingPathComponent("autosave.json"))
+        logger.info("Store", "opened \(url.lastPathComponent) · \(loaded.scenes.count) scenes · \(loaded.products.count) products · \(loaded.aspect.label)")
+    }
+
+    private func presentOpenProjectFailure(_ error: Error) {
+        let appError = AppError(.store, 1, messageKey: "error.store.project", detail: error.localizedDescription)
+        banner = appError
+        logger.error("Store", "\(appError.code) \(error.localizedDescription)")
     }
 
     // MARK: Restart from source

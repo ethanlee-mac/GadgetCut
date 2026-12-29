@@ -67,8 +67,40 @@ struct StockMusicService {
 
     private let session: URLSession
 
-    init(session: URLSession = .shared) {
-        self.session = session
+    private static func makeSession() -> URLSession {
+        let configuration = URLSessionConfiguration.default
+        // Search is a small JSON call; a track download can be several MB.
+        configuration.timeoutIntervalForRequest = 30
+        configuration.timeoutIntervalForResource = 120
+        return URLSession(configuration: configuration)
+    }
+
+    init(session: URLSession? = nil) {
+        self.session = session ?? Self.makeSession()
+    }
+
+    private static func isTransient(_ error: URLError) -> Bool {
+        switch error.code {
+        case .timedOut, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost,
+             .dnsLookupFailed, .notConnectedToInternet, .secureConnectionFailed:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private static func isRetryableStatus(_ status: Int) -> Bool {
+        status == 429 || (500..<600).contains(status)
+    }
+
+    private static func mapNetworkError(_ error: Error, key: String, number: Int, category: ErrorCategory) -> Error {
+        if error is CancellationError { return CancellationError() }
+        if let appError = error as? AppError { return appError }
+        if let urlError = error as? URLError {
+            if urlError.code == .cancelled { return CancellationError() }
+            return AppError(category, number, messageKey: key, detail: urlError.localizedDescription)
+        }
+        return AppError(category, number, messageKey: key, detail: error.localizedDescription)
     }
 
     func search(query: String, licenses: String = StockMusicService.defaultLicenses) async throws -> [Track] {
@@ -93,15 +125,51 @@ struct StockMusicService {
         var request = URLRequest(url: url)
         request.setValue("GadgetCut/0.1", forHTTPHeaderField: "User-Agent")
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await dataWithRetry(request)
         guard let http = response as? HTTPURLResponse else {
             throw AppError(.net, 6, messageKey: "error.net.music", detail: "No HTTP response")
         }
         guard (200..<300).contains(http.statusCode) else {
             throw AppError(.net, 6, messageKey: "error.net.music", detail: "HTTP \(http.statusCode)")
         }
-        let decoded = try JSONDecoder().decode(Response.self, from: data)
-        return Self.tracks(from: decoded)
+        do {
+            let decoded = try JSONDecoder().decode(Response.self, from: data)
+            return Self.tracks(from: decoded)
+        } catch {
+            throw AppError(.net, 6, messageKey: "error.net.music", detail: "Invalid response")
+        }
+    }
+
+    /// One retry for transient transport errors and 429/5xx so a brief Wi-Fi
+    /// blip does not fail the whole search. Cancellation always wins.
+    private func dataWithRetry(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        var attempt = 0
+        while true {
+            do {
+                let result = try await session.data(for: request)
+                if let http = result.1 as? HTTPURLResponse,
+                   Self.isRetryableStatus(http.statusCode),
+                   attempt == 0 {
+                    attempt += 1
+                    try await Task.sleep(nanoseconds: 400_000_000)
+                    continue
+                }
+                return result
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                if let urlError = error as? URLError {
+                    if urlError.code == .cancelled { throw CancellationError() }
+                    if attempt == 0, Self.isTransient(urlError) {
+                        attempt += 1
+                        try await Task.sleep(nanoseconds: 400_000_000)
+                        continue
+                    }
+                }
+                throw Self.mapNetworkError(error, key: "error.net.music", number: 6, category: .net)
+            }
+        }
     }
 
     /// Maps the API payload to tracks. Separate from `search` so the mapping
@@ -128,7 +196,7 @@ struct StockMusicService {
         guard let url = URL(string: track.streamURL) else {
             throw AppError(.asset, 2, messageKey: "error.asset.music", detail: track.streamURL)
         }
-        let (temporary, response) = try await session.download(from: url)
+        let (temporary, response) = try await downloadWithRetry(url)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw AppError(.asset, 2, messageKey: "error.asset.music", detail: "HTTP \(http.statusCode)")
         }
@@ -147,6 +215,36 @@ struct StockMusicService {
             provider: track.provider
         ), for: destination)
         return destination
+    }
+
+    private func downloadWithRetry(_ url: URL) async throws -> (URL, URLResponse) {
+        var attempt = 0
+        while true {
+            do {
+                let result = try await session.download(from: url)
+                if let http = result.1 as? HTTPURLResponse,
+                   Self.isRetryableStatus(http.statusCode),
+                   attempt == 0 {
+                    attempt += 1
+                    try await Task.sleep(nanoseconds: 400_000_000)
+                    continue
+                }
+                return result
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                if let urlError = error as? URLError {
+                    if urlError.code == .cancelled { throw CancellationError() }
+                    if attempt == 0, Self.isTransient(urlError) {
+                        attempt += 1
+                        try await Task.sleep(nanoseconds: 400_000_000)
+                        continue
+                    }
+                }
+                throw Self.mapNetworkError(error, key: "error.asset.music", number: 2, category: .asset)
+            }
+        }
     }
 
     /// Creator and license for a downloaded track, stored next to the audio

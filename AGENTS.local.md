@@ -53,3 +53,5 @@
   - 위치: `docs/mockups/{feature}/{NN}-{screen}.html`, 목록: `index.html`
   - macOS 뷰포트 1280×800, en/ko·dark·상태 파라미터 포함, 오프라인 동작
   - 승인 시 `status: approved` + git tag `design-{feature}-v1`
+
+- **세션 모드**: 파일 모드 — 재개 포인터는 `.agent/SESSION.md`

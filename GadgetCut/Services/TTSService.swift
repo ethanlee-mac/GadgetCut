@@ -369,23 +369,109 @@ actor TTSService {
         destination: URL
     ) async throws -> Result {
         let key = "\(python)|\(script)|\(engine.rawValue)|\(model)|\(configuration.refAudioPath)"
-        if client == nil || clientKey != key {
-            await stopClient()
-            let newClient = TTSClient()
-            try await newClient.start(python: python, script: script)
-            client = newClient
-            clientKey = key
-            firstRequest = true
-        }
-        guard let client else {
-            throw TTSClient.ClientError.launch("no client")
-        }
-        // The first request after a daemon start pays model load and Metal
-        // compile, which can triple the wall clock. Logging it as a steady RTF
-        // made a healthy engine look like a perf regression.
-        let isColdStart = firstRequest
         let started = Date()
         let options = Self.clientOptions(configuration: configuration)
+        var final: Result?
+        var retried = false
+        var restarted = false
+        var isColdStart = false
+        var attempt = 0
+        while attempt < 2 {
+            do {
+                let client = try await ensureClient(key: key, python: python, script: script)
+                isColdStart = firstRequest
+                let outcome = try await synthesizeWithClient(
+                    client: client,
+                    text: text,
+                    engine: engine,
+                    model: model,
+                    configuration: configuration,
+                    destination: destination,
+                    options: options
+                )
+                final = outcome.result
+                retried = outcome.retried
+                break
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                // A crashed, wedged, or unlaunchable daemon gets one fresh
+                // start before giving up to the caller (which may fall back).
+                if attempt == 0, !restarted, Self.isRecoverableSidecarFailure(error) {
+                    restarted = true
+                    DebugLogger.shared.warn(
+                        "TTS",
+                        "\(engine.displayName) sidecar failed · restarting once · \(error.localizedDescription)"
+                    )
+                    await stopClient()
+                    attempt += 1
+                    continue
+                }
+                throw error
+            }
+        }
+        guard let final else {
+            throw TTSClient.ClientError.badResponse("no \(engine.rawValue) result")
+        }
+        let wall = Date().timeIntervalSince(started)
+        let rtf = wall / max(final.duration, 0.001)
+        let stage = isColdStart ? "cold" : "steady"
+        var notes = ""
+        if retried { notes += " · retry" }
+        if restarted { notes += " · restarted" }
+        DebugLogger.shared.perf(
+            "TTS",
+            String(
+                format: "%@ %@ %.2fs audio in %.2fs · RTF %.3f%@",
+                engine.logName, stage, final.duration, wall, rtf, notes
+            )
+        )
+        // Only steady-state synthesis is a fair target check; the cold request
+        // is excluded on purpose (it measures first-load, not throughput).
+        if !isColdStart && rtf > 1.0 {
+            DebugLogger.shared.warn("TTS", String(format: "steady RTF %.2f above the 1.0 ceiling", rtf))
+        }
+        return final
+    }
+
+    /// Reuses the warm sidecar, or starts a fresh one when the daemon died
+    /// between sentences (config change and recovery both land here).
+    private func ensureClient(key: String, python: String, script: String) async throws -> TTSClient {
+        if let existing = client, clientKey == key {
+            let alive = await existing.isRunning
+            if alive { return existing }
+        }
+        await stopClient()
+        let newClient = TTSClient()
+        try await newClient.start(python: python, script: script)
+        client = newClient
+        clientKey = key
+        firstRequest = true
+        return newClient
+    }
+
+    /// Only transport/process failures are worth a fresh daemon. A protocol
+    /// error from a live model would just repeat the same bad answer.
+    nonisolated static func isRecoverableSidecarFailure(_ error: Error) -> Bool {
+        guard let clientError = error as? TTSClient.ClientError else { return false }
+        switch clientError {
+        case .terminated, .launch, .timeout:
+            return true
+        case .busy, .badResponse:
+            return false
+        }
+    }
+
+    private func synthesizeWithClient(
+        client: TTSClient,
+        text: String,
+        engine: TTSEngine,
+        model: String,
+        configuration: Configuration,
+        destination: URL,
+        options: TTSClient.Options
+    ) async throws -> (result: Result, retried: Bool) {
         var final: Result?
         var retried = false
         for attempt in 0..<2 {
@@ -450,23 +536,7 @@ actor TTSService {
         guard let final else {
             throw TTSClient.ClientError.badResponse("no \(engine.rawValue) result")
         }
-        let wall = Date().timeIntervalSince(started)
-        let rtf = wall / max(final.duration, 0.001)
-        let stage = isColdStart ? "cold" : "steady"
-        let retryNote = retried ? " · retry" : ""
-        DebugLogger.shared.perf(
-            "TTS",
-            String(
-                format: "%@ %@ %.2fs audio in %.2fs · RTF %.3f%@",
-                engine.logName, stage, final.duration, wall, rtf, retryNote
-            )
-        )
-        // Only steady-state synthesis is a fair target check; the cold request
-        // is excluded on purpose (it measures first-load, not throughput).
-        if !isColdStart && rtf > 1.0 {
-            DebugLogger.shared.warn("TTS", String(format: "steady RTF %.2f above the 1.0 ceiling", rtf))
-        }
-        return final
+        return (final, retried)
     }
 
     /// Maps the Qwen3-TTS sampling options onto a sidecar request.

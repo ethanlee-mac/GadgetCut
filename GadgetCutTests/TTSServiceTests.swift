@@ -132,6 +132,17 @@ final class TTSServiceTests: XCTestCase {
         }
     }
 
+    // MARK: Sidecar recovery
+
+    func testOnlyTransportSidecarFailuresAreRecoverable() {
+        XCTAssertTrue(TTSService.isRecoverableSidecarFailure(TTSClient.ClientError.terminated("exit 1")))
+        XCTAssertTrue(TTSService.isRecoverableSidecarFailure(TTSClient.ClientError.launch("missing")))
+        XCTAssertTrue(TTSService.isRecoverableSidecarFailure(TTSClient.ClientError.timeout))
+        XCTAssertFalse(TTSService.isRecoverableSidecarFailure(TTSClient.ClientError.busy))
+        XCTAssertFalse(TTSService.isRecoverableSidecarFailure(TTSClient.ClientError.badResponse("bad")))
+        XCTAssertFalse(TTSService.isRecoverableSidecarFailure(CancellationError()))
+    }
+
     // MARK: Speed
 
     func testSpeedStretchingChangesDuration() throws {

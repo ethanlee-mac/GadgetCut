@@ -85,6 +85,45 @@ final class TTSClientTests: XCTestCase {
         await client.stop()
     }
 
+    /// When the daemon dies between requests the next call must fail fast
+    /// instead of waiting for the full timeout, and a fresh start must work.
+    func testSynthesizeFailsFastAfterDaemonExitAndCanRestart() async throws {
+        let script = directory.appendingPathComponent("crash-daemon.sh")
+        let body = """
+        #!/bin/sh
+        IFS= read -r line
+        exit 7
+        """
+        try body.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+        let client = TTSClient()
+        try await client.start(python: script.path, script: "")
+        do {
+            _ = try await client.synthesize(
+                text: "hello",
+                engine: .qwen,
+                model: "test-model",
+                out: directory.appendingPathComponent("out.wav"),
+                language: "English",
+                refAudio: nil,
+                refText: nil,
+                timeout: 5
+            )
+            XCTFail("a crashing daemon should fail the request")
+        } catch {
+            XCTAssertTrue(error is TTSClient.ClientError)
+        }
+        let runningAfterExit = await client.isRunning
+        XCTAssertFalse(runningAfterExit)
+
+        let idle = try makeIdleDaemonScript()
+        try await client.start(python: idle.path, script: "")
+        let restarted = await client.isRunning
+        XCTAssertTrue(restarted)
+        await client.stop()
+    }
+
     func testSynthesizeWithoutStartThrowsTerminated() async {
         let client = TTSClient()
         do {
